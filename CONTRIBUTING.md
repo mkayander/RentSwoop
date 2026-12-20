@@ -36,3 +36,16 @@ Coverage thresholds for matching and delivery live in [vitest.config.ts](vitest.
 ## Pull requests
 
 Keep each change focused. Include the problem, what changed, test evidence and any configuration or migration steps. Review `git diff --check` and the staged files for unintended changes. Use fictitious IDs and example URLs. Contributions are licensed under the [MIT license](LICENSE).
+
+### Commit messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org/) for PR titles and commits that land on `main`. Squash a PR using its title so the release notes describe one user-facing change.
+
+| Example                                       | Version change       |
+| --------------------------------------------- | -------------------- |
+| `fix(tg-bot): retry a rejected photo as text` | Patch                |
+| `feat(housing): filter by move-in date`       | Minor                |
+| `feat!: require a new Notion property`        | Major                |
+| `docs: explain the rating column`             | No release by itself |
+
+Describe breaking changes and migration steps in the commit body. Release Please manages all three package versions and the changelog together. When adding a workspace, include its package manifest in [the release configuration](release-please-config.json). See [operations](docs/operations.md) for the release process.

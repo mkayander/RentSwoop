@@ -1,6 +1,16 @@
 # Operate RentSwoop
 
-## Release an existing Worker
+## Publish a GitHub release
+
+RentSwoop uses one version for the whole workspace. After a successful check on `main`, [Release Please](https://github.com/googleapis/release-please-action) groups [Conventional Commits](../CONTRIBUTING.md#commit-messages) into a release PR. The first release is `v1.0.0`. Later releases use the highest applicable version bump.
+
+1. For a fork, enable GitHub Actions and allow Actions to create and approve pull requests in the repository's Actions settings. Keep default token permissions read-only. The release job requests its own write permissions.
+2. Review the proposed version, `CHANGELOG.md` and migration notes. If the bot PR has no automatic checks, run the CI workflow manually on its branch. Only `main` can publish.
+3. Squash and merge the release PR when ready. Keep its generated title. Once the merged commit passes CI, the job creates a `vX.Y.Z` tag and GitHub Release. If publication fails, correct the error and rerun the failed job.
+
+No npm packages or Cloudflare Workers are published by this job. Deployment uses the latest verified `main` bundle and requires a separate operator action.
+
+## Deploy an existing Worker
 
 Use a clean checkout of the latest `main`. Authenticate GitHub CLI for the repository configured as `origin` and Wrangler for the target account. GitHub HTTPS and SSH origins are supported. Forks need GitHub Actions enabled and a successful main run of [CI](../.github/workflows/ci.yml). Keep the original `apps/tg-bot/wrangler.live.json` in place.
 

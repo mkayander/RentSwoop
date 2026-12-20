@@ -24,6 +24,10 @@ pnpm check
 
 The first test exercises the matching rules with synthetic listings. The full check runs formatting, type-aware linting, strict TypeScript, coverage and a Worker build. It uses local D1 and mocked HTTP calls. No service accounts, API tokens or production data are required.
 
+## Releases
+
+The app and housing library share one semantic version. See [how releases work](docs/operations.md#publish-a-github-release) and [how to write commit messages](CONTRIBUTING.md#commit-messages). Deployments are manual.
+
 ## Run your own bot
 
 1. Create a Notion data source using the [schema and sample listing](docs/notion.md).
