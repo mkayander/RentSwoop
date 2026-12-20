@@ -1,5 +1,5 @@
 {
-  "name": "barcelona-housing-bot",
+  "name": "rentswoop",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
@@ -10,11 +10,21 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "barcelona-housing",
+      "database_name": "rentswoop",
       "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ],
   "vars": {
-    "NOTION_SOURCE": ""
+    "NOTION_SOURCE": "",
+    "RATING_PROPERTY": "Rating",
+    "SEARCH_POLICY": {
+      "language": "en",
+      "budget": 1800,
+      "earlyBudget": 1650,
+      "officeMinutes": 50,
+      "beachMinutes": 30,
+      "earlyBeachMinutes": 15,
+      "requirePets": false
+    }
   }
 }

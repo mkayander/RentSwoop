@@ -14,7 +14,29 @@ export type Apartment = {
   in_trash?: boolean;
   properties: Record<string, Property>;
 };
-export function alertFor(row: Apartment, since: number) {
+export type SearchPolicy = {
+  language: "en" | "ru";
+  budget: number;
+  earlyBudget: number;
+  officeMinutes: number | null;
+  beachMinutes: number | null;
+  earlyBeachMinutes: number | null;
+  requirePets: boolean;
+};
+export const defaultPolicy: SearchPolicy = {
+  language: "en",
+  budget: 1800,
+  earlyBudget: 1650,
+  officeMinutes: 50,
+  beachMinutes: 30,
+  earlyBeachMinutes: 15,
+  requirePets: false,
+};
+export function alertFor(
+  row: Apartment,
+  since: number,
+  policy: SearchPolicy = defaultPolicy,
+) {
   const p = row.properties;
   const select = (k: string) => p[k]?.select?.name ?? "";
   const n = (k: string): number | null => p[k]?.number ?? null;
@@ -51,7 +73,7 @@ export function alertFor(row: Apartment, since: number) {
     !rent ||
     rent <= 0 ||
     select("Garage") === "Conflict" ||
-    select("Pets") === "No"
+    (policy.requirePets && select("Pets") === "No")
   )
     return;
   const total = rent + (fees ?? 0) + (park ?? 0);
@@ -63,7 +85,12 @@ export function alertFor(row: Apartment, since: number) {
     n("Beach car") ?? Infinity,
     n("Beach transit") ?? Infinity,
   );
-  if (total > 1800 || office > 50 || beach > 30) return;
+  if (
+    total > policy.budget ||
+    (policy.officeMinutes !== null && office > policy.officeMinutes) ||
+    (policy.beachMinutes !== null && beach > policy.beachMinutes)
+  )
+    return;
   const score = n("Score");
   const verified =
     select("Check") === "Verified" &&
@@ -72,11 +99,45 @@ export function alertFor(row: Apartment, since: number) {
     score <= 100;
   const early =
     select("Check") === "Pending" &&
-    total <= 1650 &&
+    total <= policy.earlyBudget &&
     (n("Beds") ?? 0) >= 2 &&
-    beach <= 15;
+    (policy.earlyBeachMinutes === null || beach <= policy.earlyBeachMinutes);
   if (!verified && !early) return;
   const unknown = fees === null || park === null;
+  if (policy.language === "en") {
+    const text = [
+      verified ? "Verified · " + score + "/100" : "Early alert · unverified",
+      title,
+      (unknown ? "From " : "") +
+        "€" +
+        total +
+        "/month · " +
+        val("Beds") +
+        " bedrooms · " +
+        val("Useful") +
+        " m² usable",
+      "Rent €" +
+        rent +
+        " · parking " +
+        (park === null ? "?" : "€" + park) +
+        " · fees " +
+        (fees === null ? "?" : "€" + fees),
+      "Minutes by car / transit",
+      "Office " +
+        val("Office car") +
+        " / " +
+        val("Office transit") +
+        " · Beach " +
+        val("Beach car") +
+        " / " +
+        val("Beach transit"),
+      "Pets · " + (select("Pets") || "unknown"),
+      unknown ? "Confirm the full monthly cost." : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return { listing, text, url };
+  }
   const heading = verified
     ? (score! >= 90 ? "🔥" : "🟢") + " Проверено · " + score + "/100"
     : "⚡ Ранний сигнал · объявление не проверено";
@@ -108,8 +169,8 @@ export function alertFor(row: Apartment, since: number) {
       val("Beach transit"),
     select("Pets") === "Allowed"
       ? "🐈 Нужна письменная фиксация согласия"
-      : "🐈 Уточнить разрешение на кошку",
-    "Уточнить постоянный договор и два места для ПК.",
+      : "🐈 Уточнить правила проживания с животными",
+    "Уточнить условия долгосрочной аренды.",
     unknown ? "Итоговая цена пока неизвестна." : "",
   ]
     .filter(Boolean)

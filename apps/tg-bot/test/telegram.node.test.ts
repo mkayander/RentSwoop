@@ -1,7 +1,7 @@
 import { assert, expect, test } from "vitest";
 import { telegramClient, readPairing } from "../scripts/telegram-setup.ts";
 test("Telegram pairing recovers from connection resets and ignores unrelated messages", async () => {
-  const command = "/max@sample_bot one-time";
+  const command = "/pair@sample_bot one-time";
   const message = {
     text: command,
     chat: { type: "group", id: -4 },

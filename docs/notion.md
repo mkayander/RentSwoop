@@ -1,0 +1,44 @@
+# Notion data contract
+
+Create a table with the properties below. Match property names and types exactly. The Worker requests each property by name. Keep the columns even if you leave some cells blank. Use a single currency for all amounts. Cards currently display euros.
+
+| Property                   | Notion type | Purpose                                                                                         |
+| -------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
+| Apartment                  | Title       | Display name                                                                                    |
+| Listing ID                 | Text        | Stable platform ID such as `example:42`. Keep it unique across providers.                       |
+| URL                        | URL         | Direct HTTPS link to the listing                                                                |
+| Photo URL                  | URL         | Optional public image link. Use a supported provider or leave blank.                            |
+| First seen                 | Date        | Date the listing entered the feed                                                               |
+| Stage                      | Select      | Eligible values are `New`, `Review`, `Shortlist`                                                |
+| Check                      | Select      | Only `Verified` or `Pending` can trigger alerts                                                 |
+| Rent                       | Number      | Positive base monthly rent                                                                      |
+| Parking                    | Number      | Monthly parking cost                                                                            |
+| Fees                       | Number      | Other mandatory monthly costs                                                                   |
+| Garage                     | Select      | `Included` makes parking zero. `Conflict` blocks the alert. Use `Extra` or `Unknown` otherwise. |
+| Pets                       | Select      | `Allowed`, `Ask`, `No`                                                                          |
+| Beds                       | Number      | Bedroom count                                                                                   |
+| Useful                     | Number      | Usable floor area in square metres                                                              |
+| Office car, Office transit | Number each | Travel times in minutes, one column per mode                                                    |
+| Beach car, Beach transit   | Number each | Travel times in minutes, one column per mode                                                    |
+| Score                      | Number      | External suitability score out of 100                                                           |
+| Rating                     | Number      | Owner vote from 1 to 5. Rename via `RATING_PROPERTY` if needed. Keep this separate from Score.  |
+
+## Example
+
+To exercise the default verified path, use a test database and a dedicated group. The next scheduled scan can send a real message. Use today's date for **First seen**.
+
+| Apartment      | Listing ID | URL                      | Stage | Check    | Rent | Beds | Useful | Office transit | Beach car | Score |
+| -------------- | ---------- | ------------------------ | ----- | -------- | ---- | ---- | ------ | -------------- | --------- | ----- |
+| Riverside flat | example:42 | https://example.com/flat | New   | Verified | 1450 | 2    | 65     | 45             | 12        | 88    |
+
+With blank parking and fees the price is a lower bound. After delivery, a star tap by the paired account updates **Rating**. Changing the score or price does not resend a delivered record.
+
+## Matching rules
+
+The Worker reads rows first seen since setup and within the last seven days. It evaluates the cheaper time in minutes for each destination independently. Each enabled destination needs at least one route. The known monthly cost is rent plus known parking and fees. Unknown costs are flagged on the card.
+
+- **Verified** requires a score from 80 through 100.
+- **Pending** requires at least two bedrooms, the early budget and the early beach limit. The regular limits also apply.
+- Other checks, archived rows, unsafe listing URLs and conflicting parking terms are excluded. When pet compatibility is required, an explicit ban excludes the row. Missing permission still needs confirmation.
+
+For a photo, use an `idealista:` ID with an HTTPS image on an Idealista numbered image host, or a `fotocasa:` ID with an HTTPS ad image on `static.fotocasa.es`. The [cover selector](../apps/tg-bot/src/worker.ts) restricts paths and formats. Omit private or user-specific links. Telegram fetches the image URL directly.

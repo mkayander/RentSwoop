@@ -40,21 +40,33 @@ function dpapi(action: "Protect" | "Unprotect", input: Buffer) {
   return Buffer.from(r.stdout.trim(), "base64");
 }
 
-export function credentialStore(
-  dir = join(process.env.LOCALAPPDATA!, "BarcelonaHousingBot"),
-) {
+function defaultDirectory() {
+  const home = process.env.LOCALAPPDATA;
+  if (process.platform !== "win32" || !home) return;
+  const legacy = join(home, "BarcelonaHousingBot");
+  return existsSync(legacy) ? legacy : join(home, "RentSwoop");
+}
+
+export function credentialStore(dir = defaultDirectory()) {
   const file = (name: string) => {
     if (!["telegram", "notion"].includes(name))
       throw Error("Unknown credential");
+    if (!dir)
+      throw Error(
+        "No saved credentials. Use bash setup.sh for interactive input.",
+      );
     return join(dir, name + ".dpapi");
   };
   return {
-    has: (name: string) => existsSync(file(name)),
-    forget: (name: string) => rmSync(file(name), { force: true }),
+    has: (name: string) => !!dir && existsSync(file(name)),
+    forget: (name: string) => {
+      if (dir) rmSync(file(name), { force: true });
+    },
     load(name: string) {
       return dpapi("Unprotect", readFileSync(file(name))).toString("utf8");
     },
     save(name: string, value: string) {
+      if (!dir) return;
       const target = file(name);
       const encrypted = dpapi("Protect", Buffer.from(value));
       mkdirSync(dir, { recursive: true });

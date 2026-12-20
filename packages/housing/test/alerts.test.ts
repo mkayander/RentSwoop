@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { alertFor, type Apartment, type Property } from "../src/index.ts";
+import {
+  defaultPolicy,
+  alertFor,
+  type Apartment,
+  type Property,
+} from "../src/index.ts";
 
 const firstSeen = Date.parse("2026-01-02T00:00:00Z");
 function listing(changes: Record<string, Property> = {}): Apartment {
@@ -24,7 +29,6 @@ function listing(changes: Record<string, Property> = {}): Apartment {
 }
 
 test.each([
-  ["Pets", "No"],
   ["Stage", "History"],
   ["Stage", "Closed"],
   ["Check", "Conflict"],
@@ -48,13 +52,13 @@ test.each([
   ).toBeUndefined();
 });
 test("distinguishes a lower bound from an exact price at the budget limit", () => {
-  expect(alertFor(listing(), firstSeen)?.text).toContain("от €1500");
+  expect(alertFor(listing(), firstSeen)?.text).toContain("From €1500");
   const card = alertFor(
     listing({ Fees: { number: 100 }, Parking: { number: 200 } }),
     firstSeen,
   );
-  expect(card?.text).toContain("€1800/мес.");
-  expect(card?.text).not.toContain("от €");
+  expect(card?.text).toContain("€1800/month");
+  expect(card?.text).not.toContain("From €");
 });
 test("rejects stale rows and unsafe links", () => {
   expect(alertFor(listing(), firstSeen + 1)).toBeUndefined();
@@ -67,11 +71,55 @@ test("an early signal requires route evidence even when the rent is low", () => 
     Check: { select: { name: "Pending" } },
     Score: { number: null },
   };
-  expect(alertFor(listing(pending), firstSeen)?.text).toContain("не проверено");
+  expect(alertFor(listing(pending), firstSeen)?.text).toContain("unverified");
   expect(
     alertFor(
       listing({ ...pending, "Office car": { number: null } }),
       firstSeen,
     ),
   ).toBeUndefined();
+});
+
+test("pet and route requirements are configurable", () => {
+  const row = listing({ Pets: { select: { name: "No" } } });
+  expect(alertFor(row, firstSeen)).toBeDefined();
+  expect(
+    alertFor(row, firstSeen, { ...defaultPolicy, requirePets: true }),
+  ).toBeUndefined();
+  expect(
+    alertFor(
+      listing({
+        "Office car": { number: null },
+        "Beach transit": { number: null },
+      }),
+      firstSeen,
+      { ...defaultPolicy, officeMinutes: null, beachMinutes: null },
+    ),
+  ).toBeDefined();
+  expect(
+    alertFor(row, firstSeen, { ...defaultPolicy, budget: 1499 }),
+  ).toBeUndefined();
+});
+test("Russian cards preserve verified and early alert labels", () => {
+  const policy = { ...defaultPolicy, language: "ru" as const };
+  expect(alertFor(listing(), firstSeen, policy)?.text).toContain("от €1500");
+  expect(
+    alertFor(
+      listing({ Check: { select: { name: "Pending" } } }),
+      firstSeen,
+      policy,
+    )?.text,
+  ).toContain("не проверено");
+  expect(
+    alertFor(
+      listing({
+        Fees: { number: 0 },
+        Parking: { number: 0 },
+        Pets: { select: { name: "Allowed" } },
+        Score: { number: 95 },
+      }),
+      firstSeen,
+      policy,
+    )?.text,
+  ).toContain("95/100");
 });

@@ -83,7 +83,8 @@ test("D1 deduplication, webhook and vote isolation", async () => {
     NOTION: "dummy",
     NOTION_SOURCE: "fake",
     DB,
-    MAX: "10",
+    OWNER_ID: "10",
+    RATING_PROPERTY: "My rating",
     GROUP_SIZE: "2",
     CHAT: "-4",
     HOOK: "abc",
@@ -150,10 +151,10 @@ test("D1 deduplication, webhook and vote isolation", async () => {
     });
     expect((await worker.fetch(request, env)).status).toBe(200);
   }
-  assert.deepEqual(patches, [{ Max: { number: 4 } }]);
+  assert.deepEqual(patches, [{ "My rating": { number: 4 } }]);
   expect(
     await DB.prepare("SELECT who,rating,done FROM votes")
       .all()
       .then((r) => r.results),
-  ).toEqual([{ who: "Max", rating: 4, done: 1 }]);
+  ).toEqual([{ who: "My rating", rating: 4, done: 1 }]);
 });

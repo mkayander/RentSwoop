@@ -10,13 +10,20 @@ import {
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const repo = "mkayander/RentSwoop";
+export function githubRepo(remote: string) {
+  const match =
+    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([a-z0-9-]+\/[a-z0-9_.-]+?)(?:\.git)?$/i.exec(
+      remote,
+    );
+  if (!match) throw Error("Expected a GitHub origin over HTTPS or SSH.");
+  return match[1];
+}
 const run = (bin: string, ...args: string[]) =>
   execFileSync(bin, args, {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
   }).trim();
-const gh = (...args: string[]) => run("gh", ...args, "--repo", repo);
+
 type Candidate = {
   headSha: string;
   event: string;
@@ -45,7 +52,7 @@ export function verifyBundle(name: string, bytes: Buffer) {
     throw Error("Worker checksum mismatch");
 }
 
-function checkHead() {
+function checkHead(repo: string) {
   const sha = run("git", "rev-parse", "HEAD");
   if (
     run("git", "branch", "--show-current") !== "main" ||
@@ -65,7 +72,9 @@ function release() {
       "Expected no arguments for preview or --deploy for production.",
     );
   const live = args[0] === "--deploy";
-  const sha = checkHead();
+  const repo = githubRepo(run("git", "remote", "get-url", "origin"));
+  const gh = (...args: string[]) => run("gh", ...args, "--repo", repo);
+  const sha = checkHead(repo);
   const runs: Candidate[] = JSON.parse(
     gh(
       "run",
@@ -131,7 +140,7 @@ function release() {
       );
     deploy("--dry-run");
     if (live) {
-      if (checkHead() !== sha) throw Error("main changed during release");
+      if (checkHead(repo) !== sha) throw Error("main changed during release");
       verifyBundle(name, readFileSync(file));
       deploy();
     }

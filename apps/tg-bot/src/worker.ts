@@ -1,11 +1,19 @@
-import { alertFor, type Apartment } from "@rentswoop/housing";
+import {
+  alertFor,
+  type Apartment,
+  type SearchPolicy,
+} from "@rentswoop/housing";
 export type Env = {
   NOTION_SOURCE: string;
   DB: D1Database;
   TOKEN: string;
   NOTION: string;
   CHAT: string;
-  MAX: string;
+  OWNER_ID?: string;
+  // Older deployments used this secret for the paired account.
+  MAX?: string;
+  RATING_PROPERTY?: string;
+  SEARCH_POLICY?: SearchPolicy;
   GROUP_SIZE: string;
   HOOK: string;
   START: string;
@@ -98,7 +106,7 @@ export function coverPhoto(row: Apartment) {
 }
 
 export async function sendCard(
-  e: Pick<Env, "TOKEN" | "CHAT">,
+  e: Pick<Env, "TOKEN" | "CHAT" | "SEARCH_POLICY">,
   row: Apartment,
   a: { text: string; url: string },
   ratings = true,
@@ -110,7 +118,10 @@ export async function sendCard(
     callback_data?: string;
   }[][] = [
     [
-      { text: "Объявление", url: a.url },
+      {
+        text: e.SEARCH_POLICY?.language === "ru" ? "Объявление" : "Listing",
+        url: a.url,
+      },
       { text: "Notion", url: row.url },
     ],
   ];
@@ -158,7 +169,7 @@ export async function scan(e: Env) {
       sorts: [{ property: "First seen", direction: "descending" }],
     });
     for (const row of data.results) {
-      const a = alertFor(row, since);
+      const a = alertFor(row, since, e.SEARCH_POLICY);
       if (!a) continue;
       const key = row.id.replaceAll("-", "");
       const known = await e.DB.prepare(
@@ -224,7 +235,10 @@ export async function vote(
   },
 ) {
   const q = u.callback_query;
-  const who = q?.from?.id && String(q.from.id) === e.MAX ? "Max" : null;
+  const who =
+    q?.from?.id && String(q.from.id) === (e.OWNER_ID ?? e.MAX)
+      ? e.RATING_PROPERTY || "Rating"
+      : null;
   const m = /^([a-f0-9]{32}):([1-5])$/.exec(q?.data ?? "");
   if (
     !q?.message ||
@@ -265,7 +279,13 @@ export async function vote(
     .run();
   await tg(e, "answerCallbackQuery", {
     callback_query_id: q.id,
-    text: who + " · " + rating + "/5 сохранено в Notion",
+    text:
+      who +
+      " · " +
+      rating +
+      (e.SEARCH_POLICY?.language === "ru"
+        ? "/5 сохранено в Notion"
+        : "/5 saved in Notion"),
   }).catch(() => {});
 }
 export default {

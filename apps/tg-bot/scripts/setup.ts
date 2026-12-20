@@ -4,23 +4,25 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { telegramClient, readPairing } from "./telegram-setup.ts";
 import { credentialStore } from "./credentials.ts";
+import { defaultPolicy } from "@rentswoop/housing";
 const cache = credentialStore();
-const telegramInput = process.env.BCN_TELEGRAM?.trim();
-const notionInput = process.env.BCN_NOTION?.trim()
+const telegramInput = process.env.RENTSWOOP_TELEGRAM?.trim();
+const notionInput = process.env.RENTSWOOP_NOTION?.trim()
   .replace(/^Bearer\s+/i, "")
   .replace(/^(['"])(.*)\1$/, "$2")
   .trim();
-delete process.env.BCN_TELEGRAM;
-delete process.env.BCN_NOTION;
+delete process.env.RENTSWOOP_TELEGRAM;
+delete process.env.RENTSWOOP_NOTION;
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 let TOKEN = "",
   NOTION = "";
 const configPath = existsSync("wrangler.live.json")
   ? "wrangler.live.json"
   : "wrangler.json";
-const source: string =
-  process.env.NOTION_SOURCE ||
-  JSON.parse(readFileSync(configPath, "utf8")).vars?.NOTION_SOURCE;
+const vars = JSON.parse(readFileSync(configPath, "utf8")).vars;
+const ratingProperty: string =
+  process.env.RATING_PROPERTY?.trim() || vars?.RATING_PROPERTY || "Rating";
+const source: string = process.env.NOTION_SOURCE || vars?.NOTION_SOURCE;
 
 function cli(args: string[], input?: string) {
   const r = spawnSync(
@@ -72,7 +74,7 @@ async function checkNotion() {
     if (res.status === 401) {
       cache.forget("notion");
       throw Error(
-        "Notion rejected the API token (401). Copy the current API token from Developer Portal > Barcelona Housing Bot > Configuration.",
+        "Notion rejected the API token (401). Copy the current API token from Developer Portal > your connection > Configuration.",
       );
     }
     if (res.status === 403)
@@ -93,11 +95,29 @@ async function checkNotion() {
   await get("users/me", "Notion authentication");
   console.log("Notion token accepted.");
   const schema = (await get("data_sources/" + source, "Apartments")).properties;
-  for (const name of ["Max", "Score"])
-    if (schema[name]?.type !== "number") throw Error("Check Apartments schema");
+  for (const name of [ratingProperty, "Score"])
+    if (schema[name]?.type !== "number")
+      throw Error("Expected a numeric Notion property named " + name);
   console.log("Apartments schema readable.");
 }
 async function main() {
+  const policyFile = "policy.local.json";
+  const settings = existsSync(policyFile)
+    ? JSON.parse(readFileSync(policyFile, "utf8"))
+    : {};
+  for (const [key, value] of Object.entries(settings)) {
+    const valid =
+      Object.hasOwn(defaultPolicy, key) &&
+      (key === "language"
+        ? value === "en" || value === "ru"
+        : key === "requirePets"
+          ? typeof value === "boolean"
+          : (key.endsWith("Minutes") && value === null) ||
+            (typeof value === "number" &&
+              Number.isFinite(value) &&
+              value >= 0));
+    if (!valid) throw Error("Invalid search policy setting: " + key);
+  }
   const notionOnly = process.argv[2] === "check-notion";
   if (!notionOnly && telegramInput && /^\d+:[\w-]+$/.test(telegramInput))
     cache.save("telegram", telegramInput);
@@ -114,7 +134,7 @@ async function main() {
   if ((await telegram("getWebhookInfo")).url)
     throw Error("Existing webhook. Setup stopped to preserve the running bot.");
   const pin = randomBytes(12).toString("hex");
-  const command = "/max@" + bot.username + " " + pin;
+  const command = "/pair@" + bot.username + " " + pin;
   console.log(
     "Send this command from your personal account in the private group:",
   );
@@ -124,23 +144,27 @@ async function main() {
     rl.question(prompt),
   );
   const CHAT = String(a.chat.id),
-    MAX = String(a.from.id);
+    OWNER_ID = String(a.from.id);
   const count = await telegram("getChatMemberCount", { chat_id: CHAT });
   if (![2, 3].includes(count))
-    throw Error("Expected Max, the bot and optionally one other member.");
+    throw Error("Expected the owner, the bot and optionally one other member.");
   const GROUP_SIZE = String(count);
-  console.log("All group members can read alerts. Only Max can vote.");
+  console.log(
+    "All group members can read alerts. Only the paired owner can vote.",
+  );
   console.log(
     JSON.stringify({
       group: a.chat.title,
       CHAT,
-      Max: a.from.first_name,
-      MAX,
+      owner: a.from.first_name,
+      OWNER_ID,
       membersIncludingBot: count,
     }),
   );
   const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
+  config.vars.SEARCH_POLICY = { ...config.vars.SEARCH_POLICY, ...settings };
   config.vars.NOTION_SOURCE = source;
+  config.vars.RATING_PROPERTY = ratingProperty;
   config.name += "-" + bot.id;
   const db = config.d1_databases[0];
   db.database_name += "-" + bot.id;
@@ -179,7 +203,7 @@ async function main() {
   const START = new Date().toISOString().slice(0, 10);
   cli(
     ["secret", "bulk", ...c],
-    JSON.stringify({ TOKEN, NOTION, CHAT, MAX, GROUP_SIZE, HOOK, START }),
+    JSON.stringify({ TOKEN, NOTION, CHAT, OWNER_ID, GROUP_SIZE, HOOK, START }),
   );
   const url = base + "/telegram";
   await telegram("setWebhook", {

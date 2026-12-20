@@ -5,10 +5,10 @@ function Read-BotSecret([string]$Label) {
   return [System.Net.NetworkCredential]::new('', $secret).Password
 }
 try {
-  $env:BCN_TELEGRAM = Read-BotSecret 'Telegram bot token'
-  $env:BCN_NOTION = Read-BotSecret 'Notion internal token'
+  $env:RENTSWOOP_TELEGRAM = Read-BotSecret 'Telegram bot token'
+  $env:RENTSWOOP_NOTION = Read-BotSecret 'Notion internal token'
   node scripts/setup.ts
 } finally {
   Pop-Location
-  Remove-Item Env:BCN_TELEGRAM, Env:BCN_NOTION -ErrorAction SilentlyContinue
+  Remove-Item Env:RENTSWOOP_TELEGRAM, Env:RENTSWOOP_NOTION -ErrorAction SilentlyContinue
 }

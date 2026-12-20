@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { selectRun, verifyBundle } from "../scripts/release.ts";
+import { githubRepo, selectRun, verifyBundle } from "../scripts/release.ts";
 const passed = {
   headSha: "abc",
   event: "push",
@@ -33,4 +33,17 @@ test("verifies the exact downloaded bytes", () => {
     "worker-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
   verifyBundle(name, Buffer.from("abc"));
   expect(() => verifyBundle(name, Buffer.from("abd"))).toThrow(/checksum/);
+});
+
+test.each([
+  "https://github.com/example/fork.git",
+  "git@github.com:example/fork",
+  "ssh://git@github.com/example/fork.git",
+])("release follows the fork at %s", (remote) => {
+  expect(githubRepo(remote)).toBe("example/fork");
+});
+test("rejects unrelated release hosts", () => {
+  expect(() => githubRepo("https://example.com/org/repo")).toThrow(
+    /GitHub origin/,
+  );
 });

@@ -1,6 +1,6 @@
 import { test, assert } from "vitest";
 import { URL, fileURLToPath } from "node:url";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { writeFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -10,8 +10,9 @@ test(
   "Windows cache survives setup failures and clears only a rejected token",
   { skip: process.platform !== "win32" },
   () => {
-    const root = mkdtempSync(join(tmpdir(), "bcn-credentials-"));
-    const dir = join(root, "BarcelonaHousingBot");
+    const root = mkdtempSync(join(tmpdir(), "rentswoop-credentials-"));
+    writeFileSync(join(root, "wrangler.json"), "{}");
+    const dir = join(root, "RentSwoop");
     const store = credentialStore(dir);
     const telegram = "1234:dummy-test";
     const notion = "test-dummy-notion";
@@ -20,7 +21,7 @@ test(
       if (url.includes("api.notion.com")) {
         if (opts.headers.Authorization !== "Bearer test-dummy-notion") throw Error("wrong notion");
         if (process.env.STAGE==="notion") return Response.json({}, {status:401});
-        return Response.json({properties:{Max:{type:"number"},Score:{type:"number"}}});
+        return Response.json({properties:{Rating:{type:"number"},Score:{type:"number"}}});
       }
       if (!url.includes("bot1234:dummy-test/")) throw Error("wrong telegram");
       if(process.env.STAGE==="telegram")return Response.json({}, {status:401});
@@ -29,11 +30,12 @@ test(
       const env: NodeJS.ProcessEnv = {
         ...process.env,
         NOTION_SOURCE: "test",
+        RATING_PROPERTY: "Rating",
         LOCALAPPDATA: root,
         STAGE: stage,
       };
-      delete env.BCN_TELEGRAM;
-      delete env.BCN_NOTION;
+      delete env.RENTSWOOP_TELEGRAM;
+      delete env.RENTSWOOP_NOTION;
       const r = spawnSync(
         process.execPath,
         [
@@ -42,7 +44,7 @@ test(
           fileURLToPath(new URL("../scripts/setup.ts", import.meta.url)),
         ],
         {
-          cwd: fileURLToPath(new URL("../", import.meta.url)),
+          cwd: root,
           env: { ...env, ...inputs },
           encoding: "utf8",
         },
@@ -57,7 +59,10 @@ test(
     };
     try {
       assert.match(
-        run("first", { BCN_TELEGRAM: telegram, BCN_NOTION: notion }),
+        run("first", {
+          RENTSWOOP_TELEGRAM: telegram,
+          RENTSWOOP_NOTION: notion,
+        }),
         /Existing webhook/,
       );
       for (const [key, value] of [
@@ -74,7 +79,7 @@ test(
       assert.equal(store.has("telegram"), false);
       assert.equal(store.has("notion"), true);
       assert.match(
-        run("notion", { BCN_TELEGRAM: telegram }),
+        run("notion", { RENTSWOOP_TELEGRAM: telegram }),
         /rejected the API token/,
       );
       assert.equal(store.has("telegram"), true);
@@ -84,3 +89,48 @@ test(
     }
   },
 );
+
+test("fresh setup accepts the default Rating column without a live configuration", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "rentswoop-bootstrap-"));
+  try {
+    writeFileSync(join(cwd, "wrangler.json"), "{}");
+    const mock = `globalThis.fetch=async()=>Response.json({properties:{Rating:{type:"number"},Score:{type:"number"}}})`;
+    const run = () =>
+      spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "data:text/javascript," + encodeURIComponent(mock),
+          fileURLToPath(new URL("../scripts/setup.ts", import.meta.url)),
+          "check-notion",
+        ],
+        {
+          cwd,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            LOCALAPPDATA: cwd,
+            NOTION_SOURCE: "fake",
+            RATING_PROPERTY: "",
+            RENTSWOOP_NOTION: "dummy",
+          },
+        },
+      );
+    writeFileSync(
+      join(cwd, "policy.local.json"),
+      JSON.stringify({ beachMinutes: null, language: "en" }),
+    );
+    const valid = run();
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.match(valid.stdout, /schema readable/);
+    writeFileSync(
+      join(cwd, "policy.local.json"),
+      JSON.stringify({ budget: "oops" }),
+    );
+    const invalid = run();
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /Invalid search policy setting/);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
