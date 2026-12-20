@@ -98,16 +98,30 @@ test("D1 deduplication, webhook and vote isolation", async () => {
     async (url: string, opts: { body: string; method: string }) => {
       if (url.includes("/query?")) {
         const fields = new URL(url).searchParams.getAll("filter_properties");
-        for (const name of [
-          "URL",
-          "Listing ID",
-          "Rent",
-          "Check",
-          "Office car",
-          "Beach transit",
-          "First seen",
-        ])
-          assert.ok(fields.includes(name));
+        assert.deepEqual(
+          fields.sort(),
+          [
+            "Apartment",
+            "Listing ID",
+            "URL",
+            "Photo URL",
+            "First seen",
+            "Stage",
+            "Check",
+            "Rent",
+            "Parking",
+            "Fees",
+            "Garage",
+            "Pets",
+            "Beds",
+            "Useful",
+            "Office car",
+            "Office transit",
+            "Beach car",
+            "Beach transit",
+            "Score",
+          ].sort(),
+        );
         return Response.json({ results: [sample(), sample()] });
       }
       if (url.endsWith("/getChatMemberCount"))
@@ -143,6 +157,15 @@ test("D1 deduplication, webhook and vote isolation", async () => {
       from: { id: person },
     },
   });
+  await worker.fetch(
+    new Request("https://example.com/telegram", {
+      method: "POST",
+      headers: { "X-Telegram-Bot-Api-Secret-Token": env.HOOK },
+      body: JSON.stringify(u(5, 10)),
+    }),
+    { ...env, RATING_PROPERTY: "Rent" },
+  );
+  expect(patches).toEqual([]);
   for (const event of [u(1, 99), u(2, 10, -8), u(3, 10), u(3, 10), u(4, 11)]) {
     const request = new Request("https://example.com/telegram", {
       method: "POST",
