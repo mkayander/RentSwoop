@@ -8,3 +8,4 @@ CHANGELOG.md
 .release-please-manifest.json
 **/.astro/
 apps/website/src/content/docs/docs/*.md
+apps/website/lighthouse-reports/

@@ -25,3 +25,16 @@ The [website workflow](../../.github/workflows/website.yml) runs for changes to 
 4. Run Website on main. Check the home page, docs and sitemap on the public host. Submit `/sitemap-index.xml` in Search Console after verifying ownership.
 
 For a local domain-specific dry run, export `SITE_URL` and run `pnpm build && node scripts/deploy.mjs` from this directory. The production flag is reserved for intentional publication. Roll back with a revert of the site changes on main.
+
+## Lighthouse CI
+
+Build first, then run these commands from the repository root with Chrome installed. Set `CHROME_PATH` to a Chrome executable if discovery fails.
+
+```bash
+pnpm --filter @rentswoop/website lighthouse mobile
+pnpm --filter @rentswoop/website lighthouse desktop
+```
+
+The Website workflow audits the locally served build of `/` and `/docs/` on mobile for pull requests and both profiles on main and manual runs. Each assertion uses the median of three runs per page and profile. Missing runs fail the check. GitHub keeps HTML reports for 14 days. Local reports stay under `apps/website/lighthouse-reports/` outside the deployed bundle.
+
+The [policy](lighthouserc.cjs) requires full accessibility, SEO and best practices scores. Initial transfers are limited to 100 KB of scripts, 50 KB of stylesheets, 300 KB overall and 20 requests. Performance below 95, LCP over 2 s, TBT over 150 ms, CLS over 0.1 and Speed Index over 3 s produce warnings only. These local checks exclude CDN behavior and scripts injected at the edge.

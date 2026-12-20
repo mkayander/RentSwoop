@@ -7,7 +7,8 @@
     "dev": "astro dev",
     "build": "astro build && node scripts/check.mjs",
     "typecheck": "astro check",
-    "preview": "astro preview"
+    "preview": "astro preview",
+    "lighthouse": "bash scripts/lighthouse.sh"
   },
   "dependencies": {
     "@astrojs/check": "0.9.12",
@@ -24,5 +25,8 @@
     "react-dom": "19.3.1",
     "typescript": "5.9.3",
     "wrangler": "4.176.0"
+  },
+  "devDependencies": {
+    "@lhci/cli": "0.18.0"
   }
 }
