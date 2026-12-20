@@ -38,6 +38,36 @@ for (const path of routes) {
     );
   }
 }
+const home = read("/index.html");
+const intro =
+  home.match(/<div class="intro">([\s\S]*?)<div class="scene">/)?.[1] ?? "";
+for (const href of ["/docs/notion/", "/docs/", "#demo"]) {
+  assert(intro.includes(`href="${href}"`), "Missing introduction link " + href);
+}
+assert(home.includes('id="demo"'));
+const disclosure = intro.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+assert.match(
+  disclosure,
+  /you supply listings, travel times and scores in Notion/i,
+);
+assert.match(disclosure, /every five minutes/i);
+assert.match(disclosure, /only the paired owner can rate/i);
+const guide = read("/docs/index.html");
+for (const href of ["/#demo", "/docs/notion/", "/docs/setup/"]) {
+  assert(guide.includes(`href="${href}"`), "Missing quickstart link " + href);
+}
+const setup = read("/docs/setup/index.html");
+for (const href of ["/docs/notion/", "/docs/", "/docs/operations/"]) {
+  assert(setup.includes(`href="${href}"`), "Missing setup link " + href);
+}
+for (const html of [guide, setup]) {
+  assert.match(html, /private source repository/);
+  assert(
+    !html.includes('href="https://github.com/'),
+    "Public setup must work without GitHub access",
+  );
+}
+
 console.log(
   "Verified static pages, links, metadata, sitemap and search index.",
 );

@@ -7,7 +7,9 @@ RentSwoop turns listings you already collect into Telegram alerts. Add a row by 
 
 ## Try it locally
 
-[Try the interactive demo](/#demo) without an account. To run the tests from a RentSwoop checkout, use the Node version from `.nvmrc` and pnpm from `package.json`.
+[Try the interactive demo](/#demo) without an account. The demo runs in your browser and sends no messages.
+
+Running the bot or local tests requires access to the private source repository. From an authorized Linux or WSL checkout, use the Node version from `.nvmrc` and pnpm from `package.json`.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -19,9 +21,9 @@ Local checks use synthetic listings and a local database. No API credentials are
 
 ## Set up your first alert
 
-1. [Create your Notion table](/docs/notion/) and add the example listing with today's date.
+1. [Create your Notion table](/docs/notion/) using the documented property names and types.
 2. [Configure the bot](/docs/setup/) with a dedicated test group and your budget. The setup command deploys a real Worker after confirmation.
-3. Wait for the next scan. Tap a rating as the paired owner and look for the updated **Rating** in Notion. The original **Score** stays the same.
+3. Follow the first-match walkthrough at the end of the setup guide. Check the alert in Telegram and the rating in Notion.
 
 ## Keep your data private
 
