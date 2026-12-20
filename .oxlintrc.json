@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/consistent-type-imports": "error",
+    "no-debugger": "error",
+    "no-duplicate-imports": "error",
+    "import/no-cycle": "error",
+    "vitest/no-focused-tests": "error",
+    "vitest/valid-expect": "error",
+    "vitest/no-identical-title": "error"
+  },
+  "ignorePatterns": ["**/dist/**", "**/coverage/**", "**/.wrangler/**"]
+}

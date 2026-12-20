@@ -9,15 +9,28 @@
     "pnpm": "12.30.1"
   },
   "scripts": {
-    "typecheck": "pnpm -r run typecheck",
-    "test": "pnpm -r run test",
+    "typecheck": "tsc -p tsconfig.json && pnpm -r run typecheck",
+    "test": "vitest run",
     "build": "pnpm -r run build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm format:check && pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm build",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "lint:fix": "pnpm lint --fix",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "release:preview": "pnpm --filter @rentswoop/tg-bot release:preview",
+    "release:live": "pnpm --filter @rentswoop/tg-bot deploy:live"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.0",
+    "@types/node": "26.6.12",
+    "@vitest/coverage-istanbul": "5.1.2",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
     "prettier": "3.10.3",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   }
 }

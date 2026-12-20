@@ -1,5 +1,5 @@
-import test from "node:test";
-import assert from "node:assert/strict";
+import { test, assert } from "vitest";
+import { URL, fileURLToPath } from "node:url";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,9 +39,13 @@ test(
         [
           "--import",
           "data:text/javascript," + encodeURIComponent(mock),
-          "scripts/setup.ts",
+          fileURLToPath(new URL("../scripts/setup.ts", import.meta.url)),
         ],
-        { env: { ...env, ...inputs }, encoding: "utf8" },
+        {
+          cwd: fileURLToPath(new URL("../", import.meta.url)),
+          env: { ...env, ...inputs },
+          encoding: "utf8",
+        },
       );
       assert.equal(r.status, 1);
       assert.ok(

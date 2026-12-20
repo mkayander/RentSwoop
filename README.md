@@ -20,14 +20,24 @@ pnpm install --frozen-lockfile
 pnpm check
 ```
 
-The check runs formatting, strict type checks, tests and a Worker dry run. No live credentials are needed. CI runs on Windows and Linux.
+Run `pnpm check` locally for the complete suite. GitHub Actions runs it on Linux and runs the setup tests separately on Windows for DPAPI coverage. It checks Prettier formatting, type-aware Oxlint rules, strict TypeScript, Vitest coverage and a Worker dry run. Tests use synthetic data and mocked HTTP calls. No live credentials are needed.
 
 - `pnpm format` formats tracked source formats.
+- `pnpm lint` treats warnings as errors. Use `pnpm lint:fix` for automatic fixes.
+- `pnpm test` runs all three Vitest projects once. `pnpm test:watch` starts watch mode.
+- `pnpm test --project worker` selects one project. The other project names are `housing` and `setup`.
+- `pnpm test:coverage` writes an HTML report and LCOV data to `coverage/`.
 - `pnpm --filter @rentswoop/tg-bot test` exercises the bot and setup.
 - `pnpm --filter @rentswoop/tg-bot dev` starts the local Worker.
 - `pnpm build` writes the dry-run bundle to `apps/tg-bot/dist`.
 
 Use Git Bash for installs on a Windows checkout. For native WSL development use a separate clone on the Linux filesystem so native dependencies match the platform. For this Windows checkout the Bash setup script also works from Ubuntu WSL via Windows Node.
+
+### Test layout
+
+Put housing rules in `packages/housing/test/*.test.ts` and setup tests in `apps/tg-bot/test/*.node.test.ts`. Both projects run on Node. Only Windows runs the DPAPI test. The credential test launches setup in a separate process, so its subprocess work does not appear in the coverage totals.
+
+Use `apps/tg-bot/test/*.worker.test.ts` for Cloudflare tests. The Workers plugin loads the template Wrangler config and provides a local D1 database. The suite applies the bot's own schema. Istanbul enforces separate thresholds for the Worker and housing rules in `vitest.config.ts`.
 
 ## Bot setup
 
@@ -48,4 +58,14 @@ Windows setup saves tokens using DPAPI for the current Windows user. Programs ru
 
 Keep `apps/tg-bot/wrangler.live.json` private and backed up. It contains the Worker name, D1 binding and Notion source ID. The checked-in Wrangler config is a template. Never commit tokens, live configuration or local state.
 
-Run `pnpm check` before an intentional release. From Git Bash use `pnpm --filter @rentswoop/tg-bot deploy:live` to update the existing Worker with its local config. There is no automatic production deployment. Do not repeat initial pairing for a running bot.
+### CI and releases
+
+Pull requests, pushes to main and manual CI runs trigger [.github/workflows/ci.yml](.github/workflows/ci.yml). Newer runs cancel stale runs on the same ref. The Linux job publishes coverage for seven days. Main builds also retain the bundled Worker for 30 days. Both jobs must pass for release. Dependabot checks Actions and workspace dependencies weekly.
+
+Production releases are deliberately manual. Use Git Bash in a clean checkout of the latest main commit, with GitHub CLI authenticated for RentSwoop and Wrangler authenticated for the existing Cloudflare account. The production config and credentials stay local.
+
+1. Run `pnpm install --frozen-lockfile` and `pnpm release:preview`. Confirm the CI run, Worker name and bindings in the dry run.
+2. Run `pnpm release:live` only when ready to publish. It repeats the checks, verifies the bundle digest and uploads the same JavaScript with bundling disabled. The release includes the Git commit in its version message. It does not migrate D1 or change the Telegram webhook.
+3. Check the Cloudflare deployment and scheduled executions. If necessary, roll back to the previous known-good Worker version in Cloudflare. D1 changes require a separate recovery plan.
+
+If the artifact expires, dispatch CI on main again. Update the ignored live config separately when changing bindings, triggers or compatibility settings. Initial setup is for new bots only.

@@ -8,3 +8,4 @@ wrangler.live.json
 dist/
 *.tsbuildinfo
 .pnpm-store/
+coverage/
