@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/mkayander/RentSwoop/compare/v1.0.1...v1.1.0) (2026-12-20)
+
+
+### Features
+
+* explain rental matches and validate Notion setup before pairing ([#13](https://github.com/mkayander/RentSwoop/issues/13)) ([c78fe50](https://github.com/mkayander/RentSwoop/commit/c78fe504522e3b0bf07cfd8ee5f2a47df7a4e4ad)), refs [#4](https://github.com/mkayander/RentSwoop/issues/4) [#5](https://github.com/mkayander/RentSwoop/issues/5) [#6](https://github.com/mkayander/RentSwoop/issues/6) [#7](https://github.com/mkayander/RentSwoop/issues/7)
+
 ## [1.0.1](https://github.com/mkayander/RentSwoop/compare/v1.0.0...v1.0.1) (2026-12-20)
 
 
