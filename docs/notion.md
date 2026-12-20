@@ -1,6 +1,6 @@
 # Notion data contract
 
-Create a table with the properties below. Match property names and types exactly. The Worker requests each property by name. Keep the columns even if you leave some cells blank. Use a single currency for all amounts. Cards currently display euros.
+Create a table with the properties below. Match property names and types exactly. The Worker reads each input by name and writes votes to a separate rating column. Keep the columns even if you leave some cells blank. Use a single currency for all amounts. Cards currently display euros.
 
 | Property                   | Notion type | Purpose                                                                                         |
 | -------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
@@ -22,6 +22,12 @@ Create a table with the properties below. Match property names and types exactly
 | Beach car, Beach transit   | Number each | Travel times in minutes, one column per mode                                                    |
 | Score                      | Number      | External suitability score out of 100                                                           |
 | Rating                     | Number      | Owner vote from 1 to 5. Rename via `RATING_PROPERTY` if needed. Keep this separate from Score.  |
+
+## Check the schema
+
+Run `bash setup.sh check-notion` from the repository root before pairing. Setup checks the same schema automatically before pairing or deploying. It checks column definitions only. Extra columns and empty cells are allowed.
+
+If validation fails, add missing columns and correct names and types using the table above. Notion calls Text `rich_text` in the API. Preserve existing data before changing column types. For a legacy rating column, set `RATING_PROPERTY` to its exact name, using a separate Number column that does not overlap any input. Run the check again. It does not modify the table or require a D1 migration.
 
 ## Example
 

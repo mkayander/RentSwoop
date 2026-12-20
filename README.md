@@ -14,7 +14,7 @@ RentSwoop expects **existing Notion records**. You supply listings, scores, trav
 
 ## Try it locally
 
-Use Linux or Ubuntu on WSL 2. In WSL, clone into the Linux filesystem (for example, `~/projects/rentswoop`) and run every command there. Use Node 26.15.1 and pnpm 12.30.1, pinned in [.nvmrc](.nvmrc) and [package.json](package.json).
+Running the bot or tests requires access to the private source repository. Use an authorized Linux checkout or Ubuntu on WSL 2. In WSL, keep the checkout under `~/projects` and run every command there. Use Node 26.15.1 and pnpm 12.30.1, pinned in [.nvmrc](.nvmrc) and [package.json](package.json).
 
 ```bash
 pnpm install --frozen-lockfile
@@ -31,7 +31,7 @@ The app and housing library share one semantic version. See [how releases work](
 ## Run your own bot
 
 1. Create a Notion data source using the [schema and sample listing](docs/notion.md).
-2. Follow the [setup guide](docs/setup.md) to pair a Telegram group, choose your filters and deploy to Cloudflare.
+2. Follow the [setup guide](docs/setup.md) to pair a dedicated test group, deploy and run the first-match walkthrough. This sends a real alert. You supply the verification status and score. The owner’s Telegram vote updates only **Rating**.
 3. Use the [operations guide](docs/operations.md) for updates, troubleshooting and rollback.
 
 The default policy uses euros and two destinations, office and beach. You can disable either travel limit. English and Russian cards are included. Photo support covers selected Idealista and Fotocasa URLs. Other listings still get text cards.

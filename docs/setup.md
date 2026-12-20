@@ -1,6 +1,8 @@
 # Set up a bot
 
-Development and tests need no external accounts. This guide creates a live deployment. For an existing installation, use [operations](operations.md).
+Running the bot requires access to the private source repository. You can read the [schema](notion.md) without signing in. The website demo uses fictional listings in your browser and sends no messages.
+
+This guide creates a live deployment. For an existing installation, use [operations](operations.md).
 
 ## 1. Prepare the services
 
@@ -48,7 +50,7 @@ bash setup.sh check-notion
 bash setup.sh
 ```
 
-The check verifies the connection and numeric score and rating fields. Check all remaining properties against the [schema](notion.md).
+Use the connection check and compare your table with the [schema](notion.md) before pairing.
 
 Use either of these methods for the Telegram and Notion tokens.
 
@@ -57,4 +59,13 @@ Use either of these methods for the Telegram and Notion tokens.
 
 Send the generated `/pair@bot code` command from the owner's personal account in the private group. Return to the terminal, press Enter, and verify the group, owner and count. Type `YES` to create or reuse D1, initialize tables, publish the Worker, store secrets and register the Telegram webhook. Automated scans then run every five minutes.
 
-Back up the ignored live configuration securely. After setup, verify a sample listing and one vote in a test group. If setup stops partway through deployment, inspect the created resources before retrying.
+Back up the ignored live configuration securely. If setup stops partway through deployment, inspect the created resources before retrying.
+
+## 4. Check your first match
+
+This walkthrough sends a real message and records a real vote. Use the default policy, a dedicated test group and an empty test table.
+
+1. After deployment, copy the [Riverside flat example](notion.md) into the table. Use a fresh Listing ID and a new page. Set **First seen** to today's UTC date. The scanner ignores rows before the setup date (midnight UTC) or older than seven days, whichever cutoff comes later.
+2. Keep **Stage** at New and **Check** at Verified. You or your importer assign that status and the **Score** of 88. RentSwoop does not inspect the property. Leave **Fees**, **Parking** and **Garage** empty.
+3. At the next successful five-minute scan, the €1,450 rent, 45-minute office trip and 12-minute beach trip meet the default limits. Expect **From €1450/month** and a reminder to confirm costs. Empty cost cells mean unknown expenses.
+4. Tap four stars from the paired account. Confirm that **Rating** becomes 4 while **Score** remains 88. Editing a delivered row will not resend it. If the card is missing, see [troubleshooting](operations.md) before retrying.

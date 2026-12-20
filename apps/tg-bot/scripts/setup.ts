@@ -1,3 +1,4 @@
+import { validateNotionSchema } from "../src/notion-schema.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -97,9 +98,7 @@ async function checkNotion() {
   await get("users/me", "Notion authentication");
   console.log("Notion token accepted.");
   const schema = (await get("data_sources/" + source, "Apartments")).properties;
-  for (const name of [ratingProperty, "Score"])
-    if (schema[name]?.type !== "number")
-      throw Error("Expected a numeric Notion property named " + name);
+  validateNotionSchema(schema, ratingProperty);
   console.log("Apartments schema readable.");
 }
 async function main() {

@@ -8,18 +8,18 @@ const description =
   "Turn your Notion rental shortlist into private Telegram alerts. Filter apartments by budget and commute, then rate your favourites from the chat.";
 const steps = [
   [
-    "Add your shortlist",
-    "Save listings in Notion with their price, travel times and your own score. Add them by hand or use an importer.",
+    "Add a Notion row",
+    "Take the fictional Sunlit terrace. You check the details, mark it Verified and give it a Score of 88 out of 100.",
     "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
   ],
   [
-    "Set your limits",
-    "Choose a monthly budget, commute and pet policy. The bot checks new entries every five minutes.",
+    "See the match",
+    "At €1,450 a month and 45 minutes to work, it fits your €1,600 budget and 50-minute commute limit. Your group gets a Telegram alert.",
     "M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z",
   ],
   [
     "Rate in Telegram",
-    "Review matches in a private group. Tap a star as the paired owner to save your rating back to Notion.",
+    "The paired owner taps four stars. RentSwoop writes 4 to Rating on the original Notion row. The Score stays at 88.",
     "M12 3l2.9 5.9 6.5 1-4.7 4.5 1.1 6.4-5.8-3-5.8 3 1.1-6.4-4.7-4.5 6.5-1z",
   ],
 ];
@@ -81,13 +81,15 @@ const steps = [
             <i></i> Self-hosted rental alerts
           </div>
           <h1>
-            Spot the right
+            Your shortlist,
             <br />
-            rental <em>sooner.</em>
+            in <em>Telegram.</em>
           </h1>
           <p>
-            Turn your Notion shortlist into Telegram alerts. Filter by budget
-            and commute, then rate your favourite flats right in the chat.
+            You supply listings, travel times and scores in{" "}
+            <a href="/docs/notion/">Notion</a>. Every five minutes, RentSwoop
+            checks for matches and alerts your private group. Only the paired
+            owner can rate.
           </p>
           <div class="actions">
             <a class="button" href="/docs/">
@@ -146,6 +148,7 @@ const steps = [
             {steps.map(([heading, body, path]) => (
               <div>
                 <svg
+                  aria-hidden="true"
                   width="30"
                   height="30"
                   viewBox="0 0 24 24"

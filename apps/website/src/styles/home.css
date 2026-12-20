@@ -148,6 +148,10 @@ p {
   max-width: 455px;
   letter-spacing: -0.32px;
 }
+.intro p a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
 .scene {
   position: relative;
   isolation: isolate;

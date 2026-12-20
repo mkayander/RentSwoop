@@ -12,6 +12,17 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { canCache, credentialStore } from "../scripts/credentials.ts";
 
+import { scanProperties } from "../src/notion-schema.ts";
+
+const validSchema = JSON.stringify({
+  properties: {
+    ...Object.fromEntries(
+      Object.entries(scanProperties).map(([name, type]) => [name, { type }]),
+    ),
+    Rating: { type: "number" },
+  },
+});
+
 test(
   "Encrypted cache survives setup failures and clears only a rejected token",
   { skip: !canCache() },
@@ -27,7 +38,8 @@ test(
       if (url.includes("api.notion.com")) {
         if (opts.headers.Authorization !== "Bearer test-dummy-notion") throw Error("wrong notion");
         if (process.env.STAGE==="notion") return Response.json({}, {status:401});
-        return Response.json({properties:{Rating:{type:"number"},Score:{type:"number"}}});
+        if(process.env.STAGE==="schema")return Response.json({properties:{}});
+        return Response.json(${validSchema});
       }
       if (!url.includes("bot1234:dummy-test/")) throw Error("wrong telegram");
       if(process.env.STAGE==="telegram")return Response.json({}, {status:401});
@@ -87,6 +99,7 @@ test(
         /rejected the API token/,
       );
       assert.equal(store.has("notion"), true);
+      assert.match(run("schema"), /Apartment missing[\s\S]*Rating missing/);
       assert.match(run("retry"), /Existing webhook/);
       assert.match(run("telegram"), /HTTP 401/);
       assert.equal(store.has("telegram"), false);
@@ -107,7 +120,7 @@ test("fresh setup accepts the default Rating column without a live configuration
   const cwd = mkdtempSync(join(tmpdir(), "rentswoop-bootstrap-"));
   try {
     writeFileSync(join(cwd, "wrangler.json"), "{}");
-    const mock = `globalThis.fetch=async()=>Response.json({properties:{Rating:{type:"number"},Score:{type:"number"}}})`;
+    const mock = `globalThis.fetch=async()=>Response.json(${validSchema})`;
     const run = () =>
       spawnSync(
         process.execPath,

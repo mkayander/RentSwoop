@@ -1,3 +1,4 @@
+import { isScanProperty, scanProperties } from "./notion-schema.ts";
 import {
   alertFor,
   type Apartment,
@@ -19,27 +20,7 @@ export type Env = {
   START: string;
 };
 // Notion 2026-12-01 returns title only unless properties are explicitly requested.
-const queryFields = [
-  "Apartment",
-  "Photo URL",
-  "URL",
-  "Listing ID",
-  "Stage",
-  "First seen",
-  "Rent",
-  "Fees",
-  "Garage",
-  "Parking",
-  "Pets",
-  "Office car",
-  "Office transit",
-  "Beach car",
-  "Beach transit",
-  "Score",
-  "Check",
-  "Beds",
-  "Useful",
-]
+const queryFields = Object.keys(scanProperties)
   .map((name) => "filter_properties=" + encodeURIComponent(name))
   .join("&");
 async function api<T>(
@@ -243,6 +224,7 @@ export async function vote(
   if (
     !q?.message ||
     !who ||
+    isScanProperty(who) ||
     !m ||
     String(q.message?.chat?.id) !== e.CHAT ||
     !Number.isSafeInteger(u.update_id)
