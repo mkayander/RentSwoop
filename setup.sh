@@ -3,37 +3,31 @@ set +x
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-# Reuse the Windows installation, dependencies and Wrangler login from Ubuntu.
 cd apps/tg-bot
-runtime=node
-if [[ -n ${WSL_DISTRO_NAME:-} && $PWD == /mnt/?/* ]]; then
-  runtime=node.exe
-  export WSLENV="NOTION_SOURCE/w:RATING_PROPERTY/w:RENTSWOOP_TELEGRAM/w:RENTSWOOP_NOTION/w${WSLENV:+:$WSLENV}"
-fi
-command -v "$runtime" >/dev/null || { echo "Missing $runtime" >&2; exit 1; }
+command -v node >/dev/null || { echo "Missing Node.js" >&2; exit 1; }
 wrangler=node_modules/wrangler/bin/wrangler.js
 [[ -f $wrangler ]] || { echo 'Install dependencies with pnpm install first.' >&2; exit 1; }
 case ${1:-} in
-  login|whoami) exec "$runtime" "$wrangler" "$1" ;;
-  forget) exec "$runtime" scripts/credentials.ts forget "${2:-}" ;;
+  login|whoami) exec node "$wrangler" "$1" ;;
+  forget) exec node scripts/credentials.ts forget "${2:-}" ;;
   ''|check-notion) ;;
   *) echo 'Usage: bash setup.sh [login|whoami|check-notion|forget [telegram|notion]]' >&2; exit 2 ;;
 esac
 
-unset RENTSWOOP_TELEGRAM RENTSWOOP_NOTION
 need_telegram=0
 need_notion=0
-if [[ ${1:-} != check-notion ]] && ! "$runtime" scripts/credentials.ts has telegram; then need_telegram=1; fi
-if ! "$runtime" scripts/credentials.ts has notion; then need_notion=1; fi
+if [[ ${1:-} != check-notion && -z ${RENTSWOOP_TELEGRAM:-} ]] && ! node scripts/credentials.ts has telegram; then need_telegram=1; fi
+if [[ -z ${RENTSWOOP_NOTION:-} ]] && ! node scripts/credentials.ts has notion; then need_notion=1; fi
+unset RENTSWOOP_SAVE_TELEGRAM RENTSWOOP_SAVE_NOTION
 if (( !need_telegram && !need_notion )); then
-  echo 'Using saved Windows credentials.'
-  exec "$runtime" scripts/setup.ts "$@"
+  exec node scripts/setup.ts "$@"
 fi
-[[ -t 0 ]] || { echo 'Run setup in an interactive terminal.' >&2; exit 1; }
-if [[ $("$runtime" -p process.platform) == win32 ]]; then
-  echo 'Tokens will be saved encrypted for your Windows account. Clear with bash setup.sh forget.'
+[[ -t 0 ]] || { echo 'Provide the missing tokens through the environment or run setup interactively.' >&2; exit 1; }
+if node scripts/credentials.ts available; then
+  echo 'Prompted tokens will be encrypted for this user. Clear with bash setup.sh forget.'
+  export RENTSWOOP_SAVE_TELEGRAM=$need_telegram RENTSWOOP_SAVE_NOTION=$need_notion
 else
-  echo 'Tokens will only be used for this setup session.'
+  echo 'Encrypted storage unavailable. Tokens will only be used for this setup session.'
 fi
 saved_tty=$(stty -g)
 trap 'stty "$saved_tty"' EXIT
@@ -52,4 +46,4 @@ fi
 stty "$saved_tty"
 trap - EXIT INT TERM HUP
 printf '\n'
-exec "$runtime" scripts/setup.ts "$@"
+exec node scripts/setup.ts "$@"

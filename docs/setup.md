@@ -48,7 +48,12 @@ bash setup.sh check-notion
 bash setup.sh
 ```
 
-The check verifies the connection and numeric score and rating fields. Check all remaining properties against the [schema](notion.md). Enter tokens only at the hidden prompts. On Windows, setup caches credentials using DPAPI. Git Bash and Ubuntu WSL on a mounted Windows checkout use the same Windows Node installation. On native Linux and macOS, token input lasts for one invocation. You can skip the separate check to enter tokens only once.
+The check verifies the connection and numeric score and rating fields. Check all remaining properties against the [schema](notion.md).
+
+Use either of these methods for the Telegram and Notion tokens.
+
+- **Interactive setup** hides input. When `systemd-creds --user` works, setup saves prompted tokens encrypted in `$XDG_CONFIG_HOME/rentswoop` (default `~/.config/rentswoop`). Otherwise they last for one invocation. Run `bash setup.sh forget` to remove both local entries or append `telegram` or `notion` to remove one.
+- **Password manager** users can inject `RENTSWOOP_TELEGRAM` and `RENTSWOOP_NOTION` into the Bash process. These values take precedence over cached tokens and are never saved by setup. Keep secrets out of command history and project files.
 
 Send the generated `/pair@bot code` command from the owner's personal account in the private group. Return to the terminal, press Enter, and verify the group, owner and count. Type `YES` to create or reuse D1, initialize tables, publish the Worker, store secrets and register the Telegram webhook. Automated scans then run every five minutes.
 

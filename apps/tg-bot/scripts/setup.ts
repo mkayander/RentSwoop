@@ -6,6 +6,8 @@ import { telegramClient, readPairing } from "./telegram-setup.ts";
 import { credentialStore } from "./credentials.ts";
 import { defaultPolicy } from "@rentswoop/housing";
 const cache = credentialStore();
+const saveTelegram = process.env.RENTSWOOP_SAVE_TELEGRAM === "1";
+const saveNotion = process.env.RENTSWOOP_SAVE_NOTION === "1";
 const telegramInput = process.env.RENTSWOOP_TELEGRAM?.trim();
 const notionInput = process.env.RENTSWOOP_NOTION?.trim()
   .replace(/^Bearer\s+/i, "")
@@ -72,7 +74,7 @@ async function checkNotion() {
       redirect: "error",
     });
     if (res.status === 401) {
-      cache.forget("notion");
+      if (!notionInput || saveNotion) cache.forget("notion");
       throw Error(
         "Notion rejected the API token (401). Copy the current API token from Developer Portal > your connection > Configuration.",
       );
@@ -119,14 +121,19 @@ async function main() {
     if (!valid) throw Error("Invalid search policy setting: " + key);
   }
   const notionOnly = process.argv[2] === "check-notion";
-  if (!notionOnly && telegramInput && /^\d+:[\w-]+$/.test(telegramInput))
+  if (
+    saveTelegram &&
+    !notionOnly &&
+    telegramInput &&
+    /^\d+:[\w-]+$/.test(telegramInput)
+  )
     cache.save("telegram", telegramInput);
-  if (notionInput && /^[\x21-\x7e]+$/.test(notionInput))
+  if (saveNotion && notionInput && /^[\x21-\x7e]+$/.test(notionInput))
     cache.save("notion", notionInput);
-  NOTION = notionInput ?? cache.load("notion");
+  NOTION = notionInput || cache.load("notion");
   await checkNotion();
   if (notionOnly) return;
-  TOKEN = telegramInput ?? cache.load("telegram");
+  TOKEN = telegramInput || cache.load("telegram");
   const telegram = telegramClient(TOKEN);
   if (!TOKEN || !/^\d+:[\w-]+$/.test(TOKEN))
     throw Error("Check Telegram token");
@@ -220,7 +227,11 @@ try {
   await main();
 } catch (e) {
   if (!(e instanceof Error)) throw e;
-  if (/^Telegram \w+ HTTP 401\b/.test(e.message)) cache.forget("telegram");
+  if (
+    (!telegramInput || saveTelegram) &&
+    /^Telegram \w+ HTTP 401\b/.test(e.message)
+  )
+    cache.forget("telegram");
   console.error(
     e.message
       .replaceAll(TOKEN || "__", "***")

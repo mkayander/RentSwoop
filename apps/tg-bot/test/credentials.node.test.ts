@@ -1,18 +1,24 @@
 import { test, assert } from "vitest";
 import { URL, fileURLToPath } from "node:url";
-import { writeFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  writeFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { credentialStore } from "../scripts/credentials.ts";
+import { canCache, credentialStore } from "../scripts/credentials.ts";
 
 test(
-  "Windows cache survives setup failures and clears only a rejected token",
-  { skip: process.platform !== "win32" },
+  "Encrypted cache survives setup failures and clears only a rejected token",
+  { skip: !canCache() },
   () => {
     const root = mkdtempSync(join(tmpdir(), "rentswoop-credentials-"));
     writeFileSync(join(root, "wrangler.json"), "{}");
-    const dir = join(root, "RentSwoop");
+    const dir = join(root, "rentswoop");
     const store = credentialStore(dir);
     const telegram = "1234:dummy-test";
     const notion = "test-dummy-notion";
@@ -31,7 +37,9 @@ test(
         ...process.env,
         NOTION_SOURCE: "test",
         RATING_PROPERTY: "Rating",
-        LOCALAPPDATA: root,
+        XDG_CONFIG_HOME: root,
+        RENTSWOOP_SAVE_TELEGRAM: "1",
+        RENTSWOOP_SAVE_NOTION: "1",
         STAGE: stage,
       };
       delete env.RENTSWOOP_TELEGRAM;
@@ -70,10 +78,15 @@ test(
         ["notion", notion],
       ]) {
         assert.equal(
-          readFileSync(join(dir, key + ".dpapi")).includes(value),
+          readFileSync(join(dir, key + ".cred")).includes(value),
           false,
         );
       }
+      assert.match(
+        run("notion", { RENTSWOOP_NOTION: notion, RENTSWOOP_SAVE_NOTION: "0" }),
+        /rejected the API token/,
+      );
+      assert.equal(store.has("notion"), true);
       assert.match(run("retry"), /Existing webhook/);
       assert.match(run("telegram"), /HTTP 401/);
       assert.equal(store.has("telegram"), false);
@@ -109,7 +122,8 @@ test("fresh setup accepts the default Rating column without a live configuration
           encoding: "utf8",
           env: {
             ...process.env,
-            LOCALAPPDATA: cwd,
+            XDG_CONFIG_HOME: cwd,
+            RENTSWOOP_SAVE_NOTION: "0",
             NOTION_SOURCE: "fake",
             RATING_PROPERTY: "",
             RENTSWOOP_NOTION: "dummy",
@@ -122,6 +136,7 @@ test("fresh setup accepts the default Rating column without a live configuration
     );
     const valid = run();
     assert.equal(valid.status, 0, valid.stderr);
+    assert.equal(existsSync(join(cwd, "rentswoop")), false);
     assert.match(valid.stdout, /schema readable/);
     writeFileSync(
       join(cwd, "policy.local.json"),

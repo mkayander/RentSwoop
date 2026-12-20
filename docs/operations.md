@@ -31,4 +31,4 @@ CI runs on pull requests, pushes to main and manual dispatch. Linux coverage is 
 | A delivery is uncertain | Inspect the paired chat before intervening. D1 records a claim before sending. A row in `sending` or `review` can represent a delivered message. Blind retries can duplicate it. |
 | Votes do not persist    | Verify the owner, original message, webhook secret, Notion update access and numeric rating field.                                                                               |
 
-Worker secrets are `TOKEN`, `NOTION`, `CHAT`, `OWNER_ID`, `GROUP_SIZE`, `HOOK` and `START`. Setup creates them. Store no tokens in the template. On Windows, `bash setup.sh forget` clears both cached tokens. Append `telegram` or `notion` to clear one. Revocation and rotation are separate steps. See [SECURITY.md](../SECURITY.md).
+Worker secrets are `TOKEN`, `NOTION`, `CHAT`, `OWNER_ID`, `GROUP_SIZE`, `HOOK` and `START`. Setup creates them. Store no tokens in the template. Running `bash setup.sh forget` clears both cached tokens. Append `telegram` or `notion` to clear one. Revocation and rotation are separate steps. See [SECURITY.md](../SECURITY.md).

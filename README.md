@@ -14,7 +14,7 @@ RentSwoop expects **existing Notion records**. You supply listings, scores, trav
 
 ## Try it locally
 
-From a checkout, use Node 26.15.1 and pnpm 12.30.1, pinned in [.nvmrc](.nvmrc) and [package.json](package.json).
+Use Linux or Ubuntu on WSL 2. In WSL, clone into the Linux filesystem (for example, `~/projects/rentswoop`) and run every command there. Use Node 26.15.1 and pnpm 12.30.1, pinned in [.nvmrc](.nvmrc) and [package.json](package.json).
 
 ```bash
 pnpm install --frozen-lockfile

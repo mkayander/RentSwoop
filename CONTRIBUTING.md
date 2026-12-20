@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm test:watch
 ```
 
-Use a separate checkout for each OS when working across Windows and native WSL. Native build dependencies are platform-specific. On Windows, Git Bash is sufficient for development.
+Use Bash and Linux versions of Git, Node and pnpm. On WSL 2, keep the checkout under `~/projects` and install dependencies there. Never share `node_modules` across operating systems.
 
 | Task                                       | Command                      |
 | ------------------------------------------ | ---------------------------- |
@@ -29,9 +29,9 @@ Use a separate checkout for each OS when working across Windows and native WSL. 
 
 - **housing** runs `packages/housing/test/*.test.ts` on Node. Include budget and time boundaries, missing fields and a sample that should be rejected.
 - **worker** runs `apps/tg-bot/test/*.worker.test.ts` in the Cloudflare runtime with a local D1 binding and the checked-in SQL schema. Stub outbound HTTP calls.
-- **setup** runs `apps/tg-bot/test/*.node.test.ts` on Node. The credential cache test uses a temporary Windows profile directory and skips other platforms. Istanbul does not count setup code executed in a separate process.
+- **setup** runs `apps/tg-bot/test/*.node.test.ts` on Node. The credential cache test uses an isolated configuration directory and skips hosts without working `systemd-creds --user`. Istanbul does not count setup code executed in a separate process.
 
-Coverage thresholds for matching and delivery live in [vitest.config.ts](vitest.config.ts). CI runs the full check on Linux and the setup tests on Windows.
+Coverage thresholds for matching and delivery live in [vitest.config.ts](vitest.config.ts). CI runs the full check on Ubuntu.
 
 ## Pull requests
 

@@ -4,7 +4,7 @@ node_modules/
 .dev.vars*
 wrangler.live.json
 policy.local.json
-*.dpapi
+*.cred
 *.log
 dist/
 *.tsbuildinfo

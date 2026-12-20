@@ -11,7 +11,7 @@ These instructions apply across the workspace. Read the relevant source, tests a
 
 ## Verification
 
-Run commands from the repository root with the pinned pnpm version. Use `pnpm test --project housing`, `--project worker` or `--project setup` during development. Run `pnpm check` before handoff and report any skipped platform tests. Use `pnpm format` for formatting and commit lockfile updates with dependency changes.
+Use Linux or Ubuntu on WSL 2 with a native Linux checkout. Run commands from the repository root with the pinned pnpm version. Use `pnpm test --project housing`, `--project worker` or `--project setup` during development. Run `pnpm check` before handoff and report any skipped platform tests. Use `pnpm format` for formatting and commit lockfile updates with dependency changes.
 
 - Use synthetic listings, mocked network calls and local D1. Never point automated tests at a real Telegram group or Notion workspace.
 - Exercise failure paths. Missing costs must remain unknown. Unknown Telegram delivery outcomes must not cause duplicate messages. A vote must match the webhook secret, paired account, chat, page and delivered message.
