@@ -53,3 +53,7 @@ Describe breaking changes and migration steps in the commit body. Release Please
 ## Website
 
 Run `pnpm --filter @rentswoop/website dev` for local preview. See [the site guide](apps/website/README.md) for deployment. Use `docs(website):` for website content updates. These ship independently of bot releases.
+
+## Weekly live audits
+
+[Live Lighthouse](.github/workflows/lighthouse-live.yml) runs Mondays at 06:17 UTC or manually from Actions when the repository variable `SITE_URL` is set. It audits the deployed homepage and docs on mobile and desktop. Each metric uses the median of three runs. All findings are advisory, including resource budgets and SEO. Collection and infrastructure errors can fail the audit job. The workflow has no deployment steps or release dependencies. Review the job summaries or download HTML reports within 30 days.
