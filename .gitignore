@@ -11,3 +11,4 @@ dist/
 .pnpm-store/
 coverage/
 .astro/
+apps/website/lighthouse-reports/
