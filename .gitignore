@@ -10,3 +10,4 @@ dist/
 *.tsbuildinfo
 .pnpm-store/
 coverage/
+.astro/

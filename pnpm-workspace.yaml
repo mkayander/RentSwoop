@@ -6,3 +6,7 @@ allowBuilds:
   esbuild: true
   sharp: true
   workerd: true
+
+# Keep Starlight on Astro 7's compatible Markdown parser.
+overrides:
+  "@astrojs/starlight>@astrojs/mdx": 8.1.0

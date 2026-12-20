@@ -24,3 +24,7 @@ Local checks need no secrets. Do not print tokens, cached credentials, live conf
 Pairing, sending messages, editing external records and deploying affect real services. Only perform the actions the operator requested. Use the [release procedure](docs/operations.md) for production changes. Do not rerun initial setup to update a working bot.
 
 Use Conventional Commits for PR titles and commits. Leave version bumps, changelog updates and tags to Release Please. Keep its extra files aligned with the workspace manifests. Publishing a release automatically deploys the Worker. Treat merging a release PR as a production action.
+
+## Website
+
+Keep the site in `apps/website`. Edit the three published guides in `docs/` and restart Astro after changes. Never publish live data or account details. Use synthetic demo listings and the shared housing rules. Run `pnpm --filter @rentswoop/website build` for static link and SEO checks. Website deployment is independent of bot releases.

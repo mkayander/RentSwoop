@@ -16,5 +16,10 @@
     "vitest/valid-expect": "error",
     "vitest/no-identical-title": "error"
   },
-  "ignorePatterns": ["**/dist/**", "**/coverage/**", "**/.wrangler/**"]
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/coverage/**",
+    "**/.wrangler/**",
+    "**/.astro/**"
+  ]
 }

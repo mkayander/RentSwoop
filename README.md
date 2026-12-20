@@ -36,10 +36,15 @@ The app and housing library share one semantic version. See [how releases work](
 
 The default policy uses euros and two destinations, office and beach. You can disable either travel limit. English and Russian cards are included. Photo support covers selected Idealista and Fotocasa URLs. Other listings still get text cards.
 
+## Website
+
+Run `pnpm --filter @rentswoop/website dev` to preview the [Astro website](apps/website/README.md), interactive rental filter and searchable documentation. Website changes deploy independently from the Telegram bot.
+
 ## Repository map
 
 | Path                                       | Responsibility                                                     |
 | ------------------------------------------ | ------------------------------------------------------------------ |
+| [apps/website](apps/website)               | Static landing page, browser demo, documentation and SEO           |
 | [apps/tg-bot/src](apps/tg-bot/src)         | Scheduled scans, Telegram delivery, webhook and rating persistence |
 | [apps/tg-bot/scripts](apps/tg-bot/scripts) | Pairing, credential handling and releases                          |
 | [packages/housing](packages/housing)       | Matching policy, typed Notion rows and card text                   |

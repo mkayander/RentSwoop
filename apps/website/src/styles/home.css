@@ -1,0 +1,432 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  --ink: #11233f;
+  --blue: #2855ed;
+  --muted: #4b5c72;
+  color: var(--ink);
+  font:
+    16px "Inter Variable",
+    sans-serif;
+  background: #fffef9;
+}
+body,
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+a {
+  text-decoration: none;
+  color: inherit;
+}
+a:hover {
+  color: var(--blue);
+}
+.wrap {
+  width: min(1170px, 89%);
+  margin: auto;
+}
+header {
+  border-bottom: 1px solid #15295317;
+}
+nav,
+.brand,
+.button,
+.secondary,
+.actions,
+footer .wrap,
+.sender,
+.title,
+.listing,
+.spec,
+.eyebrow {
+  display: flex;
+  align-items: center;
+}
+nav {
+  height: 88px;
+  gap: 38px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.brand {
+  margin-right: auto;
+  gap: 10px;
+  font:
+    850 25px "Manrope Variable",
+    sans-serif;
+  letter-spacing: -1.3px;
+}
+.button,
+.secondary {
+  padding: 0 24px;
+  min-height: 55px;
+  gap: 11px;
+  border-radius: 14px;
+  font-weight: 650;
+  justify-content: center;
+}
+.button {
+  background: var(--blue);
+  color: white;
+  box-shadow: 0 4px 0 #12389314;
+}
+.button:hover {
+  background: #183dbb;
+  color: white;
+}
+.button span {
+  font-size: 22px;
+  font-weight: 400;
+}
+.compact {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14px;
+  border-radius: 12px;
+}
+.compact span {
+  font-size: 18px;
+}
+.secondary {
+  border: 1px solid #c9d1da;
+}
+.actions {
+  gap: 14px;
+  margin-top: 35px;
+}
+.hero {
+  display: grid;
+  grid-template-columns: 1fr 1.03fr;
+  gap: 4%;
+  align-items: center;
+  padding: clamp(50px, 5.4vw, 82px) 0;
+}
+.eyebrow {
+  font-weight: 750;
+  color: #234dd2;
+  font-size: 12px;
+  letter-spacing: 1.55px;
+  text-transform: uppercase;
+  gap: 9px;
+}
+.eyebrow i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #20ac85;
+  box-shadow: 0 0 0 5px #def7ed;
+  margin: 0 4px;
+}
+h1,
+h2,
+h3,
+.price,
+.title {
+  font-family: "Manrope Variable", sans-serif;
+  font-weight: 800;
+}
+h1 {
+  font-size: clamp(47px, 5.72vw, 77px);
+  line-height: 1.055;
+  letter-spacing: -0.051em;
+  margin: 26px 0;
+}
+em {
+  color: var(--blue);
+  font-style: normal;
+}
+p {
+  color: var(--muted);
+  line-height: 1.65;
+}
+.intro p {
+  font-size: clamp(17px, 1.43vw, 20px);
+  max-width: 455px;
+  letter-spacing: -0.32px;
+}
+.scene {
+  position: relative;
+  isolation: isolate;
+}
+.coast {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 36px;
+}
+.scene article {
+  position: absolute;
+  bottom: 7%;
+  left: 7%;
+  background: #fffefffa;
+  border: 1px solid white;
+  padding: 20px 24px;
+  border-radius: 22px;
+  box-shadow: 0 14px 40px #0f24463b;
+  width: min(340px, 86%);
+}
+.sender {
+  gap: 9px;
+  font-weight: 700;
+  font-size: 14px;
+}
+.sender small {
+  margin-left: auto;
+  font-weight: 450;
+  color: var(--muted);
+}
+.title {
+  justify-content: space-between;
+  font-size: 21px;
+  letter-spacing: -0.65px;
+  margin: 15px 0 3px;
+}
+.title strong,
+.listing span {
+  font:
+    650 13px "Inter Variable",
+    sans-serif;
+  letter-spacing: 0;
+  border-radius: 20px;
+  padding: 6px 10px;
+}
+.title strong,
+.listing .hit {
+  color: #08644c;
+  background: #d9f6e8;
+}
+.price {
+  font-size: 26px;
+  letter-spacing: -1px;
+}
+.price small,
+.spec {
+  font:
+    500 14px "Inter Variable",
+    sans-serif;
+  color: var(--muted);
+  letter-spacing: -0.2px;
+}
+.spec {
+  margin-top: 13px;
+  gap: 11px;
+}
+.spec i {
+  width: 3px;
+  height: 3px;
+  background: #8192a5;
+  border-radius: 10px;
+}
+#how {
+  background: #f0f5ff;
+}
+#how,
+#demo {
+  padding: 78px 0;
+}
+h2 {
+  font-size: clamp(34px, 4vw, 52px);
+  letter-spacing: -0.045em;
+  line-height: 1.12;
+  margin: 14px 0 20px;
+}
+.steps,
+.demo {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6%;
+  margin-top: 43px;
+}
+.steps svg {
+  color: var(--blue);
+}
+h3 {
+  margin: 15px 0 8px;
+  letter-spacing: -0.045em;
+  font-size: 23px;
+}
+.demo {
+  background: white;
+  border: 1px solid #dce1ec;
+  border-radius: 26px;
+  grid-template-columns: 0.9fr 1fr;
+  padding: 5%;
+  gap: 9%;
+  align-items: center;
+}
+label {
+  display: block;
+  font-weight: 600;
+}
+label b {
+  float: right;
+  color: var(--blue);
+}
+label + label {
+  margin-top: 32px;
+}
+input {
+  display: block;
+  width: 100%;
+  margin: 16px 0 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+  height: 25px;
+}
+.listing {
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 16px;
+  border-top: 1px solid #dae1ed;
+  padding-top: 16px;
+}
+.listing small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.listing span {
+  background: #f2f4f9;
+  color: #495775;
+  white-space: nowrap;
+}
+footer {
+  border-top: 1px solid #dae1ed;
+}
+footer .wrap {
+  gap: 25px;
+  padding: 32px 0;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+footer b {
+  margin-right: auto;
+}
+@media (max-width: 980px) {
+  .hero {
+    gap: 3%;
+  }
+  .actions a {
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .scene article {
+    padding: 16px;
+  }
+  .spec {
+    font-size: 13px;
+  }
+  .steps {
+    gap: 3%;
+  }
+}
+@media (max-width: 800px) {
+  nav {
+    gap: 16px;
+    height: 70px;
+  }
+  .brand {
+    font-size: 21px;
+    gap: 7px;
+  }
+  .brand img {
+    width: 32px;
+    height: 32px;
+  }
+  .wide {
+    display: none;
+  }
+  .hero,
+  .steps,
+  .demo {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+  .hero {
+    max-width: 560px;
+    padding: 46px 0;
+  }
+  .intro p {
+    max-width: none;
+  }
+  h1 {
+    font-size: clamp(39px, 10.6vw, 65px);
+    margin: 20px 0;
+  }
+  .actions {
+    margin-top: 25px;
+    gap: 9px;
+  }
+  .actions a {
+    flex: auto;
+    min-height: 49px;
+    gap: 6px;
+    padding: 0 7px;
+  }
+  .coast {
+    border-radius: 24px;
+  }
+  .scene article {
+    border-radius: 16px;
+  }
+  .title {
+    font-size: 18px;
+    margin-top: 9px;
+  }
+  .spec {
+    gap: 7px;
+    margin-top: 6px;
+    font-size: 12px;
+  }
+  .price {
+    font-size: 21px;
+  }
+  .compact {
+    padding: 0 12px;
+    min-height: 39px;
+    font-size: 13px;
+  }
+  #demo,
+  #how {
+    padding: 54px 0;
+  }
+  .demo {
+    padding: 24px 5%;
+  }
+  .listing span {
+    font-size: 11px;
+  }
+  .listing small {
+    font-size: 12px;
+  }
+  footer .wrap {
+    gap: 14px;
+  }
+  footer b {
+    width: 100%;
+  }
+}
+@media (max-width: 390px) {
+  .compact span {
+    display: none;
+  }
+  .brand {
+    font-size: 18px;
+  }
+  .spec {
+    font-size: 11px;
+  }
+  .scene article {
+    padding: 12px;
+  }
+  .title {
+    font-size: 17px;
+  }
+  nav {
+    gap: 11px;
+  }
+}

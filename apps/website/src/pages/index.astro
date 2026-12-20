@@ -1,0 +1,186 @@
+---
+import "@fontsource-variable/manrope/index.css";
+import "@fontsource-variable/inter/index.css";
+import "../styles/home.css";
+import Demo from "../components/Demo";
+const title = "RentSwoop — Rental alerts from Notion to Telegram";
+const description =
+  "Turn your Notion rental shortlist into private Telegram alerts. Filter apartments by budget and commute, then rate your favourites from the chat.";
+const steps = [
+  [
+    "Add your shortlist",
+    "Save listings in Notion with their price, travel times and your own score. Add them by hand or use an importer.",
+    "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
+  ],
+  [
+    "Set your limits",
+    "Choose a monthly budget, commute and pet policy. The bot checks new entries every five minutes.",
+    "M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z",
+  ],
+  [
+    "Rate in Telegram",
+    "Review matches in a private group. Tap a star as the paired owner to save your rating back to Notion.",
+    "M12 3l2.9 5.9 6.5 1-4.7 4.5 1.1 6.4-5.8-3-5.8 3 1.1-6.4-4.7-4.5 6.5-1z",
+  ],
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="icon" href="/mark.svg" />
+    <link rel="sitemap" href="/sitemap-index.xml" type="application/xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL("/share.png", Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script
+      type="application/ld+json"
+      set:html={JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        name: "RentSwoop",
+        applicationCategory: "LifestyleApplication",
+        operatingSystem: "Cloudflare Workers",
+        description,
+        url: Astro.site,
+        license: "https://opensource.org/license/mit",
+      })}
+    />
+  </head>
+  <body>
+    <header>
+      <nav class="wrap">
+        <a class="brand" href="/">
+          <img src="/mark.svg" width="38" height="38" alt="" />
+          RentSwoop
+        </a>
+        <a class="wide" href="#how">
+          How it works
+        </a>
+        <a class="wide" href="#demo">
+          Live demo
+        </a>
+        <a href="/docs/">Docs</a>
+        <a class="button compact" href="/docs/setup/">
+          Get started <span>↗</span>
+        </a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero wrap">
+        <div class="intro">
+          <div class="eyebrow">
+            <i></i> Self-hosted rental alerts
+          </div>
+          <h1>
+            Spot the right
+            <br />
+            rental <em>sooner.</em>
+          </h1>
+          <p>
+            Turn your Notion shortlist into Telegram alerts. Filter by budget
+            and commute, then rate your favourite flats right in the chat.
+          </p>
+          <div class="actions">
+            <a class="button" href="/docs/">
+              Get started <span>→</span>
+            </a>
+            <a href="#demo" class="secondary">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="m10 8 6 4-6 4z" fill="currentColor" />
+              </svg>
+              Try the demo
+            </a>
+          </div>
+        </div>
+        <div class="scene">
+          <img
+            class="coast"
+            src="/coast.svg"
+            alt=""
+            width="640"
+            height="580"
+            fetchpriority="high"
+          />
+          <article aria-label="Example rental notification">
+            <div class="sender">
+              <svg width="26" height="26" viewBox="0 0 28 28">
+                <circle cx="14" cy="14" r="14" fill="#209fe3" />
+                <path fill="white" d="M5 14 22 7l-3 15-6-4 5-7-8 6z" />
+              </svg>
+              RentSwoop <small>now</small>
+            </div>
+            <div class="title">
+              Sunlit terrace <strong>88/100</strong>
+            </div>
+            <div class="price">
+              €1,450 <small>/ month</small>
+            </div>
+            <div class="spec">
+              2 beds <i /> 65 m² <i /> 45 min commute
+            </div>
+          </article>
+        </div>
+      </section>
+      <section id="how">
+        <div class="wrap">
+          <div class="eyebrow">How it works</div>
+          <h2>From shortlist to chat</h2>
+          <div class="steps">
+            {steps.map(([heading, body, path]) => (
+              <div>
+                <svg
+                  width="30"
+                  height="30"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                  stroke-width="1.7"
+                >
+                  <path d={path} />
+                </svg>
+                <h3>{heading}</h3>
+                <p>{body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+      <section id="demo" class="wrap">
+        <div class="eyebrow">Interactive demo</div>
+        <h2>Which flats make the cut?</h2>
+        <p>
+          Adjust the limits to test three fictional listings. Everything runs in
+          your browser.
+        </p>
+        <Demo client:load />
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <b>RentSwoop</b>
+        <a href="/docs/notion/">Notion schema</a>
+        <a href="/docs/setup/">Bot setup</a>
+        <a href="/docs/operations/">Operations</a>
+      </div>
+    </footer>
+  </body>
+</html>

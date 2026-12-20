@@ -6,3 +6,5 @@ pnpm-lock.yaml
 coverage/
 CHANGELOG.md
 .release-please-manifest.json
+**/.astro/
+apps/website/src/content/docs/docs/*.md

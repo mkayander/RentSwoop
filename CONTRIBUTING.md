@@ -48,4 +48,8 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) for PR titles a
 | `feat!: require a new Notion property`        | Major                |
 | `docs: explain the rating column`             | No release by itself |
 
-Describe breaking changes and migration steps in the commit body. Release Please manages all three package versions and the changelog together. When adding a workspace, include its package manifest in [the release configuration](release-please-config.json). See [operations](docs/operations.md) for the release process.
+Describe breaking changes and migration steps in the commit body. Release Please manages all workspace versions and the changelog together. When adding a workspace, include its package manifest in [the release configuration](release-please-config.json). See [operations](docs/operations.md) for the release process.
+
+## Website
+
+Run `pnpm --filter @rentswoop/website dev` for local preview. See [the site guide](apps/website/README.md) for deployment. Use `docs(website):` for website content updates. These ship independently of bot releases.

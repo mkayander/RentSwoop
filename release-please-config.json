@@ -15,6 +15,11 @@
           "type": "json",
           "path": "packages/housing/package.json",
           "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "apps/website/package.json",
+          "jsonpath": "$.version"
         }
       ]
     }
