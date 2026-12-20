@@ -1,0 +1,83 @@
+name: Deploy Worker
+on:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+      WORKER_TARGET:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag
+        type: string
+        required: true
+      publish:
+        description: Deploy to production after preview
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  worker:
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      WRANGLER_SEND_METRICS: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch verified release bundle
+        working-directory: apps/tg-bot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/published.ts
+      - name: Preview and deploy
+        working-directory: apps/tg-bot
+        env:
+          WORKER_TARGET: ${{ secrets.WORKER_TARGET }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ (github.event_name == 'release' || inputs.publish) && secrets.CLOUDFLARE_API_TOKEN || '' }}
+          PUBLISH: ${{ github.event_name == 'release' || inputs.publish }}
+        run: |
+          set -euo pipefail
+          : "${WORKER_TARGET:?Missing Worker target}" "${CLOUDFLARE_ACCOUNT_ID:?Missing account ID}"
+          umask 077
+          trap 'rm -f wrangler.live.json' EXIT
+          node scripts/published.ts config
+          args=(deploy dist/published/worker.mjs --config wrangler.live.json --no-bundle --keep-vars --message "RentSwoop $TAG")
+          pnpm exec wrangler "${args[@]}" --dry-run >/dev/null
+          echo "Verified preview for $TAG"
+          if [[ "$PUBLISH" == true ]]; then
+            : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare API token}"
+            pnpm exec wrangler "${args[@]}" > "$RUNNER_TEMP/deploy.log"
+            grep 'Current Version ID' "$RUNNER_TEMP/deploy.log" || true
+          fi

@@ -23,4 +23,4 @@ Local checks need no secrets. Do not print tokens, cached credentials, live conf
 
 Pairing, sending messages, editing external records and deploying affect real services. Only perform the actions the operator requested. Use the [release procedure](docs/operations.md) for production changes. Do not rerun initial setup to update a working bot.
 
-Use Conventional Commits for PR titles and commits. Leave version bumps, changelog updates and tags to Release Please. Keep its extra files aligned with the workspace manifests. A GitHub release does not authorize a production deployment.
+Use Conventional Commits for PR titles and commits. Leave version bumps, changelog updates and tags to Release Please. Keep its extra files aligned with the workspace manifests. Publishing a release automatically deploys the Worker. Treat merging a release PR as a production action.

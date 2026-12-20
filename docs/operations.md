@@ -8,7 +8,19 @@ RentSwoop uses one version for the whole workspace. After a successful check on 
 2. Review the proposed version, `CHANGELOG.md` and migration notes. If the bot PR has no automatic checks, run the CI workflow manually on its branch. Only `main` can publish.
 3. Squash and merge the release PR when ready. Keep its generated title. Once the merged commit passes CI, the job creates a `vX.Y.Z` tag and GitHub Release. If publication fails, correct the error and rerun the failed job.
 
-No npm packages or Cloudflare Workers are published by this job. Deployment uses the latest verified `main` bundle and requires a separate operator action.
+## Automatic deployment
+
+Publishing a versioned GitHub release (including a prerelease) deploys its Worker. Release Please calls the deploy workflow directly because its built-in GitHub token suppresses release events. Releases published by a maintainer use the `release.published` trigger. Drafts and ordinary pushes do not deploy.
+
+After initial setup, add these repository secrets under Settings → Secrets and variables → Actions.
+
+- `CLOUDFLARE_API_TOKEN` from the [Edit Cloudflare Workers template](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/), scoped to the target account.
+- `CLOUDFLARE_ACCOUNT_ID` for that account.
+- `WORKER_TARGET` containing only the Worker name and D1 binding. From the checkout root run `jq -c '{name,d1_databases}' apps/tg-bot/wrangler.live.json | gh secret set WORKER_TARGET`.
+
+Use Actions → Deploy Worker → Run workflow on main with a published tag like `v1.0.0`. Leave publish unchecked to preview. To retry a failed automatic deployment, rerun the failed job. Check publish only for an intentional deployment of a verified tag.
+
+The workflow checks the published tag against a main CI build and verifies the bundle checksum. It uses deployment tooling from main and preserves remote variables with `--keep-vars`. It does not migrate D1, rotate secrets or publish npm packages. The tagged commit needs an unexpired CI artifact. Check the Actions result and Cloudflare version after publication. A failed deployment leaves the GitHub release published.
 
 ## Deploy an existing Worker
 

@@ -26,7 +26,7 @@ The first test exercises the matching rules with synthetic listings. The full ch
 
 ## Releases
 
-The app and housing library share one semantic version. See [how releases work](docs/operations.md#publish-a-github-release) and [how to write commit messages](CONTRIBUTING.md#commit-messages). Deployments are manual.
+The app and housing library share one semantic version. See [how releases work](docs/operations.md#publish-a-github-release) and [how to write commit messages](CONTRIBUTING.md#commit-messages). Published releases automatically deploy the verified Worker bundle once [Cloudflare credentials are configured](docs/operations.md#automatic-deployment).
 
 ## Run your own bot
 
