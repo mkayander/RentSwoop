@@ -32,11 +32,48 @@ export const defaultPolicy: SearchPolicy = {
   earlyBeachMinutes: 15,
   requirePets: false,
 };
-export function alertFor(
+export type SkipReason =
+  | "invalid_identity"
+  | "inactive"
+  | "invalid_first_seen"
+  | "too_old"
+  | "invalid_rent"
+  | "garage_conflict"
+  | "pets_forbidden"
+  | "over_budget"
+  | "office_missing"
+  | "office_too_far"
+  | "beach_missing"
+  | "beach_too_far"
+  | "ineligible_check"
+  | "score_missing"
+  | "score_too_low"
+  | "score_invalid"
+  | "early_over_budget"
+  | "beds_missing"
+  | "too_few_beds"
+  | "early_beach_missing"
+  | "early_beach_too_far";
+
+export type MatchDecision =
+  | { status: "skipped"; reason: SkipReason }
+  | {
+      status: "matched";
+      kind: "verified" | "early";
+      cost: "partial" | "complete";
+      card: { listing: string; text: string; url: string };
+    };
+
+function skip(reason: SkipReason): MatchDecision {
+  return { status: "skipped", reason };
+}
+
+/** First failing rule wins. See packages/housing/README.md for precedence. */
+export function evaluateListing(
   row: Apartment,
   since: number,
   policy: SearchPolicy = defaultPolicy,
-) {
+): MatchDecision {
   const p = row.properties;
   const select = (k: string) => p[k]?.select?.name ?? "";
   const n = (k: string): number | null => p[k]?.number ?? null;
@@ -57,25 +94,23 @@ export function alertFor(
     !URL.canParse(url) ||
     new URL(url).protocol !== "https:"
   )
-    return;
+    return skip("invalid_identity");
   if (
     !["New", "Review", "Shortlist"].includes(select("Stage")) ||
     row.archived ||
     row.in_trash
   )
-    return;
+    return skip("inactive");
   const first = Date.parse(p["First seen"]?.date?.start ?? "");
-  if (!Number.isFinite(first) || first < since) return;
+  if (!Number.isFinite(first)) return skip("invalid_first_seen");
+  if (first < since) return skip("too_old");
   const rent = n("Rent"),
     fees = n("Fees"),
     park = select("Garage") === "Included" ? 0 : n("Parking");
-  if (
-    !rent ||
-    rent <= 0 ||
-    select("Garage") === "Conflict" ||
-    (policy.requirePets && select("Pets") === "No")
-  )
-    return;
+  if (!rent || rent <= 0) return skip("invalid_rent");
+  if (select("Garage") === "Conflict") return skip("garage_conflict");
+  if (policy.requirePets && select("Pets") === "No")
+    return skip("pets_forbidden");
   const total = rent + (fees ?? 0) + (park ?? 0);
   const office = Math.min(
     n("Office car") ?? Infinity,
@@ -85,25 +120,39 @@ export function alertFor(
     n("Beach car") ?? Infinity,
     n("Beach transit") ?? Infinity,
   );
-  if (
-    total > policy.budget ||
-    (policy.officeMinutes !== null && office > policy.officeMinutes) ||
-    (policy.beachMinutes !== null && beach > policy.beachMinutes)
-  )
-    return;
+  if (total > policy.budget) return skip("over_budget");
+  if (policy.officeMinutes !== null && office > policy.officeMinutes)
+    return skip(office === Infinity ? "office_missing" : "office_too_far");
+  if (policy.beachMinutes !== null && beach > policy.beachMinutes)
+    return skip(beach === Infinity ? "beach_missing" : "beach_too_far");
+
+  const check = select("Check");
+  const verified = check === "Verified";
   const score = n("Score");
-  const verified =
-    select("Check") === "Verified" &&
-    score !== null &&
-    score >= 80 &&
-    score <= 100;
-  const early =
-    select("Check") === "Pending" &&
-    total <= policy.earlyBudget &&
-    (n("Beds") ?? 0) >= 2 &&
-    (policy.earlyBeachMinutes === null || beach <= policy.earlyBeachMinutes);
-  if (!verified && !early) return;
+  if (verified) {
+    if (score === null) return skip("score_missing");
+    if (score < 80) return skip("score_too_low");
+    if (!(score <= 100)) return skip("score_invalid");
+  } else if (check === "Pending") {
+    if (!(total <= policy.earlyBudget)) return skip("early_over_budget");
+    const beds = n("Beds");
+    if (beds === null) return skip("beds_missing");
+    if (!(beds >= 2)) return skip("too_few_beds");
+    if (
+      policy.earlyBeachMinutes !== null &&
+      !(beach <= policy.earlyBeachMinutes)
+    )
+      return skip(
+        beach === Infinity ? "early_beach_missing" : "early_beach_too_far",
+      );
+  } else return skip("ineligible_check");
   const unknown = fees === null || park === null;
+  const match = (text: string): MatchDecision => ({
+    status: "matched",
+    kind: verified ? "verified" : "early",
+    cost: unknown ? "partial" : "complete",
+    card: { listing, text, url },
+  });
   if (policy.language === "en") {
     const text = [
       verified ? "Verified · " + score + "/100" : "Early alert · unverified",
@@ -136,7 +185,7 @@ export function alertFor(
     ]
       .filter(Boolean)
       .join("\n");
-    return { listing, text, url };
+    return match(text);
   }
   const heading = verified
     ? (score! >= 90 ? "🔥" : "🟢") + " Проверено · " + score + "/100"
@@ -175,5 +224,14 @@ export function alertFor(
   ]
     .filter(Boolean)
     .join("\n");
-  return { listing, text, url };
+  return match(text);
+}
+
+export function alertFor(
+  row: Apartment,
+  since: number,
+  policy: SearchPolicy = defaultPolicy,
+) {
+  const decision = evaluateListing(row, since, policy);
+  return decision.status === "matched" ? decision.card : undefined;
 }

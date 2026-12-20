@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import {
   defaultPolicy,
+  evaluateListing,
+  type SkipReason,
   alertFor,
   type Apartment,
   type Property,
@@ -122,4 +124,84 @@ test("Russian cards preserve verified and early alert labels", () => {
       policy,
     )?.text,
   ).toContain("95/100");
+});
+
+const pending = { Check: { select: { name: "Pending" } } };
+const skips: [SkipReason, Record<string, Property>][] = [
+  ["invalid_identity", { URL: { url: "http://example.org" }, Stage: {} }],
+  ["inactive", { Stage: {}, Rent: {} }],
+  ["invalid_first_seen", { "First seen": {} }],
+  ["too_old", { "First seen": { date: { start: "2026-01-01" } } }],
+  ["invalid_rent", { Rent: { number: 0 } }],
+  ["garage_conflict", { Garage: { select: { name: "Conflict" } } }],
+  ["pets_forbidden", { Pets: { select: { name: "No" } } }],
+  ["over_budget", { Fees: { number: 301 }, "Office car": {} }],
+  ["office_missing", { "Office car": {}, "Beach transit": {} }],
+  ["office_too_far", { "Office car": { number: 51 } }],
+  ["beach_missing", { "Beach transit": {} }],
+  ["beach_too_far", { "Beach transit": { number: 31 } }],
+  ["ineligible_check", { Check: {}, Score: {} }],
+  ["score_missing", { Score: {} }],
+  ["score_too_low", { Score: { number: 79 } }],
+  ["score_invalid", { Score: { number: 101 } }],
+  ["early_over_budget", { ...pending, Rent: { number: 1651 }, Beds: {} }],
+  ["beds_missing", { ...pending, Beds: {} }],
+  ["too_few_beds", { ...pending, Beds: { number: 1 } }],
+  ["early_beach_too_far", { ...pending, "Beach transit": { number: 16 } }],
+];
+test.each(skips)("returns only the first reason %s", (reason, changes) => {
+  const row = listing(changes);
+  const policy = { ...defaultPolicy, requirePets: true };
+  expect(evaluateListing(row, firstSeen, policy)).toEqual({
+    status: "skipped",
+    reason,
+  });
+  expect(alertFor(row, firstSeen, policy)).toBeUndefined();
+});
+
+test.each([80, 100])(
+  "verified score %i allows mixed modes at the limits",
+  (score) => {
+    const row = listing({
+      Score: { number: score },
+      "Office transit": { number: 80 },
+      "Beach car": { number: 50 },
+      "Beach transit": { number: 30 },
+      Parking: { number: 0 },
+    });
+    expect(evaluateListing(row, firstSeen)).toEqual({
+      status: "matched",
+      kind: "verified",
+      cost: "partial",
+      card: alertFor(row, firstSeen),
+    });
+  },
+);
+
+test.each([
+  [-1, "matched"],
+  [0, "matched"],
+  [1, "skipped"],
+] as const)("cutoff offset %i ms gives %s", (offset, status) => {
+  expect(evaluateListing(listing(), firstSeen + offset).status).toBe(status);
+});
+
+test("pending independently enforces the early limit with regular routes disabled", () => {
+  const row = listing({
+    ...pending,
+    Score: {},
+    Rent: { number: 1650 },
+    "Office car": {},
+    "Beach transit": {},
+    Garage: { select: { name: "Included" } },
+    Fees: { number: 0 },
+  });
+  const policy = { ...defaultPolicy, officeMinutes: null, beachMinutes: null };
+  expect(evaluateListing(row, firstSeen, policy)).toEqual({
+    status: "skipped",
+    reason: "early_beach_missing",
+  });
+  expect(
+    evaluateListing(row, firstSeen, { ...policy, earlyBeachMinutes: null }),
+  ).toMatchObject({ status: "matched", kind: "early", cost: "complete" });
 });
