@@ -15,6 +15,7 @@ export default defineConfig({
       favicon: "/mark.svg",
       logo: { src: "./public/mark.svg" },
       customCss: ["./src/styles/docs.css"],
+      components: { Search: "./src/components/Search.astro" },
       sidebar: [
         { label: "Start here", items: ["docs", "docs/notion", "docs/setup"] },
         { label: "Maintain", items: ["docs/operations"] },

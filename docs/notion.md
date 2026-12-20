@@ -27,9 +27,9 @@ Create a table with the properties below. Match property names and types exactly
 
 To exercise the default verified path, use a test database and a dedicated group. The next scheduled scan can send a real message. Use today's date for **First seen**.
 
-| Apartment      | Listing ID | URL                      | Stage | Check    | Rent | Beds | Useful | Office transit | Beach car | Score |
-| -------------- | ---------- | ------------------------ | ----- | -------- | ---- | ---- | ------ | -------------- | --------- | ----- |
-| Riverside flat | example:42 | https://example.com/flat | New   | Verified | 1450 | 2    | 65     | 45             | 12        | 88    |
+| Apartment      | Listing ID | URL                        | Stage | Check    | Rent | Beds | Useful | Office transit | Beach car | Score |
+| -------------- | ---------- | -------------------------- | ----- | -------- | ---- | ---- | ------ | -------------- | --------- | ----- |
+| Riverside flat | example:42 | `https://example.com/flat` | New   | Verified | 1450 | 2    | 65     | 45             | 12        | 88    |
 
 With blank parking and fees the price is a lower bound. After delivery, a star tap by the paired account updates **Rating**. Changing the score or price does not resend a delivered record.
 

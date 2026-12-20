@@ -26,6 +26,10 @@ for (const path of routes) {
   assert(!html.includes("noindex"), path);
   for (const [, href] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const target = new URL(href, url);
+    assert(
+      target.hostname !== "example.com",
+      path + " links to a fictional listing",
+    );
     if (target.origin !== site.origin) continue;
     const local = target.pathname;
     assert(

@@ -1,0 +1,22 @@
+---
+import Search from "@astrojs/starlight/components/Search.astro";
+---
+
+<Search {...Astro.props} />
+<script>
+  // Include the visible platform shortcut in the name used by voice control.
+  const button = document.querySelector<HTMLButtonElement>(
+    "site-search button[data-open-modal]",
+  );
+  const text = button?.querySelector("span");
+  if (button && text) {
+    const label = button.getAttribute("aria-label") || "Search";
+    text.removeAttribute("aria-hidden");
+    const update = () => {
+      if (text.getClientRects().length) button.removeAttribute("aria-label");
+      else button.setAttribute("aria-label", label);
+    };
+    new ResizeObserver(update).observe(text);
+    update();
+  }
+</script>
