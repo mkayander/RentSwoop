@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/mkayander/RentSwoop/compare/v1.2.0...v1.3.0) (2026-12-21)
+
+
+### Features
+
+* audit overlapping rental blockers and recovery deadlines ([#25](https://github.com/mkayander/RentSwoop/issues/25)) ([0f88954](https://github.com/mkayander/RentSwoop/commit/0f88954ec4f58e1af1fa56f002a1f3a93e59011e)), refs [#18](https://github.com/mkayander/RentSwoop/issues/18) [#19](https://github.com/mkayander/RentSwoop/issues/19) [#20](https://github.com/mkayander/RentSwoop/issues/20) [#21](https://github.com/mkayander/RentSwoop/issues/21) [#22](https://github.com/mkayander/RentSwoop/issues/22) [#23](https://github.com/mkayander/RentSwoop/issues/23) [#24](https://github.com/mkayander/RentSwoop/issues/24) [#17](https://github.com/mkayander/RentSwoop/issues/17)
+
 ## [1.2.0](https://github.com/mkayander/RentSwoop/compare/v1.1.0...v1.2.0) (2026-12-21)
 
 
