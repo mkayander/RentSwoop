@@ -4,7 +4,7 @@ import schema from "../schema.sql?raw";
 import { alertFor, type Property } from "@rentswoop/housing";
 import worker, { scan, sendCard, coverPhoto } from "../src/worker.ts";
 test("photo cards preserve rating buttons and only retry as text on explicit rejection", async () => {
-  const env = { CHAT: "-4", TOKEN: "dummy" },
+  const env = { CHAT: "-4", TOKEN: "dummy", VERIFICATION_SOURCE: "queue" },
     row = sample(),
     a = alertFor(row, 0);
   const p = row.properties;
@@ -35,6 +35,9 @@ test("photo cards preserve rating buttons and only retry as text on explicit rej
     calls[0].body.reply_markup.inline_keyboard[1][4].callback_data,
     row.id + ":5",
   );
+  expect(calls[0].body.reply_markup.inline_keyboard[2]).toEqual([
+    { text: "🏠 Menu", callback_data: "menu" },
+  ]);
   status = 400;
   await sendCard(env, row, a);
   assert.strictEqual(calls[2].method, "sendMessage");

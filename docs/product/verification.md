@@ -2,6 +2,15 @@
 
 The paired owner can ask for a second look at Pending and Blocked listings in the private group. Everyone in the group can read replies, including listing IDs and review notes. Use only information suitable for that audience. Your reviewer provides recommendations. The owner decides whether to change the listing.
 
+## Button navigation
+
+Use **🏠 Menu / 🏠 Меню** on a new alert or review summary. The bot opens a separate dashboard so the original card and its rating buttons stay usable. You can also open the dashboard from Telegram’s command list with **/status**.
+
+- Browse **Pending** or **Blocked** with the arrows. Tap **Verify** for the current listing or use **Verify all** from the menu and confirm the batch.
+- **Track review** shows progress for the batch you just requested. Tap **Refresh** to check again. When complete, the same button opens that batch’s results.
+- **Results** opens the latest completed review. **Review history** lets you choose any completed batch by time and browse its individual results without entering an ID.
+- Use **Help** for instructions and **Refresh** for current counts. The home button returns to the dashboard. After 24 hours, tapping an expired action reopens the dashboard without submitting the old request.
+
 ## Commands
 
 Telegram shows English or Russian menu descriptions. Use the same slash commands in either language. The search policy language controls replies. In a group, append `@YourBot` to the command name if needed.

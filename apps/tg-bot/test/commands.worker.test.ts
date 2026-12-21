@@ -34,7 +34,7 @@ async function setup() {
     GROUP_SIZE: "2",
     MAX: "1",
     NOTION_SOURCE: "homes",
-    TOKEN: "synthetic",
+    TOKEN: "88:synthetic",
     NOTION: "test",
     HOOK: "secret",
     COMMAND_HOOK: "new",
@@ -137,7 +137,7 @@ async function setup() {
   const button = (suffix: string) =>
     sent.at(-1)!.buttons.find((b) => b.endsWith("|" + suffix))!;
   const tick = () => worker.scheduled({} as ScheduledController, e);
-  return { state, calls, e, send, click, sent, button, tick, queue };
+  return { state, calls, e, send, click, sent, button, tick, queue, post };
 }
 
 test("owner commands, no replay, protected group and addressed commands", async () => {
@@ -227,12 +227,115 @@ test("single requests, incomplete queries, empty results and Russian help", asyn
   e.SEARCH_POLICY = { ...defaultPolicy, language: "ru" };
   e.REVIEW_UTC = undefined;
   await send("/status");
-  expect(sent.at(-1)?.text).toContain("/status");
+  expect(sent.at(-1)?.text).toContain("Откройте меню");
   state.badCursor = false;
   state.rows = [];
   await send("/help");
-  expect(sent.at(-1)?.text).toContain("команды");
+  expect(sent.at(-1)?.text).toContain("Помощь");
   await send("/blocked");
   await send("/verify");
   expect(sent.at(-1)?.text).toContain("Нет");
+});
+
+test.each(["en", "ru"] as const)(
+  "button-only navigation in %s, including history, expiry and recovery",
+  async (language) => {
+    const { e, state, post, sent, button, click, tick, calls } = await setup();
+    e.SEARCH_POLICY = { ...defaultPolicy, language };
+    const launch = (data: string, owner = 1, bot = 88) =>
+      post({
+        callback_query: {
+          data,
+          message: {
+            message_id: 777,
+            chat: { id: -7 },
+            from: { id: bot, is_bot: true },
+          },
+          from: { id: owner },
+          id: "cb",
+        },
+      });
+    await launch("menu", 2);
+    await launch("menu", 1, 77);
+    expect(sent).toHaveLength(0);
+    await launch("menu");
+    const tap = async (action: string) => {
+      const key = button(action);
+      expect(key).toBeTruthy();
+      await click(key);
+    };
+    const dashboard = sent.at(-1)!;
+    expect(dashboard.message).not.toBe(777);
+    await tap("help");
+    await tap("history:0");
+    await tap("status");
+    await tap("verify");
+    await tap("status");
+    expect((await progress(e)).queued).toBe(0);
+    await tap("verify");
+    const confirm = sent.at(-1)!.buttons[0];
+    await e.DB.prepare("UPDATE command_messages SET created=0").run();
+    await click(confirm);
+    expect((await progress(e)).queued).toBe(0);
+    await tap("help");
+    await tap("blocked");
+    await click(sent.at(-1)!.buttons[0]);
+    expect((await progress(e)).queued).toBe(1);
+    const track = sent
+      .at(-1)!
+      .buttons.find((b) => b.includes("|batch:"))!
+      .split("|")[1];
+    await tap(track);
+    expect(sent.at(-1)?.text).toContain("0 / 1");
+    await tap("status");
+    await tap("pending");
+    await tap("pending:1");
+    await tap("status");
+    await tick();
+    state.done = true;
+    await tick();
+    const latest = (await progress(e)).latest;
+    await launch("menu");
+    await tap("results");
+    expect(sent.at(-1)?.text).toContain("Evidence checked");
+    for (let i = 0; i < 5; i++)
+      await e.DB.prepare(
+        "INSERT INTO verification_batches(batch,created,completed) VALUES(?,?,?)",
+      )
+        .bind("older" + i, i, i + 1)
+        .run();
+    await tap("history:0");
+    await tap("history:1");
+    await tap("history:0");
+    await tap("r:" + latest + ":0");
+    expect(sent.at(-1)?.text).toContain("Evidence checked");
+    state.badCursor = true;
+    await tap("status");
+    state.badCursor = false;
+    await tap("help");
+    await tap("status");
+    expect(sent.at(-1)?.text).toBeTruthy();
+    expect(calls.filter((n) => n === "sendMessage")).toHaveLength(3);
+    expect(
+      sent
+        .flatMap((m) => m.buttons)
+        .every((b) => new TextEncoder().encode(b).length <= 64),
+    ).toBe(true);
+    await launch("old|confirm:stale");
+    expect((await progress(e)).queued).toBe(0);
+    expect(sent.at(-1)!.message).not.toBe(777);
+  },
+);
+
+test("Track review opens that batch after completion", async () => {
+  const { send, click, sent, tick, state } = await setup();
+  await send("/verify test:a");
+  const receipt = sent.at(-1)!;
+  const track = receipt.buttons.find((b) => b.includes("|batch:"))!;
+  await tick();
+  state.done = true;
+  await tick();
+  await click(track, receipt.message);
+  expect(sent.at(-1)?.text).toContain("Evidence checked");
+  expect(sent.at(-1)?.message).toBe(receipt.message);
 });

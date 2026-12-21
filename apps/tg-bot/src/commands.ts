@@ -21,9 +21,9 @@ type Button =
   { text: string; callback_data: string } | { text: string; url: string };
 type Screen = { text: string; keys: Button[][] };
 const btn = (text: string, callback_data: string) => ({ text, callback_data });
-const navigation = (prefix: string, i: number, n: number) => [
+const navigation = (prefix: string, i: number, n: number, home: string) => [
   ...(i > 0 ? [btn("←", prefix + (i - 1))] : []),
-  btn("🏠", "status"),
+  btn(home, "status"),
   ...(i + 1 < n ? [btn("→", prefix + (i + 1))] : []),
 ];
 
@@ -83,7 +83,21 @@ async function screen(
   const policy = e.SEARCH_POLICY ?? defaultPolicy;
   const t = (en: string, ru: string) => (policy.language === "ru" ? ru : en);
   const now = Date.now();
-  const home = [[btn(t("Dashboard", "Обзор"), "status")]];
+  const label = t("🏠 Menu", "🏠 Меню");
+  const home = [[btn(label, "status")]];
+  const history = btn(t("Review history", "История проверок"), "history:0");
+  const menu = [
+    [
+      btn(t("Pending", "Ожидают"), "pending"),
+      btn(t("Blocked", "Нет доступа"), "blocked"),
+    ],
+    [
+      btn(t("Verify all", "Проверить все"), "verify"),
+      btn(t("Results", "Результаты"), "results"),
+    ],
+    [history, btn(t("Help", "Помощь"), "help")],
+    [btn(t("Refresh", "Обновить"), "status")],
+  ];
   const info = (text: string) => ({ text, keys: home });
   let eta = t("Pickup schedule unavailable", "Время обзора неизвестно");
   if (e.REVIEW_UTC && /^([01]\d|2[0-3]):[0-5]\d$/.test(e.REVIEW_UTC)) {
@@ -98,12 +112,69 @@ async function screen(
       " UTC";
   }
   if (action === "help")
-    return info(
-      t(
-        "/status — overview\n/pending · /blocked — browse leads\n/verify — preview a batch\n/verify <ID> — queue one listing\n/results — latest completed review\n/help — commands\nReviews are scheduled. Recommendations only.",
-        "/status — обзор\n/pending · /blocked — объявления\n/verify — выбрать все\n/verify <ID> — в очередь по одному\n/results — последняя проверка\n/help — команды\nПроверка по расписанию. Только рекомендации.",
-      ),
+    return {
+      text:
+        t(
+          "RentSwoop · Help\nBrowse Pending or Blocked and tap Verify on a listing. Verify all previews a batch before you confirm. Results opens the latest review. Use Review history for older batches.\n\nReviews run on schedule and leave listings unchanged.",
+          "RentSwoop · Помощь\nОткройте «Ожидают» или «Нет доступа» и нажмите «Проверить» на карточке. «Проверить все» покажет количество до подтверждения. «Результаты» откроют последнюю проверку, «История проверок» — предыдущие.\n\nПроверка по расписанию. Данные квартир не меняются.",
+        ) + "\n\n/status · /pending · /blocked · /verify · /results · /help",
+      keys: [...menu.slice(0, 2), [history, home[0][0]]],
+    };
+  if (action.startsWith("history:")) {
+    const i = Number(action.split(":")[1]);
+    const { results: batches } = await e.DB.prepare(
+      "SELECT batch,completed FROM verification_batches WHERE completed IS NOT NULL ORDER BY completed DESC,rowid DESC LIMIT 6 OFFSET ?",
+    )
+      .bind(i * 5)
+      .all<{ batch: string; completed: number }>();
+    if (!batches.length)
+      return info(t("No completed reviews.", "Завершённых проверок нет."));
+    const keys: Button[][] = batches
+      .slice(0, 5)
+      .map((b) => [
+        btn(
+          new Date(b.completed).toISOString().slice(0, 16).replace("T", " ") +
+            " UTC · " +
+            b.batch,
+          "r:" + b.batch + ":0",
+        ),
+      ]);
+    keys.push(
+      navigation("history:", i, i + (batches.length > 5 ? 2 : 1), label),
     );
+    return {
+      text: t(
+        "Review history · choose a batch",
+        "История проверок · выберите группу",
+      ),
+      keys,
+    };
+  }
+  if (action.startsWith("batch:")) {
+    const id = action.slice(6);
+    const row = await e.DB.prepare(
+      "SELECT count(*) AS total,count(terminal) AS finished,completed FROM verification_requests JOIN verification_batches USING(batch) WHERE batch=? GROUP BY batch",
+    )
+      .bind(id)
+      .first<{ total: number; finished: number; completed: number | null }>();
+    if (!row) return info(t("Batch unavailable.", "Группа недоступна."));
+    if (!row.completed)
+      return {
+        text:
+          t("Batch ", "Группа ") +
+          id +
+          "\n" +
+          t("Reviewed", "Проверено") +
+          ": " +
+          row.finished +
+          " / " +
+          row.total +
+          "\n" +
+          eta,
+        keys: [[btn(t("Refresh", "Обновить"), action), home[0][0]]],
+      };
+    action = "r:" + id + ":0";
+  }
   if (action === "results" || action.startsWith("r:")) {
     const [, id, pos] = action.split(":");
     const target = id || arg || (await progress(e)).latest;
@@ -113,7 +184,10 @@ async function screen(
     const detail = await results(e, target, i);
     return {
       text: detail.text,
-      keys: [navigation("r:" + target + ":", i, detail.count)],
+      keys: [
+        navigation("r:" + target + ":", i, detail.count, label),
+        [history],
+      ],
     };
   }
   const d = dashboard(await apartments(e), e.START, now, policy);
@@ -139,17 +213,7 @@ async function screen(
             : "—"),
         eta,
       ].join("\n"),
-      keys: [
-        [
-          btn(t("Verify all", "Проверить все"), "verify"),
-          btn(t("Results", "Результаты"), "results"),
-        ],
-        [
-          btn(t("Pending", "Ожидают"), "pending"),
-          btn(t("Blocked", "Нет доступа"), "blocked"),
-        ],
-        [btn(t("Refresh", "Обновить"), "status")],
-      ],
+      keys: menu,
     };
   }
   const [view, at] = action.split(":");
@@ -181,7 +245,7 @@ async function screen(
           ),
         ]);
     }
-    keys.push(navigation(view + ":", i, rows.length));
+    keys.push(navigation(view + ":", i, rows.length, label));
     return { text: renderDashboard(d, view, i, now, policy), keys };
   }
   const stale = info(
@@ -236,13 +300,26 @@ async function screen(
     if (view !== "confirm" || hash !== at) return stale;
   }
   const n = await enqueue(e, selected, batch);
-  return info(
-    t("Newly queued", "Добавлено в очередь") +
+  return {
+    keys: [
+      [
+        home[0][0],
+        n
+          ? btn(t("Track review", "Ход проверки"), "batch:" + batch)
+          : btn(t("Latest results", "Последние результаты"), "results"),
+      ],
+      [
+        btn(t("Pending", "Ожидают"), "pending"),
+        btn(t("Blocked", "Нет доступа"), "blocked"),
+      ],
+    ],
+    text:
+      t("Newly queued", "Добавлено в очередь") +
       ": " +
       n +
       " / " +
       selected.length +
-      (n ? " · /results " + batch : "") +
+      (n ? " · " + t("Batch ", "Группа ") + batch : "") +
       "\n" +
       eta +
       "\n" +
@@ -250,7 +327,7 @@ async function screen(
         "Recommendations only. Listing unchanged.",
         "Только рекомендации. Данные не изменены.",
       ),
-  );
+  };
 }
 export async function command(e: Env, u: Update) {
   if (!e.VERIFICATION_SOURCE || !Number.isSafeInteger(u.update_id)) return;
@@ -271,7 +348,14 @@ export async function command(e: Env, u: Update) {
   if (q) {
     const data = q.data ?? "";
     if (!message) return;
-    if (
+    // A read-only shortcut on a bot-authored card must never edit the card itself.
+    const fromBot =
+      q.message?.from?.is_bot &&
+      String(q.message.from.id) === e.TOKEN.split(":")[0];
+    if (data === "menu" && fromBot) {
+      action = "status";
+      message = undefined;
+    } else if (
       /^r:[a-zA-Z0-9]{1,48}:0$/.test(data) &&
       (await isSummary(e, data.split(":")[1], message))
     ) {
@@ -279,18 +363,30 @@ export async function command(e: Env, u: Update) {
       message = undefined;
     } else {
       const allowed = await e.DB.prepare(
-        "SELECT buttons FROM command_messages WHERE message=? AND created>?",
+        "SELECT buttons,created FROM command_messages WHERE message=?",
       )
-        .bind(message, Date.now() - 86400000)
-        .first<string>("buttons");
-      if (!allowed || !(JSON.parse(allowed) as string[]).includes(data)) {
+        .bind(message)
+        .first<{ buttons: string; created: number }>();
+      if (!allowed && fromBot && /^[a-z0-9]+[|]/.test(data)) {
+        message = undefined;
+        action = "status";
+      } else if (
+        !allowed ||
+        !(JSON.parse(allowed.buttons) as string[]).includes(data)
+      ) {
         await tg(e, "answerCallbackQuery", {
           callback_query_id: q.id,
-          text: "/status",
+          text:
+            e.SEARCH_POLICY?.language === "ru"
+              ? "Кнопка устарела"
+              : "Outdated button",
         });
         return;
-      }
-      action = data.slice(data.indexOf("|") + 1);
+      } else
+        action =
+          allowed.created <= Date.now() - 86400000
+            ? "status"
+            : data.slice(data.indexOf("|") + 1);
     }
   } else {
     const match =
@@ -329,9 +425,17 @@ export async function command(e: Env, u: Update) {
     page = {
       text:
         e.SEARCH_POLICY?.language === "ru"
-          ? "Не удалось обновить данные. Проверьте /status."
-          : "Could not refresh data. Check /status.",
-      keys: [],
+          ? "Не удалось обновить данные. Откройте меню."
+          : "Could not refresh data. Open the menu to retry.",
+      keys: [
+        [
+          btn(
+            e.SEARCH_POLICY?.language === "ru" ? "🏠 Меню" : "🏠 Menu",
+            "status",
+          ),
+          btn(e.SEARCH_POLICY?.language === "ru" ? "Помощь" : "Help", "help"),
+        ],
+      ],
     };
   }
   const buttons: string[] = [];
