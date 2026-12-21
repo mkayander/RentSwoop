@@ -157,7 +157,7 @@ test("additive schema, atomic duplicate suppression and one summary for terminal
   });
   expect(await results(e, "abc", 1)).toEqual({
     count: 2,
-    text: "2/2 · 🔒 Source inaccessible\n\n🏠 Evidence\n• Example evidence\n\nexample:2",
+    text: "2/2 · 🔒 Source inaccessible\n\n🏠 Listing details\n• Example evidence\n\nexample:2",
   });
   expect((await results(e, "abc", -1)).count).toBe(0);
   expect((await results(e, "abc", 2)).count).toBe(0);
@@ -264,10 +264,14 @@ test("a terminal state without evidence waits for a nonempty result", async () =
 test("bold headings use Telegram UTF-16 offsets after emoji and untrusted text", async () => {
   const { emphasis } = await import("../src/transport.ts");
   const text =
-    "1/2 · 🔒 Source inaccessible\n\n🏠 Evidence\n• €1200 👋 <b>\n\n👉 Next step\n• Confirm";
+    "1/2 · 🔒 Source inaccessible\n\n🏠 Listing details\n• €1200 👋 <b>\n\n👉 Next step\n• Confirm";
   expect(
     emphasis(text).map(({ offset, length }) =>
       text.slice(offset, offset + length),
     ),
-  ).toEqual(["1/2 · 🔒 Source inaccessible", "🏠 Evidence", "👉 Next step"]);
+  ).toEqual([
+    "1/2 · 🔒 Source inaccessible",
+    "🏠 Listing details",
+    "👉 Next step",
+  ]);
 });

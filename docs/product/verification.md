@@ -84,3 +84,5 @@ Next step: Confirm the monthly total before booking a visit.
 ```
 
 Russian labels are `Факты:`, `Уточнить:`, `Дорога:` and `Шаг:`. Keep the email availability warning on its own first line where applicable. Include only estimates supported by location evidence.
+
+Keep the advertised rent and bedroom count together on the first Facts line. Use a monthly unit such as `€1,300/month · 2 bedrooms` or `от €1 300/мес. · 2 спальни`. Give each unknown its own line. The header uses the saved review, so a later price change cannot rewrite an earlier assessment. Ambiguous amounts stay in the body.
