@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0](https://github.com/mkayander/RentSwoop/compare/v1.4.0...v1.5.0) (2026-12-21)
+
+
+### Features
+
+* navigate Telegram reviews entirely with inline buttons ([#48](https://github.com/mkayander/RentSwoop/issues/48)) ([aaf8c55](https://github.com/mkayander/RentSwoop/commit/aaf8c55db22bb02ce1b8c2c454a9182e31293585))
+* surface email evidence for unresolved rental leads ([#50](https://github.com/mkayander/RentSwoop/issues/50)) ([7102af4](https://github.com/mkayander/RentSwoop/commit/7102af46fca7be6e1b97f474a53d4154f771ea8f))
+
 ## [1.4.0](https://github.com/mkayander/RentSwoop/compare/v1.3.0...v1.4.0) (2026-12-21)
 
 
