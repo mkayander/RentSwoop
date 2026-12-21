@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/mkayander/RentSwoop/compare/v1.3.0...v1.4.0) (2026-12-21)
+
+
+### Features
+
+* add Telegram review commands and scheduled verification ([#46](https://github.com/mkayander/RentSwoop/issues/46)) ([391928e](https://github.com/mkayander/RentSwoop/commit/391928e0ee6bee1088aaf4f6b7330e95ba5128dd))
+
 ## [1.3.0](https://github.com/mkayander/RentSwoop/compare/v1.2.0...v1.3.0) (2026-12-21)
 
 
