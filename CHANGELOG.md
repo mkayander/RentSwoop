@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/mkayander/RentSwoop/compare/v1.1.0...v1.2.0) (2026-12-21)
+
+
+### Features
+
+* preview Notion eligibility and explain interactive demo matches ([#15](https://github.com/mkayander/RentSwoop/issues/15)) ([6d005cf](https://github.com/mkayander/RentSwoop/commit/6d005cf5fefb38b5ab7d8f6013133ca3cd5d0421)), refs [#8](https://github.com/mkayander/RentSwoop/issues/8) [#9](https://github.com/mkayander/RentSwoop/issues/9) [#10](https://github.com/mkayander/RentSwoop/issues/10)
+
 ## [1.1.0](https://github.com/mkayander/RentSwoop/compare/v1.0.1...v1.1.0) (2026-12-20)
 
 
