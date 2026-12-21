@@ -11,6 +11,12 @@ Use **🏠 Menu / 🏠 Меню** on a new alert or review summary. The bot open
 - **Results** opens the latest completed review. **Review history** lets you choose any completed batch by time and browse its individual results without entering an ID.
 - Use **Help** for instructions and **Refresh** for current counts. The home button returns to the dashboard. After 24 hours, tapping an expired action reopens the dashboard without submitting the old request.
 
+## Photos and links
+
+Each result can show the apartment’s current cover photo and buttons for the original **Listing**, its **Notion** page and the full-size **Photo**. These buttons are visible to everyone in the group. Opening Notion still requires access to the page. A listing link may remain blocked even when a photo is available.
+
+The bot checks the apartment source, page and listing identity when you open a result. The written review stays as recorded. If the record is unavailable or has changed identity, the saved review opens without attachments. If the caption exceeds 1,024 characters or Telegram rejects the image, the complete text stays available with a photo link when possible. Moving from a photo to a text-only screen opens a separate message so the previous photo cannot appear on the wrong listing.
+
 ## Commands
 
 Telegram shows English or Russian menu descriptions. Use the same slash commands in either language. The search policy language controls replies. In a group, append `@YourBot` to the command name if needed.
