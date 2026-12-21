@@ -1,0 +1,31 @@
+id,area,scenario,precision,confirmed
+U01,urban,grid interior,building,true
+U02,urban,one-way junction,building,true
+U03,urban,metro interchange,building,true
+U04,urban,car-restricted core,building,true
+U05,urban,waterfront approach,building,true
+U06,urban,rail barrier east,building,true
+U07,urban,rail barrier west,building,true
+U08,urban,tram terminus,building,true
+U09,urban,steep access,building,true
+U10,urban,bus-only corridor,building,true
+U11,urban,ring road crossing,building,true
+U12,urban,tunnel approach,building,true
+U13,urban,street midpoint,street,false
+U14,urban,district centroid,neighborhood,false
+U15,urban,unconfirmed entrance,building,false
+S01,suburban,coastal commuter rail,building,true
+S02,suburban,hillside feeder,building,true
+S03,suburban,intercity bus stop,building,true
+S04,suburban,outer metro terminus,building,true
+S05,suburban,river crossing north,building,true
+S06,suburban,river crossing south,building,true
+S07,suburban,sparse weekend bus,building,true
+S08,suburban,motorway interchange,building,true
+S09,suburban,park perimeter,building,true
+S10,suburban,rail transfer,building,true
+S11,suburban,industrial edge,building,true
+S12,suburban,footbridge approach,building,true
+S13,suburban,town centroid,municipality,false
+S14,suburban,ambiguous road,street,false
+S15,suburban,no pin,unknown,false
