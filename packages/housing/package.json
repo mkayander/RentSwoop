@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./recovery": "./src/recovery.ts",
+    "./review": "./src/review.ts",
     "./dashboard": "./src/dashboard.ts"
   },
   "scripts": {

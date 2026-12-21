@@ -132,7 +132,10 @@ test("additive schema, atomic duplicate suppression and one summary for terminal
   expect(summaries).toEqual([
     {
       chat_id: "-4",
-      text: "Verification complete\nBlocked: 1\nDone: 1",
+      text: "📋 Verification complete\n\n🔒 Source inaccessible: 1\n✅ Done: 1\n\nOpen Results for details.",
+      entities: [
+        { type: "bold", offset: 0, length: "📋 Verification complete".length },
+      ],
       reply_markup: {
         inline_keyboard: [
           [
@@ -154,7 +157,7 @@ test("additive schema, atomic duplicate suppression and one summary for terminal
   });
   expect(await results(e, "abc", 1)).toEqual({
     count: 2,
-    text: "2/2 · Blocked\nexample:2\nExample evidence",
+    text: "2/2 · 🔒 Source inaccessible\n\n🏠 Evidence\n• Example evidence\n\nexample:2",
   });
   expect((await results(e, "abc", -1)).count).toBe(0);
   expect((await results(e, "abc", 2)).count).toBe(0);
@@ -192,7 +195,7 @@ test("ambiguous create reconciles by exact key, checks identity and reports stal
   await reconcile(ru);
   expect(rows).toHaveLength(1);
   expect(summaries[0]).toMatchObject({
-    text: "Проверка завершена\nНужна ручная проверка: 1",
+    text: "📋 Проверка завершена\n\n🔎 Нужна ручная проверка: 1\n\nОткройте «Результаты» для подробностей.",
   });
   rows[0].state = "Done";
   expect((await results(ru, "batch", 0)).text).toContain(
@@ -256,4 +259,15 @@ test("a terminal state without evidence waits for a nonempty result", async () =
   await reconcile(e);
   expect(summaries).toHaveLength(1);
   expect((await progress(e)).queued).toBe(0);
+});
+
+test("bold headings use Telegram UTF-16 offsets after emoji and untrusted text", async () => {
+  const { emphasis } = await import("../src/transport.ts");
+  const text =
+    "1/2 · 🔒 Source inaccessible\n\n🏠 Evidence\n• €1200 👋 <b>\n\n👉 Next step\n• Confirm";
+  expect(
+    emphasis(text).map(({ offset, length }) =>
+      text.slice(offset, offset + length),
+    ),
+  ).toEqual(["1/2 · 🔒 Source inaccessible", "🏠 Evidence", "👉 Next step"]);
 });

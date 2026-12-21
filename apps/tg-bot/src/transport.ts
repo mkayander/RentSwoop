@@ -87,3 +87,12 @@ export async function assertGroup(e: Env) {
   )
     throw Error("Expected the paired private group");
 }
+
+// Telegram entity offsets are UTF-16 code units, as are JS string indices.
+// Leave all user-provided text literal, including markup and links.
+export function emphasis(text: string) {
+  return Array.from(text.matchAll(/^[^\n]+/gm))
+    .filter((m) => m.index === 0 || /^(?:🏠 |🔎 |⏱ |👉 |💶 )/u.test(m[0]))
+    .slice(0, 30)
+    .map((m) => ({ type: "bold", offset: m.index, length: m[0].length }));
+}

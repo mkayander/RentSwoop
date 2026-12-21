@@ -1,18 +1,16 @@
+import {
+  reviewDetail,
+  reviewSummary,
+  isReviewState,
+  type ReviewState as State,
+} from "@rentswoop/housing/review";
 import { defaultPolicy } from "@rentswoop/housing";
 import { dashboard, reviewLeads } from "@rentswoop/housing/dashboard";
 import { apartments } from "./scan-query.ts";
-import { assertGroup, notion, tg, type Env } from "./transport.ts";
+import { emphasis, assertGroup, notion, tg, type Env } from "./transport.ts";
 
 type Lead = { page: string; listing: string };
 type Entry = Lead & { batch: string; terminal: string | null };
-const labels = {
-  Done: ["Done", "Готово"],
-  Blocked: ["Blocked", "Нет доступа"],
-  Failed: ["Failed", "Ошибка"],
-  Expired: ["Expired", "Срок истёк"],
-  Manual: ["Manual review", "Нужна ручная проверка"],
-};
-type State = keyof typeof labels;
 const lang = (e: Env) => (e.SEARCH_POLICY?.language === "ru" ? 1 : 0);
 const key = (r: Entry) => r.batch + ":" + r.page;
 
@@ -176,7 +174,14 @@ export async function results(e: Env, batch: string, index: number) {
           .slice(0, 2000)
       : "";
   return {
-    text: `${index + 1}/${rows.length} · ${labels[state][ru]}\n${entry.listing.slice(0, 200)}\n${detail || unavailable}`,
+    text: reviewDetail(
+      index + 1,
+      rows.length,
+      state,
+      entry.listing,
+      detail,
+      ru,
+    ),
     count: rows.length,
   };
 }
@@ -232,7 +237,7 @@ async function synchronize(e: Env) {
       ).bind(
         now,
         state &&
-          Object.hasOwn(labels, state) &&
+          isReviewState(state) &&
           plain(record.Result?.rich_text ?? []).trim()
           ? state
           : null,
@@ -263,18 +268,11 @@ async function summarize(e: Env) {
     .bind(Date.now(), batch)
     .run();
   if (!claim.meta.changes) return;
+  const text = reviewSummary(counts, /^email[0-9]{8}$/.test(batch), ru);
   const response = await tg(e, "sendMessage", {
     chat_id: e.CHAT,
-    text: [
-      /^email[0-9]{8}$/.test(batch)
-        ? ru
-          ? "📩 Проверка по письмам завершена"
-          : "📩 Email review complete"
-        : ru
-          ? "Проверка завершена"
-          : "Verification complete",
-      ...counts.map(({ terminal, n }) => labels[terminal][ru] + ": " + n),
-    ].join("\n"),
+    text,
+    entities: emphasis(text),
     reply_markup: {
       inline_keyboard: [
         [

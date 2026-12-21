@@ -70,3 +70,17 @@ Once every request in a batch reaches a final state, the Worker attempts one gro
 ## Disable
 
 Run `bash setup.sh commands disable` to check the change. After approval, run `bash setup.sh commands disable --apply`. Pause the scheduled review separately and reconcile open requests. Disabling the menu does not erase D1 history or Notion rows.
+
+## Writing readable results
+
+Use short lines in the queue’s Result field. Start each line with one of the following labels. Repeat a label for another bullet in the same section. The bot adds headings and spacing when the reader opens a result. Plain text works without Markdown or HTML. Existing reviews remain available.
+
+```text
+Facts: €1,300/month · 2 bedrooms · 70 m² built
+To confirm: Availability, fees and parking
+Travel: Office ~25–40 min by transit, area estimate
+Travel: Beach ~15–25 min by car, area estimate
+Next step: Confirm the monthly total before booking a visit.
+```
+
+Russian labels are `Факты:`, `Уточнить:`, `Дорога:` and `Шаг:`. Keep the email availability warning on its own first line where applicable. Include only estimates supported by location evidence.

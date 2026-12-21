@@ -5,7 +5,7 @@ import {
   reviewLeads,
   type Lead,
 } from "@rentswoop/housing/dashboard";
-import { assertGroup, tg, type Env } from "./transport.ts";
+import { emphasis, assertGroup, tg, type Env } from "./transport.ts";
 import type { vote } from "./worker.ts";
 import { enqueue, progress, results, isSummary } from "./verification.ts";
 import { apartments } from "./scan-query.ts";
@@ -424,6 +424,7 @@ export async function command(e: Env, u: Update) {
     chat_id: e.CHAT,
     message_id: message,
     text: page.text,
+    entities: emphasis(page.text),
     reply_markup: { inline_keyboard: page.keys },
     link_preview_options: { is_disabled: true },
   });
