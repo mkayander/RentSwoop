@@ -92,3 +92,9 @@ Next step: Confirm the monthly total before booking a visit.
 Russian labels are `Факты:`, `Уточнить:`, `Дорога:` and `Шаг:`. Keep the email availability warning on its own first line where applicable. Include only estimates supported by location evidence.
 
 Keep the advertised rent and bedroom count together on the first Facts line. Use a monthly unit such as `€1,300/month · 2 bedrooms` or `от €1 300/мес. · 2 спальни`. Give each unknown its own line. The header uses the saved review, so a later price change cannot rewrite an earlier assessment. Ambiguous amounts stay in the body.
+
+## Alternative sources
+
+For a matching public cross-post, describe the evidence, date, uncertainty and any conflicts in the review. Put each direct public detail URL on its own final line, prefixed with `Source: ` or `Источник: `. For example, `Source: https://www.idealista.com/inmueble/123456789/` illustrates the format. Never include contact links, user-specific parameters or private URLs.
+
+The bot displays up to two distinct supported sites as named buttons. Supported detail pages include Idealista, Fotocasa, Alquio, Kelify, Milanuncios and iProWalia. Unsupported source lines are hidden. The bot checks the URL format, not whether the site is reachable. Reviewers must check the property identity themselves. A cross-post alone cannot establish current availability.

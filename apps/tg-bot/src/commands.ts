@@ -163,6 +163,7 @@ async function screen(
       photo: media?.photo,
       keys: [
         ...(links.length ? [links] : []),
+        ...(detail.sources ? [detail.sources] : []),
         navigation("r:" + target + ":", i, detail.count, label),
         [history],
       ],

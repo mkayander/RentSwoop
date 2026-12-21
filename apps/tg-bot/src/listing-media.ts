@@ -69,3 +69,56 @@ export async function reviewMedia(e: Env, page: string, listing: string) {
     notion: notionUrl,
   };
 }
+
+// Accept only public detail pages. Never fetch reviewer-supplied URLs or
+// forward arbitrary hosts, account actions, redirects or tracking parameters.
+const providers: [string, RegExp][] = [
+  [
+    "Milanuncios",
+    /^https:\/\/(?:www\.)?milanuncios\.com\/alquiler-[\w%-]+\/[\w-]+-\d+\.htm$/i,
+  ],
+  [
+    "Kelify",
+    /^https:\/\/(?:www\.)?kelify\.com\/alquiler\/(?:[\w-]+\/)+[\w-]+$/i,
+  ],
+  ["Alquio", /^https:\/\/(?:www\.)?alquio\.es\/(?:es\/)?properties\/\d+\/?$/i],
+  [
+    "Idealista",
+    /^https:\/\/(?:www\.)?idealista\.com\/(?:en\/)?inmueble\/\d+\/?$/i,
+  ],
+  [
+    "Fotocasa",
+    /^https:\/\/(?:www\.)?fotocasa\.es\/(?:es\/alquiler|en\/rental)\/[\w/-]+\/\d+\/d\/?$/i,
+  ],
+  [
+    "iProWalia",
+    /^https:\/\/portal\.iprowalia\.com\/propiedad\/[\w-]+-\d+\/?$/i,
+  ],
+];
+
+export function reviewSources(note: string, listing: string) {
+  const sources = new Map<string, string>();
+  const lines: string[] = [];
+  for (const line of note.split(/\r?\n/)) {
+    const marker = /^\s*(?:Источник|Source)\s*:\s*(.*)$/i.exec(line);
+    if (!marker) {
+      lines.push(line);
+      continue;
+    }
+    const url = marker[1].trim();
+    if (url.length > 512 || /%(?!7c)/i.test(url) || sources.size >= 2) continue;
+    const provider = providers.find(([, pattern]) => pattern.test(url))?.[0];
+    if (!provider || sources.has(provider)) continue;
+    const [original, id] = listing.split(":");
+    if (original === provider.toLowerCase() && url.split("/").includes(id))
+      continue;
+    sources.set(provider, url);
+  }
+  return {
+    body: lines.join("\n").trim(),
+    sources: Array.from(sources, ([text, url]) => ({
+      text: "🔗 " + text,
+      url,
+    })),
+  };
+}
