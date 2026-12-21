@@ -40,7 +40,7 @@ nav,
 footer .wrap,
 .sender,
 .title,
-.listing,
+.listingHeading,
 .spec,
 .eyebrow {
   display: flex;
@@ -281,9 +281,12 @@ input {
   cursor: pointer;
   height: 25px;
 }
-.listing {
+.listingHeading {
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
+}
+.listing {
   margin-top: 16px;
   border-top: 1px solid #dae1ed;
   padding-top: 16px;

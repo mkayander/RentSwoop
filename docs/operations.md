@@ -41,6 +41,16 @@ CI runs on pull requests, pushes to main and manual dispatch. Linux coverage is 
 2. Check delivery and ratings with a dedicated test group. Do not send dummy records to a production group.
 3. For a bad release, roll back to the previous Worker version in Cloudflare and verify bindings and triggers. Worker rollback does not undo D1 or Notion writes.
 
+## Preview eligibility without sending alerts
+
+Run `pnpm preview` from the repository root for three fictional rows under the default policy. It works offline and needs no accounts. Two candidates qualify, one has partial costs and the third exceeds the budget.
+
+To read Notion explicitly, run `pnpm preview --notion --start YYYY-MM-DD` with the UTC start date used at setup. The command cannot retrieve the deployed `START` secret. It reads `apps/tg-bot/wrangler.live.json` if present, otherwise the template with optional `policy.local.json` overrides. Check that the local policy reflects the deployment. Supply `NOTION_SOURCE` and `RATING_PROPERTY` through the environment to override local bindings. The command uses `RENTSWOOP_NOTION` or the existing encrypted Notion credential. It never saves or clears credentials.
+
+The live preview reads the schema and queries up to ten pages of 50 rows, newest first. Further pages trigger a truncation notice. The cutoff is the later of the start date and seven days ago. Notion excludes rows before the cutoff day and rows without a date, so the preview cannot count those. The evaluator checks the precise cutoff and reports the first failing rule per returned row. Failed queries exit with an error instead of reporting an empty result.
+
+Eligible candidates can include previous deliveries. The preview does not contact Telegram, access D1, write Notion data or deploy. A real scan also checks duplicates and group membership and stops after four deliveries.
+
 ## Troubleshooting
 
 | Symptom                 | Check                                                                                                                                                                            |

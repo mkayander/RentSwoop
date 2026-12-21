@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { telegramClient, readPairing } from "./telegram-setup.ts";
 import { credentialStore } from "./credentials.ts";
-import { defaultPolicy } from "@rentswoop/housing";
+import { validatePolicy } from "./policy.ts";
 const cache = credentialStore();
 const saveTelegram = process.env.RENTSWOOP_SAVE_TELEGRAM === "1";
 const saveNotion = process.env.RENTSWOOP_SAVE_NOTION === "1";
@@ -106,19 +106,7 @@ async function main() {
   const settings = existsSync(policyFile)
     ? JSON.parse(readFileSync(policyFile, "utf8"))
     : {};
-  for (const [key, value] of Object.entries(settings)) {
-    const valid =
-      Object.hasOwn(defaultPolicy, key) &&
-      (key === "language"
-        ? value === "en" || value === "ru"
-        : key === "requirePets"
-          ? typeof value === "boolean"
-          : (key.endsWith("Minutes") && value === null) ||
-            (typeof value === "number" &&
-              Number.isFinite(value) &&
-              value >= 0));
-    if (!valid) throw Error("Invalid search policy setting: " + key);
-  }
+  validatePolicy(settings);
   const notionOnly = process.argv[2] === "check-notion";
   if (
     saveTelegram &&

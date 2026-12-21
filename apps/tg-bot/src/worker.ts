@@ -1,4 +1,5 @@
-import { isScanProperty, scanProperties } from "./notion-schema.ts";
+import { scanCutoff, scanQuery } from "./scan-query.ts";
+import { isScanProperty } from "./notion-schema.ts";
 import {
   alertFor,
   type Apartment,
@@ -19,10 +20,6 @@ export type Env = {
   HOOK: string;
   START: string;
 };
-// Notion 2026-12-01 returns title only unless properties are explicitly requested.
-const queryFields = Object.keys(scanProperties)
-  .map((name) => "filter_properties=" + encodeURIComponent(name))
-  .join("&");
 async function api<T>(
   url: string,
   body: unknown,
@@ -132,23 +129,16 @@ export async function sendCard(
 }
 export async function scan(e: Env) {
   if (!e.START) return;
-  const since = Math.max(Date.parse(e.START), Date.now() - 7 * 86400000);
+  const since = scanCutoff(e.START);
   if (!Number.isFinite(since)) throw Error("Invalid start date");
   let cursor: string | null | undefined,
     sent = 0;
   do {
+    const query = scanQuery(e.NOTION_SOURCE, since, cursor);
     const data = await notion<{
       results: Apartment[];
       next_cursor: string | null;
-    }>(e, "data_sources/" + e.NOTION_SOURCE + "/query?" + queryFields, {
-      start_cursor: cursor,
-      page_size: 50,
-      filter: {
-        property: "First seen",
-        date: { on_or_after: new Date(since).toISOString().slice(0, 10) },
-      },
-      sorts: [{ property: "First seen", direction: "descending" }],
-    });
+    }>(e, query.path, query.body);
     for (const row of data.results) {
       const a = alertFor(row, since, e.SEARCH_POLICY);
       if (!a) continue;
