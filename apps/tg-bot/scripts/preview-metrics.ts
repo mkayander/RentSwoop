@@ -1,0 +1,140 @@
+import type { Apartment, SearchPolicy } from "@rentswoop/housing";
+
+const day = 86_400_000;
+
+function cohort() {
+  return {
+    total: 0,
+    expiring: 0,
+    verified: 0,
+    missingVerifiedScore: 0,
+    office: {
+      carMissing: 0,
+      transitMissing: 0,
+      bothMissing: 0,
+      requiredMissing: 0,
+    },
+    beach: {
+      carMissing: 0,
+      transitMissing: 0,
+      bothMissing: 0,
+      requiredMissing: 0,
+    },
+    bedsMissing: 0,
+    areaMissing: 0,
+    photoMissing: 0,
+    feesMissing: 0,
+    feesZero: 0,
+    parkingMissing: 0,
+    parkingZero: 0,
+    parkingIncluded: 0,
+    parkingConflict: 0,
+    partialCost: 0,
+  };
+}
+
+/** Counts overlap. Each cohort uses its own total, except score gaps use verified.
+ * Active includes Pending and Blocked. Exclusions partition only the supplied sample.
+ * No per-listing data is retained. */
+export type PreviewMetrics = {
+  sampled: number;
+  excluded: {
+    inactive: number;
+    invalidDate: number;
+    future: number;
+    beforeCutoff: number;
+  };
+  active: ReturnType<typeof cohort>;
+  pending: ReturnType<typeof cohort>;
+  blocked: ReturnType<typeof cohort>;
+};
+
+function record(
+  c: ReturnType<typeof cohort>,
+  row: Apartment,
+  policy: SearchPolicy,
+  expiring: boolean,
+) {
+  const p = row.properties;
+  const check = p.Check?.select?.name;
+  c.total++;
+  if (expiring) c.expiring++;
+  if (check === "Verified") {
+    c.verified++;
+    if (p.Score?.number == null) c.missingVerifiedScore++;
+  }
+  for (const destination of ["Office", "Beach"] as const) {
+    const office = destination === "Office";
+    const route = office ? c.office : c.beach;
+    const car = p[destination + " car"]?.number == null;
+    const transit = p[destination + " transit"]?.number == null;
+    if (car) route.carMissing++;
+    if (transit) route.transitMissing++;
+    if (car && transit) {
+      route.bothMissing++;
+      const required = office
+        ? policy.officeMinutes !== null
+        : policy.beachMinutes !== null ||
+          (check === "Pending" && policy.earlyBeachMinutes !== null);
+      if (required) route.requiredMissing++;
+    }
+  }
+  if (p.Beds?.number == null) c.bedsMissing++;
+  if (p.Useful?.number == null) c.areaMissing++;
+  if (!p["Photo URL"]?.url?.trim()) c.photoMissing++;
+  const fees = p.Fees?.number;
+  const parking = p.Parking?.number;
+  const garage = p.Garage?.select?.name;
+  if (fees == null) c.feesMissing++;
+  else if (fees === 0) c.feesZero++;
+  const unknownParking =
+    garage !== "Included" && garage !== "Conflict" && parking == null;
+  if (garage === "Included") c.parkingIncluded++;
+  else if (garage === "Conflict") c.parkingConflict++;
+  else if (unknownParking) c.parkingMissing++;
+  else if (parking === 0) c.parkingZero++;
+  if (fees == null || unknownParking) c.partialCost++;
+}
+
+/** since and now are UTC milliseconds. Expiry is inclusive through First seen + 7 days. */
+export function previewMetrics(
+  rows: readonly Apartment[],
+  policy: SearchPolicy,
+  since: number,
+  now: number,
+): PreviewMetrics {
+  const excluded = { inactive: 0, invalidDate: 0, future: 0, beforeCutoff: 0 };
+  const active = cohort(),
+    pending = cohort(),
+    blocked = cohort();
+  for (const row of rows) {
+    const p = row.properties;
+    if (
+      row.archived ||
+      row.in_trash ||
+      !["New", "Review", "Shortlist"].includes(p.Stage?.select?.name ?? "")
+    ) {
+      excluded.inactive++;
+      continue;
+    }
+    const date = p["First seen"]?.date?.start ?? "";
+    const first = Date.parse(date);
+    const calendar = date.slice(0, 10);
+    if (
+      !Number.isFinite(first) ||
+      !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(date) ||
+      new Date(calendar).toISOString().slice(0, 10) !== calendar
+    )
+      excluded.invalidDate++;
+    else if (first > now) excluded.future++;
+    else if (first < Math.max(since, now - 7 * day)) excluded.beforeCutoff++;
+    else {
+      const expiring = first + 7 * day - now <= day;
+      record(active, row, policy, expiring);
+      const check = p.Check?.select?.name;
+      if (check === "Pending") record(pending, row, policy, expiring);
+      if (check === "Blocked") record(blocked, row, policy, expiring);
+    }
+  }
+  return { sampled: rows.length, excluded, active, pending, blocked };
+}
