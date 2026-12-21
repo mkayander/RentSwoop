@@ -605,3 +605,15 @@ test("owner can browse, compare and recommend without requesting reviews", async
   expect(sent.at(-1)?.text).toContain("нет");
   expect(queue).toHaveLength(0);
 });
+
+test("uses a redirect mode supported by the Worker runtime", async () => {
+  const { send, sent } = await setup();
+  const mocked = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    const request = new Request(url, init);
+    expect(request.redirect).not.toBe("follow");
+    return mocked(url, init);
+  });
+  expect((await send("/pick")).status).toBe(200);
+  expect(sent).toHaveLength(1);
+});
