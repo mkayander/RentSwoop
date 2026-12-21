@@ -48,3 +48,7 @@ The Worker reads rows first seen since setup and within the last seven days. It 
 - Other checks, archived rows, unsafe listing URLs and conflicting parking terms are excluded. When pet compatibility is required, an explicit ban excludes the row. Missing permission still needs confirmation.
 
 For a photo, use an `idealista:` ID with an HTTPS image on an Idealista numbered image host, or a `fotocasa:` ID with an HTTPS ad image on `static.fotocasa.es`. The [cover selector](../apps/tg-bot/src/worker.ts) restricts paths and formats. Omit private or user-specific links. Telegram fetches the image URL directly.
+
+## Optional verification requests
+
+Use a separate private data source for the [verification queue and reviewer instructions](../docs/product/verification.md). The owner can request a review in Telegram. Recommendations stay in the queue. The original listing keeps its existing properties and values. See [operations](operations.md) for command setup.

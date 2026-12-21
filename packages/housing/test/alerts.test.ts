@@ -295,3 +295,24 @@ test("disabled limits do not contribute blockers", () => {
     eligibilityBlockers(row, firstSeen, { ...policy, earlyBeachMinutes: null }),
   ).toEqual([]);
 });
+
+test("advisory text cannot override recorded minutes or supply missing routes", () => {
+  const Notes = {
+    rich_text: [
+      { plain_text: "AI estimate: office 75–90 min, beach 5–10 min" },
+    ],
+  };
+  expect(evaluateListing(listing({ Notes }), firstSeen)).toEqual(
+    evaluateListing(listing(), firstSeen),
+  );
+  const pending = listing({
+    Notes,
+    Check: { select: { name: "Pending" } },
+    "Beach transit": { number: null },
+  });
+  expect(eligibilityBlockers(pending, firstSeen)).toEqual([
+    "beach_missing",
+    "early_beach_missing",
+  ]);
+  expect(alertFor(pending, firstSeen)).toBeUndefined();
+});

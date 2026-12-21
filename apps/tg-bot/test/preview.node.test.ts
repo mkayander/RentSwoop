@@ -111,24 +111,34 @@ test("empty, truncated, invalid start and failed queries are distinct", () => {
 test("offline audit retains primary counts and exposes a hidden Blocked row", () => {
   const audit = run("offline", day, ["--audit"]);
   expect(audit.status).toBe(0);
-  expect(audit.stdout).toContain("Rows evaluated: 5");
+  expect(audit.stdout).toContain("Rows evaluated: 7");
   expect(audit.stdout).toContain("Eligible candidates: 2");
-  expect(audit.stdout).toContain("Skipped: 3");
+  expect(audit.stdout).toContain("Skipped: 5");
   expect(audit.stdout).toContain(
-    "over_budget 1\noffice_missing 1\nbeds_missing 1\nAll blockers",
+    "over_budget 1\noffice_missing 3\nbeds_missing 1\nAll blockers",
   );
   expect(audit.stdout).toContain(
-    "office_missing 1\nbeach_missing 1\nineligible_check 1",
+    "office_missing 3\nbeach_missing 3\nineligible_check 1",
   );
   expect(audit.stdout).toContain("Blocked (1 row): expiring within 24h 1/1");
-  expect(audit.stdout).toContain("Pending (1 row): expiring within 24h 1/1");
+  expect(audit.stdout).toContain("Pending (3 rows): expiring within 24h 2/3");
   expect(audit.stdout).toContain("Missing Verified score: N/A");
+  expect(audit.stdout).toContain("early_beach_missing 2");
+  expect(audit.stdout).toContain("Active (7 rows): expiring within 24h 3/7");
+  expect(
+    audit.stdout.match(/routes_needed: 2 \(expiring within 24h: 1\)/g),
+  ).toHaveLength(2);
+  const blocked = audit.stdout.split("Blocked (1 row)")[1];
+  expect(blocked).toContain("source_review: 1 (expiring within 24h: 1)");
+  expect(blocked).not.toContain("routes_needed");
 });
 test("audit is read-only, aggregates both pages, and never reports partial results on failure", () => {
   const audit = run("live", day, ["--audit"]);
   expect(audit.status).toBe(0);
   expect(audit.stdout).toContain("Review sample: 2/2 active");
   expect(audit.stdout).toContain("Partial costs: 2");
+  expect(audit.stdout).toContain("policy_miss: 1 (expiring within 24h: 0)");
+  expect(audit.stdout).toContain("eligible: 1 (expiring within 24h: 0)");
   expect(audit.stdout).toContain(
     "Rows excluded by the Notion date filter cannot be counted",
   );

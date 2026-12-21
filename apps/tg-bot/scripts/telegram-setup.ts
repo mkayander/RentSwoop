@@ -2,7 +2,16 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 type TelegramResults = {
   getMe: { username: string; id: number };
-  getWebhookInfo: { url: string };
+  getWebhookInfo: {
+    url: string;
+    allowed_updates?: string[];
+    has_custom_certificate?: boolean;
+  };
+  getChat: { id: number; type: string; username?: string };
+  getChatMember: { user: { id: number; is_bot: boolean }; status: string };
+  getMyCommands: { command: string; description: string }[];
+  setMyCommands: boolean;
+  deleteMyCommands: boolean;
   getChatMemberCount: number;
   getUpdates: { message?: PairingMessage }[];
   setWebhook: boolean;
@@ -12,7 +21,7 @@ type Dependencies = {
   wait?: (ms: number) => Promise<void>;
   log?: (message: string) => void;
 };
-// Setup uses only reads and setting the same webhook. Never retry sendMessage here.
+// Setup uses reads and idempotent webhook and command menu updates. Never retry sendMessage here.
 export function telegramClient(
   token: string,
   { request = fetch, wait = sleep, log = console.warn }: Dependencies = {},

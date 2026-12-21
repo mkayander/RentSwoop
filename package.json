@@ -14,14 +14,15 @@
     "build": "pnpm -r run build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm build",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm test:routing && pnpm build",
     "lint": "oxlint --type-aware --deny-warnings",
     "lint:fix": "pnpm lint --fix",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "preview": "cd apps/tg-bot && node scripts/preview.ts",
     "release:preview": "pnpm --filter @rentswoop/tg-bot release:preview",
-    "release:live": "pnpm --filter @rentswoop/tg-bot deploy:live"
+    "release:live": "pnpm --filter @rentswoop/tg-bot deploy:live",
+    "test:routing": "node --test docs/product/routing-benchmark/trial.test.mjs && node docs/product/routing-benchmark/verify.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.0",

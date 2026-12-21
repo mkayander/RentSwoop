@@ -35,6 +35,30 @@ Check the target name, D1 binding and Notion source in the preview. The release 
 
 CI runs on pull requests, pushes to main and manual dispatch. Linux coverage is retained for seven days and main bundles for 30 days. Dispatch CI on main again if the bundle expires. Review template changes before carrying new settings into your ignored live config. For older deployments, keep the existing rating column name in `vars.RATING_PROPERTY` and add a full `vars.SEARCH_POLICY` before updating. Legacy owner secrets remain supported.
 
+## Upgrade the Telegram command menu
+
+This optional upgrade is for an existing paired deployment. Deploy the command-capable Worker using the release procedure first. It must accept both `HOOK` and `COMMAND_HOOK`. Keep the original ignored live config and confirm its Worker name, account, DB binding and apartment source match production. Back up D1 and pause concurrent deployments. **Do not rerun initial setup.**
+
+1. Supply the original numeric `CHAT` and `OWNER_ID` through a private environment, including for legacy owner bindings. The tool checks group membership but cannot read deployed secret values. Verify both IDs independently from the original pairing. It never writes either ID. Keep the bot in privacy mode.
+2. Share a separate Notion data source with the existing integration for reading, insertion and updates. Set `VERIFICATION_SOURCE` to its data source UUID. Required columns are Request (title), Apartment, Listing ID, Result and Batch (text), State (select) and Attempts (number). Checking schema access cannot establish write permission. Use the same credentials as the deployed bot.
+3. Optionally supply `REVIEW_UTC` as `HH:mm` UTC. Omitting it clears any previous estimate on apply. Setup reads the encrypted credential cache or the `RENTSWOOP_TELEGRAM` and `RENTSWOOP_NOTION` environment values. Interactive fallback is session-only. Keep IDs and credentials out of commands, source control and logs.
+4. Run the first command for read-only checks. Run the second only after verifying the target and authorizing the migration, secret changes and Telegram updates.
+
+```bash
+bash setup.sh commands enable
+bash setup.sh commands enable --apply
+```
+
+The migration reapplies `schema.sql` remotely using additive `IF NOT EXISTS` statements for verification batches, requests and indexes. Existing alerts, votes, owner, start date and primary webhook secret remain intact. Applying enables the queue, rotates the optional command secret and keeps the existing workers.dev webhook URL with one connection. Telegram sends both messages and callbacks without dropping pending updates. The upgrade never polls updates or posts a test message.
+
+Only the specified group member gets the default English and Russian menus. The commands are `/status`, `/pending`, `/blocked`, `/verify`, `/results` and `/help`. Use `/help@your_bot` in a dedicated test group to verify delivery. Other group members can see bot replies. Menu visibility does not grant authorization. The Worker checks the actual paired owner. Existing unrelated menus in either target scope stop setup.
+
+### Disable commands or recover an interrupted upgrade
+
+Use the same original group and owner IDs with the Telegram credential. Run `bash setup.sh commands disable` to check, then `bash setup.sh commands disable --apply` to revert. This rotates the primary `HOOK` because its old value is unreadable, verifies callback-only delivery settings and then removes the optional secrets and scoped menus. Keep the additive D1 tables and existing Notion records for reconciliation. If downgrading after disabling, deploy the prior **code** with current secrets preserved. A saved Worker version with an older webhook secret can break delivery.
+
+Wrangler and Telegram updates are separate operations. If interrupted, check which stage failed. Confirm the target and repeat the same operation to synchronize the active secret and webhook. Do not delete the webhook, discard updates or reset D1. Confirm connection health and test ratings in an isolated group. The preflight requires Telegram to confirm chat membership and refuses mismatched Worker names, custom certificate setups or custom webhook paths.
+
 ## What to verify
 
 1. Confirm the new version and five-minute schedule in Cloudflare. Check the next scheduled execution.
@@ -53,26 +77,30 @@ Eligible candidates can include previous deliveries. The preview does not contac
 
 ### Audit missing evidence and deadlines
 
-Run `pnpm preview --audit` offline or `pnpm preview --notion --start YYYY-MM-DD --audit` for the same read-only Notion sample as above. The offline audit adds two fictional rows close to expiry. Example output excerpt:
+Run `pnpm preview --audit` offline or `pnpm preview --notion --start YYYY-MM-DD --audit` for the same read-only Notion sample as above. The offline audit adds four fictional rows. Three expire within 24 hours. Example output excerpt:
 
 ```text
-Rows evaluated: 5
-Eligible candidates: 2
-Candidates with partial costs: 1
-Skipped: 3
-Primary skip reasons (one per skipped row):
-over_budget 1
-office_missing 1
-beds_missing 1
-All blockers across evaluated rows (overlap allowed):
-over_budget 1
-office_missing 1
-beach_missing 1
-ineligible_check 1
-beds_missing 1
+Active (7 rows): expiring within 24h 3/7
+  source_review: 1 (expiring within 24h: 1)
+  policy_miss: 1 (expiring within 24h: 0)
+  missing_input: 1 (expiring within 24h: 1)
+  routes_needed: 2 (expiring within 24h: 1)
+  eligible: 2 (expiring within 24h: 0)
 ```
 
-The example Blocked row lacks both routes. Its primary reason is `office_missing`, which hides the other missing route and the ineligible check. Review source access first. A Pending row needs bedroom evidence. Resolve only what you can substantiate. Regular and early beach checks may both flag the same Pending row.
+Every active row has one next action. The first applicable action wins, in this order.
+
+1. `evidence_conflict` — correct unsafe or inconsistent data.
+2. `source_review` — check source access or verification status.
+3. `policy_miss` — review a known mismatch with the search criteria.
+4. `missing_input` — establish rent, Pending bedrooms or Verified score.
+5. `route_limit` — review a known journey exceeding the limit.
+6. `routes_needed` — collect travel times when missing routes are the only blockers.
+7. `eligible` — check delivery safeguards separately.
+
+In the example, one Blocked row and two Pending rows lack both routes. Their primary reason is `office_missing`. Review source access for the Blocked row. Only the two Pending rows need routes as their next action, even though regular and early beach checks both flag each row. A third Pending row needs bedroom evidence. Resolve only what you can substantiate.
+
+The report separates inactive rows first. For remaining rows it distinguishes missing, invalid and future dates. Rows older than seven days count as stale, even if they also predate setup. More recent rows before setup count separately. These counts describe the returned sample only. Notion may already have excluded rows before the query returned.
 
 Eligibility uses all returned rows and the existing rules, which can accept future dates. The review counts use only active stages with valid, nonfuture dates in the effective window. Pending and Blocked are subsets of Active. Each heading gives the denominator for missing evidence except that score gaps use only Verified rows. A missing route matters for eligibility when neither mode has a value and a relevant limit applies. Optional photo and area gaps are informational.
 
