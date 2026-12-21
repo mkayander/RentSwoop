@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.2](https://github.com/mkayander/RentSwoop/compare/v1.5.1...v1.5.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* highlight monthly rent and bedrooms and separate review unknowns ([#53](https://github.com/mkayander/RentSwoop/issues/53)) ([01e9ecb](https://github.com/mkayander/RentSwoop/commit/01e9ecbb7af10eaa3cdb5a635800a0a081930707))
+
 ## [1.5.1](https://github.com/mkayander/RentSwoop/compare/v1.5.0...v1.5.1) (2026-12-21)
 
 
