@@ -19,11 +19,12 @@ Running the bot or tests requires access to the private source repository. Use a
 ```bash
 pnpm install --frozen-lockfile
 pnpm preview
+pnpm preview --audit
 pnpm test --project housing
 pnpm check
 ```
 
-`pnpm preview` explains decisions on fictional rows without credentials or messages. For a read-only check of your own rows, see [operations](docs/operations.md). The [synthetic intake experiment](docs/product/intake.md) runs separately and cannot import real alerts.
+`pnpm preview` explains decisions on fictional rows without credentials or messages. Add `--audit` for overlapping blockers, missing evidence and listings expiring within 24 hours. For a read-only check of your own rows, see [operations](docs/operations.md) and the [daily recovery guide](docs/product/recovery.md). The [synthetic intake experiment](docs/product/intake.md) runs separately and cannot import real alerts.
 
 The housing test suite exercises the matching rules with synthetic listings. The full check runs formatting, type-aware linting, strict TypeScript, coverage and a Worker build. It uses local D1 and mocked HTTP calls. No service accounts, API tokens or production data are required.
 

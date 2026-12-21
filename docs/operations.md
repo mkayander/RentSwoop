@@ -51,6 +51,33 @@ The live preview reads the schema and queries up to ten pages of 50 rows, newest
 
 Eligible candidates can include previous deliveries. The preview does not contact Telegram, access D1, write Notion data or deploy. A real scan also checks duplicates and group membership and stops after four deliveries.
 
+### Audit missing evidence and deadlines
+
+Run `pnpm preview --audit` offline or `pnpm preview --notion --start YYYY-MM-DD --audit` for the same read-only Notion sample as above. The offline audit adds two fictional rows close to expiry. Example output excerpt:
+
+```text
+Rows evaluated: 5
+Eligible candidates: 2
+Candidates with partial costs: 1
+Skipped: 3
+Primary skip reasons (one per skipped row):
+over_budget 1
+office_missing 1
+beds_missing 1
+All blockers across evaluated rows (overlap allowed):
+over_budget 1
+office_missing 1
+beach_missing 1
+ineligible_check 1
+beds_missing 1
+```
+
+The example Blocked row lacks both routes. Its primary reason is `office_missing`, which hides the other missing route and the ineligible check. Review source access first. A Pending row needs bedroom evidence. Resolve only what you can substantiate. Regular and early beach checks may both flag the same Pending row.
+
+Eligibility uses all returned rows and the existing rules, which can accept future dates. The review counts use only active stages with valid, nonfuture dates in the effective window. Pending and Blocked are subsets of Active. Each heading gives the denominator for missing evidence except that score gaps use only Verified rows. A missing route matters for eligibility when neither mode has a value and a relevant limit applies. Optional photo and area gaps are informational.
+
+Review rows expiring within 24 hours first. Date-only values start at UTC midnight. The seven-day boundary is inclusive. A weekly review can miss a row that expires earlier that day. Costs are partial once per row with unknown fees or parking. Zero, included parking and explicit conflicts are shown separately.
+
 ## Troubleshooting
 
 | Symptom                 | Check                                                                                                                                                                            |

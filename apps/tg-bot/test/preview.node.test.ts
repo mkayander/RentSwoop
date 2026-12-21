@@ -24,7 +24,7 @@ globalThis.fetch=async (url,opts)=>{
   if(process.env.MODE==="expired")return Response.json({message:"private-error"},{status:401});
   return Response.json({properties:${JSON.stringify(properties)}});
  }
- if(!url.startsWith(resource+"/query?") || opts.method!=="POST")throw Error("unexpected action");
+ if(!url.startsWith(resource+"/query?filter_properties=") || opts.method!=="POST"||opts.redirect!=="error")throw Error("unexpected action");
  const body=JSON.parse(opts.body);
  if(body.page_size!==50 ||body.filter.date.on_or_after!=="${day}" || body.start_cursor!==(calls===2?undefined:"private-cursor"))throw Error("query mismatch");
  if(process.env.MODE==="empty")return Response.json({results:[],next_cursor:null});
@@ -37,7 +37,7 @@ globalThis.fetch=async (url,opts)=>{
  return Response.json({results:[row],next_cursor:calls===2||process.env.MODE==="truncated"?"private-cursor":null});
 };`;
 
-function run(mode: string, start = day) {
+function run(mode: string, start = day, flags: string[] = []) {
   const cwd = mkdtempSync(join(tmpdir(), "preview-"));
   try {
     writeFileSync(
@@ -58,6 +58,7 @@ function run(mode: string, start = day) {
         "data:text/javascript," + encodeURIComponent(mock),
         fileURLToPath(new URL("../scripts/preview.ts", import.meta.url)),
         ...args,
+        ...flags,
       ],
       {
         cwd,
@@ -71,6 +72,7 @@ function run(mode: string, start = day) {
       },
     );
     expect(result.stdout + result.stderr).not.toContain("private");
+    expect(result.stdout + result.stderr).not.toMatch(/https?:|1400|1300|1500/);
     expect(readdirSync(cwd)).toEqual(["wrangler.live.json"]);
     return result;
   } finally {
@@ -104,4 +106,47 @@ test("empty, truncated, invalid start and failed queries are distinct", () => {
   const failed = run("failed");
   expect(failed.status).toBe(1);
   expect(failed.stdout).toBe("");
+});
+
+test("offline audit retains primary counts and exposes a hidden Blocked row", () => {
+  const audit = run("offline", day, ["--audit"]);
+  expect(audit.status).toBe(0);
+  expect(audit.stdout).toContain("Rows evaluated: 5");
+  expect(audit.stdout).toContain("Eligible candidates: 2");
+  expect(audit.stdout).toContain("Skipped: 3");
+  expect(audit.stdout).toContain(
+    "over_budget 1\noffice_missing 1\nbeds_missing 1\nAll blockers",
+  );
+  expect(audit.stdout).toContain(
+    "office_missing 1\nbeach_missing 1\nineligible_check 1",
+  );
+  expect(audit.stdout).toContain("Blocked (1 row): expiring within 24h 1/1");
+  expect(audit.stdout).toContain("Pending (1 row): expiring within 24h 1/1");
+  expect(audit.stdout).toContain("Missing Verified score: N/A");
+});
+test("audit is read-only, aggregates both pages, and never reports partial results on failure", () => {
+  const audit = run("live", day, ["--audit"]);
+  expect(audit.status).toBe(0);
+  expect(audit.stdout).toContain("Review sample: 2/2 active");
+  expect(audit.stdout).toContain("Partial costs: 2");
+  expect(audit.stdout).toContain(
+    "Rows excluded by the Notion date filter cannot be counted",
+  );
+  expect(audit.stdout).not.toContain(day);
+  expect(run("empty", day, ["--audit"]).stdout).toContain(
+    "Review sample: N/A (empty sample)",
+  );
+  expect(run("truncated", day, ["--audit"]).stdout).toContain("TRUNCATED");
+  const failed = run("failed", day, ["--audit"]);
+  expect(failed.status).toBe(1);
+  expect(failed.stdout).toBe("");
+});
+test.each([
+  ["--audit", "--audit"],
+  ["--audit", "--notion"],
+  ["--audit", "--post"],
+])("invalid audit flags show usage", (...flags) => {
+  const result = run("offline", day, flags);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Usage:");
 });

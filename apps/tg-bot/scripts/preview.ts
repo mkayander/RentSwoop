@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   defaultPolicy,
   evaluateListing,
+  eligibilityBlockers,
   type Apartment,
   type SearchPolicy,
   type SkipReason,
@@ -11,13 +12,14 @@ import { scanQuery, scanCutoff } from "../src/scan-query.ts";
 import { credentialStore } from "./credentials.ts";
 import { validatePolicy } from "./policy.ts";
 
+import { previewMetrics } from "./preview-metrics.ts";
+
 class PreviewError extends Error {}
 
-function fixture(): Apartment[] {
-  const today = new Date().toISOString().slice(0, 10);
+function fixture(today: string): Apartment[] {
   return [1450, 2200, 1500].map((rent, index) => ({
     id: String(index),
-    url: "https://example.com/",
+    url: "https://example.com/page/" + index,
     properties: {
       Apartment: { title: [{ plain_text: "Example" }] },
       "Listing ID": { rich_text: [{ plain_text: "example:" + index }] },
@@ -35,11 +37,113 @@ function fixture(): Apartment[] {
   }));
 }
 
+function auditReport(
+  rows: Apartment[],
+  since: number,
+  policy: SearchPolicy,
+  now: number,
+) {
+  const all = new Map<SkipReason, number>();
+  for (const row of rows) {
+    for (const reason of eligibilityBlockers(row, since, policy))
+      all.set(reason, (all.get(reason) ?? 0) + 1);
+  }
+  console.log("All blockers across evaluated rows (overlap allowed):");
+  for (const [reason, count] of all) console.log(reason, count);
+  const metrics = previewMetrics(rows, policy, since, now);
+  const { inactive, invalidDate, future, beforeCutoff } = metrics.excluded;
+  console.log(
+    "Review counts exclude future and invalid dates. Eligibility above uses the original rules and can include future dates.",
+  );
+  console.log(
+    "Review sample:",
+    metrics.sampled
+      ? metrics.active.total + "/" + metrics.sampled
+      : "N/A (empty sample)",
+    "active",
+  );
+  console.log(
+    "Outside review: inactive",
+    inactive,
+    "invalid date",
+    invalidDate,
+    "future",
+    future,
+    "before cutoff",
+    beforeCutoff,
+  );
+  console.log(
+    "Review expiring rows first. Check source access for Blocked rows before filling missing evidence.",
+  );
+  for (const [name, c] of [
+    ["Active", metrics.active],
+    ["Pending", metrics.pending],
+    ["Blocked", metrics.blocked],
+  ] as const) {
+    console.log(
+      name +
+        " (" +
+        c.total +
+        (c.total === 1 ? " row" : " rows") +
+        "): expiring within 24h " +
+        (c.total ? c.expiring + "/" + c.total : "N/A"),
+    );
+    if (!c.total) continue;
+    for (const [destination, r] of [
+      ["Office", c.office],
+      ["Beach", c.beach],
+    ] as const)
+      console.log(
+        "  " +
+          destination +
+          " missing: car " +
+          r.carMissing +
+          ", transit " +
+          r.transitMissing +
+          ", both " +
+          r.bothMissing +
+          ", required but absent " +
+          r.requiredMissing,
+      );
+    console.log("  Missing beds:", c.bedsMissing, "(required for Pending)");
+    console.log(
+      "  Missing Verified score:",
+      c.verified ? c.missingVerifiedScore + "/" + c.verified : "N/A",
+    );
+    console.log(
+      "  Partial costs:",
+      c.partialCost,
+      "| fees unknown",
+      c.feesMissing,
+      "zero",
+      c.feesZero,
+    );
+    console.log(
+      "  Parking: unknown",
+      c.parkingMissing,
+      "zero",
+      c.parkingZero,
+      "included",
+      c.parkingIncluded,
+      "conflict",
+      c.parkingConflict,
+    );
+    console.log(
+      "  Optional gaps: area",
+      c.areaMissing,
+      "photo",
+      c.photoMissing,
+    );
+  }
+}
+
 function summarize(
   rows: Apartment[],
   since: number,
   policy: SearchPolicy,
   truncated: boolean,
+  audit: boolean,
+  now: number,
 ) {
   let matched = 0,
     partial = 0;
@@ -51,7 +155,7 @@ function summarize(
       if (result.cost === "partial") partial++;
     } else reasons.set(result.reason, (reasons.get(result.reason) ?? 0) + 1);
   }
-  console.log("UTC cutoff:", new Date(since).toISOString());
+  if (!audit) console.log("UTC cutoff:", new Date(since).toISOString());
   if (truncated)
     console.log(
       "TRUNCATED after 10 pages. Counts cover only the returned sample.",
@@ -60,7 +164,9 @@ function summarize(
   console.log("Eligible candidates:", matched);
   console.log("Candidates with partial costs:", partial);
   console.log("Skipped:", rows.length - matched);
+  if (audit) console.log("Primary skip reasons (one per skipped row):");
   for (const [reason, count] of reasons) console.log(reason, count);
+  if (audit) auditReport(rows, since, policy, now);
   console.log("Rows excluded by the Notion date filter cannot be counted.");
   console.log(
     "Eligibility precedes D1 deduplication, group checks and the four-card scan cap. No messages sent.",
@@ -68,15 +174,46 @@ function summarize(
 }
 
 async function main(args: string[]) {
+  const now = Date.now();
+  const audit = args.includes("--audit");
+  if (audit) args.splice(args.indexOf("--audit"), 1);
   if (!args.length || (args.length === 1 && args[0] === "--fixture")) {
+    const today = new Date(now).toISOString().slice(0, 10);
+    const rows = fixture(today);
+    if (audit) {
+      const blocked = structuredClone(rows[0]);
+      const pending = structuredClone(rows[2]);
+      for (const [offset, row] of [blocked, pending].entries()) {
+        const index = rows.length + offset;
+        row.id = String(index);
+        row.url = "https://example.com/page/" + index;
+        row.properties["Listing ID"] = {
+          rich_text: [{ plain_text: "example:" + index }],
+        };
+        row.properties.URL = { url: "https://example.com/" + index };
+        row.properties["First seen"] = {
+          date: { start: new Date(now - 6.5 * 86400000).toISOString() },
+        };
+        delete row.properties.Score;
+      }
+      blocked.properties.Check = { select: { name: "Blocked" } };
+      delete blocked.properties["Office transit"];
+      delete blocked.properties["Beach car"];
+      pending.properties.Check = { select: { name: "Pending" } };
+      rows.push(blocked, pending);
+    }
     console.log(
-      "Offline synthetic fixture using the default policy and today's UTC start.",
+      audit
+        ? "Offline synthetic audit using the default policy and a seven-day window."
+        : "Offline synthetic fixture using the default policy and today's UTC start.",
     );
     return summarize(
-      fixture(),
-      scanCutoff(new Date().toISOString().slice(0, 10)),
+      rows,
+      scanCutoff(audit ? "1970-01-01" : today),
       defaultPolicy,
       false,
+      audit,
+      now,
     );
   }
   const start = args[2];
@@ -89,7 +226,7 @@ async function main(args: string[]) {
     new Date(start).toISOString().slice(0, 10) !== start
   )
     throw new PreviewError(
-      "Usage: pnpm preview [--fixture | --notion --start YYYY-MM-DD]",
+      "Usage: pnpm preview [--audit] [--fixture | --notion --start YYYY-MM-DD]",
     );
   const since = scanCutoff(start);
   const live = existsSync("wrangler.live.json");
@@ -169,7 +306,7 @@ async function main(args: string[]) {
       ? "Read-only Notion preview using local live policy."
       : "Read-only Notion preview using template and local policy overrides.",
   );
-  summarize(rows, since, policy, Boolean(cursor));
+  summarize(rows, since, policy, Boolean(cursor), audit, now);
 }
 main(process.argv.slice(2)).catch((error: unknown) => {
   console.error(
