@@ -134,7 +134,12 @@ test("additive schema, atomic duplicate suppression and one summary for terminal
       chat_id: "-4",
       text: "Verification complete\nBlocked: 1\nDone: 1",
       reply_markup: {
-        inline_keyboard: [[{ text: "Results", callback_data: "r:abc:0" }]],
+        inline_keyboard: [
+          [
+            { text: "Results", callback_data: "r:abc:0" },
+            { text: "🏠 Menu", callback_data: "menu" },
+          ],
+        ],
       },
     },
   ]);

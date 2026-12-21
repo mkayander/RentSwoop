@@ -244,6 +244,7 @@ async function summarize(e: Env) {
             text: ru ? "Результаты" : "Results",
             callback_data: "r:" + batch + ":0",
           },
+          { text: ru ? "🏠 Меню" : "🏠 Menu", callback_data: "menu" },
         ],
       ],
     },

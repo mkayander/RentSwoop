@@ -25,7 +25,7 @@ export function coverPhoto(row: Apartment) {
 }
 
 export async function sendCard(
-  e: Pick<Env, "TOKEN" | "CHAT" | "SEARCH_POLICY">,
+  e: Pick<Env, "TOKEN" | "CHAT" | "SEARCH_POLICY" | "VERIFICATION_SOURCE">,
   row: Apartment,
   a: { text: string; url: string },
   ratings = true,
@@ -51,6 +51,13 @@ export async function sendCard(
         callback_data: key + ":" + i,
       })),
     );
+  if (ratings && e.VERIFICATION_SOURCE)
+    inline_keyboard.push([
+      {
+        text: e.SEARCH_POLICY?.language === "ru" ? "🏠 Меню" : "🏠 Menu",
+        callback_data: "menu",
+      },
+    ]);
   const common = { chat_id: e.CHAT, reply_markup: { inline_keyboard } };
   const photo = coverPhoto(row);
   if (photo && a.text.length <= 1024) {
@@ -125,7 +132,11 @@ export async function vote(
       data?: string;
       id: string;
       from: { id: number };
-      message?: { chat: { id: number }; message_id: number };
+      message?: {
+        chat: { id: number };
+        message_id: number;
+        from?: { id: number; is_bot: boolean };
+      };
     };
   },
 ) {
