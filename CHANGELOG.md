@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.1](https://github.com/mkayander/RentSwoop/compare/v1.8.0...v1.8.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **tg-bot:** use Worker-compatible redirect handling for API requests ([3c840df](https://github.com/mkayander/RentSwoop/commit/3c840dfe000b4b6af7303b062ceb0f5f73d30118))
+
 ## [1.8.0](https://github.com/mkayander/RentSwoop/compare/v1.7.0...v1.8.0) (2026-12-21)
 
 
