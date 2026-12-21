@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/mkayander/RentSwoop/compare/v1.7.0...v1.8.0) (2026-12-21)
+
+
+### Features
+
+* add rental assistant, explainable rankings and Telegram picks ([fb08609](https://github.com/mkayander/RentSwoop/commit/fb08609eb557105707ec9ab200b5af5d3da5c676))
+
 ## [1.7.0](https://github.com/mkayander/RentSwoop/compare/v1.6.0...v1.7.0) (2026-12-21)
 
 
