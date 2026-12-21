@@ -252,9 +252,10 @@ export function renderDashboard(
         " · " +
         t("Availability unconfirmed", "Наличие не подтверждено")
       : "",
-    "Listing ID · " + (compact(listing) || "?"),
-    compact(p.Apartment?.title?.map((t) => t.plain_text).join("") ?? ""),
-    t("Base rent", "Аренда") +
+    "\n🏠 " +
+      compact(p.Apartment?.title?.map((t) => t.plain_text).join("") ?? ""),
+    "💶 " +
+      t("Base rent", "Аренда") +
       " · " +
       (rent && rent > 0 ? "€" + rent : "?") +
       " · " +
@@ -273,17 +274,21 @@ export function renderDashboard(
         "€" +
         (rent + (fees ?? 0) + (parking ?? 0))
       : "",
-    Number.isFinite(end)
-      ? (end < now ? t("Expired", "Срок истёк") : t("Expires", "Срок до")) +
-        " · " +
-        new Date(end).toISOString().slice(0, 19).replace("T", " ") +
-        " UTC"
-      : t("Check first seen date", "Проверьте дату первого появления"),
-    missing.length ? t("Check", "Уточнить") + " · " + missing.join(", ") : "",
-    actions[action][ru ? 1 : 0],
+    "\n🗓 " +
+      (Number.isFinite(end)
+        ? (end < now ? t("Expired", "Срок истёк") : t("Expires", "Срок до")) +
+          " · " +
+          new Date(end).toISOString().slice(0, 19).replace("T", " ") +
+          " UTC"
+        : t("Check first seen date", "Проверьте дату первого появления")),
+    missing.length
+      ? "\n🔎 " + t("Check", "Уточнить") + "\n• " + missing.join(", ")
+      : "",
+    "\n👉 " + actions[action][ru ? 1 : 0],
     lead.bulk
       ? ""
       : t("Individual review only", "Только индивидуальная проверка"),
+    "\nListing ID · " + (compact(listing) || "?"),
   ]
     .filter(Boolean)
     .join("\n");
