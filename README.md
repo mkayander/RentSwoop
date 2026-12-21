@@ -1,6 +1,7 @@
 # RentSwoop
 
 Turn a Notion rental shortlist into photo alerts in a private Telegram group. Rate a listing from Telegram and see the rating on the original Notion page.
+See the [rental assistant](docs/product/assistant.md) for private chat searches, read-only scoring and Telegram recommendations.
 
 A Cloudflare Worker checks the database every five minutes. It filters listings by monthly cost, travel time and verification status. Cloudflare D1 tracks deliveries and votes. One paired account can vote, and everyone in the group can read the cards.
 

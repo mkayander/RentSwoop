@@ -30,7 +30,11 @@ export function scanQuery(
   };
 }
 
-export async function apartments(e: Env, email = false) {
+export async function apartments(
+  e: Pick<Env, "NOTION" | "NOTION_SOURCE" | "RATING_PROPERTY">,
+  email = false,
+  personalize = false,
+) {
   const rows: Apartment[] = [];
   let cursor: string | undefined;
   const seen = new Set<string>();
@@ -45,7 +49,11 @@ export async function apartments(e: Env, email = false) {
         e.NOTION_SOURCE +
         "/query?" +
         queryFields +
-        (email ? "&filter_properties=Notes" : ""),
+        (email ? "&filter_properties=Notes" : "") +
+        (personalize
+          ? "&filter_properties=" +
+            encodeURIComponent(e.RATING_PROPERTY || "Rating")
+          : ""),
       {
         start_cursor: cursor,
         page_size: 100,

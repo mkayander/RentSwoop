@@ -26,6 +26,7 @@ async function api<T>(
 ): Promise<T> {
   const r = await fetch(url, {
     method,
+    redirect: "error",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(12000),
@@ -43,7 +44,7 @@ async function api<T>(
   return r.json<T>();
 }
 export const notion = <T>(
-  e: Env,
+  e: Pick<Env, "NOTION">,
   path: string,
   body: unknown,
   method = "POST",

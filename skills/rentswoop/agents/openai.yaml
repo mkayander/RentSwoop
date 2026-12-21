@@ -1,0 +1,4 @@
+interface:
+  display_name: "RentSwoop"
+  short_description: "Search, verify and compare rental homes"
+  default_prompt: "Use $rentswoop to pick the best three rentals this week and explain what to verify next."

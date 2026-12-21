@@ -578,3 +578,30 @@ test("deduplicate and limit alternative links, rejecting credentials, trackers a
     ],
   });
 });
+
+test("owner can browse, compare and recommend without requesting reviews", async () => {
+  const { send, sent, button, click, e, state, queue } = await setup();
+  await send("/pick", 20, 2);
+  expect(sent).toHaveLength(0);
+  await send("/status");
+  await click(button("pick"));
+  expect(sent.at(-1)?.text).toContain("1/3");
+  expect(state.mediaCalls.at(-1)?.urls).toContain("https://example.com/flat");
+  await click(button("pick:1"));
+  expect(sent.at(-1)?.text).toContain("2/3");
+  await click(button("compare"));
+  expect(sent.at(-1)?.text).toContain("#3");
+  await click(button("pick:2"));
+  expect(sent.at(-1)?.buttons.some((x) => x.includes("|one:"))).toBe(true);
+  e.SEARCH_POLICY = { ...defaultPolicy, language: "ru" };
+  await click(button("recommend"));
+  expect(sent.at(-1)?.text).toContain("Сначала проверить");
+  await send("/compare");
+  expect(sent.at(-1)?.text).toContain("Сравнение");
+  await send("/recommend");
+  expect(sent.at(-1)?.text).toContain("Первый выбор");
+  state.rows = [];
+  await send("/pick");
+  expect(sent.at(-1)?.text).toContain("нет");
+  expect(queue).toHaveLength(0);
+});
