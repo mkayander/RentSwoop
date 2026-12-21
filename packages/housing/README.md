@@ -27,3 +27,9 @@ A skipped result contains only `status: "skipped"` and the first applicable `rea
 | `early_beach_missing`, `early_beach_too_far`      | Pending only. Additional beach limit                                     |
 
 Each route check uses the fastest available mode independently. A null limit disables just that check, so a pending beach limit can still apply when the regular beach limit is disabled.
+
+## All applicable blockers
+
+Call `eligibilityBlockers(row, since, policy)` for a fresh `SkipReason[]` in the same priority order as the table. The first entry equals the skip reason. Matches return an empty list. A row contributes at most once to each code, so counts across codes can exceed the number of skipped rows. Aggregate codes without logging listing details.
+
+For example, a fresh otherwise valid Blocked listing with neither route under the default policy yields `office_missing`, `beach_missing`, then `ineligible_check`. Inaccessible evidence leaves suitability unresolved. Only Verified rows trigger score checks. Only Pending rows trigger early rules. Both regular and early beach codes count when both enabled limits fail. Group by destination before counting affected rows if you need one count per beach route. An invalid rent prevents both budget comparisons. Missing parking and fees still leave the known lower bound available.

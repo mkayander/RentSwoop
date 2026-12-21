@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   defaultPolicy,
   evaluateListing,
+  eligibilityBlockers,
   type SkipReason,
   alertFor,
   type Apartment,
@@ -152,6 +153,7 @@ const skips: [SkipReason, Record<string, Property>][] = [
 test.each(skips)("returns only the first reason %s", (reason, changes) => {
   const row = listing(changes);
   const policy = { ...defaultPolicy, requirePets: true };
+  expect(eligibilityBlockers(row, firstSeen, policy)[0]).toBe(reason);
   expect(evaluateListing(row, firstSeen, policy)).toEqual({
     status: "skipped",
     reason,
@@ -204,4 +206,92 @@ test("pending independently enforces the early limit with regular routes disable
   expect(
     evaluateListing(row, firstSeen, { ...policy, earlyBeachMinutes: null }),
   ).toMatchObject({ status: "matched", kind: "early", cost: "complete" });
+});
+
+const noRoutes = { "Office car": {}, "Beach transit": {} };
+const diagnostics: [string, Apartment, SkipReason[]][] = [
+  [
+    "verified match",
+    listing({ Beds: {}, "Beach transit": { number: 30 } }),
+    [],
+  ],
+  [
+    "blocked",
+    listing({ ...noRoutes, Check: { select: { name: "Blocked" } }, Score: {} }),
+    ["office_missing", "beach_missing", "ineligible_check"],
+  ],
+  [
+    "incomplete verified",
+    listing({ ...noRoutes, Score: {} }),
+    ["office_missing", "beach_missing", "score_missing"],
+  ],
+  [
+    "stale",
+    listing({
+      "First seen": { date: { start: "2026-01-01" } },
+      Rent: {},
+      Score: { number: 55 },
+    }),
+    ["too_old", "invalid_rent", "score_too_low"],
+  ],
+  [
+    "archived",
+    {
+      ...listing({ Stage: {}, URL: {}, Rent: { number: 1900 } }),
+      archived: true,
+    },
+    ["invalid_identity", "inactive", "over_budget"],
+  ],
+  [
+    "exact pending limits",
+    listing({ ...pending, Rent: { number: 1650 }, Score: {} }),
+    [],
+  ],
+  [
+    "pending missing routes",
+    listing({ ...pending, ...noRoutes, Beds: {}, Score: {} }),
+    ["office_missing", "beach_missing", "beds_missing", "early_beach_missing"],
+  ],
+  [
+    "pending excessive routes",
+    listing({
+      ...pending,
+      "Office car": { number: 51 },
+      "Beach transit": { number: 31 },
+      Rent: { number: 1850 },
+      Beds: { number: 1 },
+    }),
+    [
+      "over_budget",
+      "office_too_far",
+      "beach_too_far",
+      "early_over_budget",
+      "too_few_beds",
+      "early_beach_too_far",
+    ],
+  ],
+];
+
+for (const language of ["en", "ru"] as const) {
+  test.each(diagnostics)(language + " blockers for %s", (_, row, reasons) => {
+    const policy = { ...defaultPolicy, language };
+    expect(eligibilityBlockers(row, firstSeen, policy)).toEqual(reasons);
+    const result = evaluateListing(row, firstSeen, policy);
+    expect(result).toMatchObject(
+      reasons.length
+        ? { status: "skipped", reason: reasons[0] }
+        : { status: "matched" },
+    );
+  });
+}
+
+test("disabled limits do not contribute blockers", () => {
+  const policy = { ...defaultPolicy, officeMinutes: null, beachMinutes: null };
+  const row = listing({ ...noRoutes, ...pending });
+  expect(eligibilityBlockers(row, firstSeen, policy)).toEqual([
+    "early_beach_missing",
+  ]);
+  expect(
+    eligibilityBlockers(row, firstSeen, { ...policy, earlyBeachMinutes: null }),
+  ).toEqual([]);
 });

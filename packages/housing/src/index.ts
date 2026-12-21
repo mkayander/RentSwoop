@@ -64,16 +64,8 @@ export type MatchDecision =
       card: { listing: string; text: string; url: string };
     };
 
-function skip(reason: SkipReason): MatchDecision {
-  return { status: "skipped", reason };
-}
-
-/** First failing rule wins. See packages/housing/README.md for precedence. */
-export function evaluateListing(
-  row: Apartment,
-  since: number,
-  policy: SearchPolicy = defaultPolicy,
-): MatchDecision {
+function inspect(row: Apartment, since: number, policy: SearchPolicy) {
+  const blockers: SkipReason[] = [];
   const p = row.properties;
   const select = (k: string) => p[k]?.select?.name ?? "";
   const n = (k: string): number | null => p[k]?.number ?? null;
@@ -94,24 +86,24 @@ export function evaluateListing(
     !URL.canParse(url) ||
     new URL(url).protocol !== "https:"
   )
-    return skip("invalid_identity");
+    blockers.push("invalid_identity");
   if (
     !["New", "Review", "Shortlist"].includes(select("Stage")) ||
     row.archived ||
     row.in_trash
   )
-    return skip("inactive");
+    blockers.push("inactive");
   const first = Date.parse(p["First seen"]?.date?.start ?? "");
-  if (!Number.isFinite(first)) return skip("invalid_first_seen");
-  if (first < since) return skip("too_old");
+  if (!Number.isFinite(first)) blockers.push("invalid_first_seen");
+  if (first < since) blockers.push("too_old");
   const rent = n("Rent"),
     fees = n("Fees"),
     park = select("Garage") === "Included" ? 0 : n("Parking");
-  if (!rent || rent <= 0) return skip("invalid_rent");
-  if (select("Garage") === "Conflict") return skip("garage_conflict");
+  if (!rent || rent <= 0) blockers.push("invalid_rent");
+  if (select("Garage") === "Conflict") blockers.push("garage_conflict");
   if (policy.requirePets && select("Pets") === "No")
-    return skip("pets_forbidden");
-  const total = rent + (fees ?? 0) + (park ?? 0);
+    blockers.push("pets_forbidden");
+  const total = rent && rent > 0 ? rent + (fees ?? 0) + (park ?? 0) : null;
   const office = Math.min(
     n("Office car") ?? Infinity,
     n("Office transit") ?? Infinity,
@@ -120,38 +112,85 @@ export function evaluateListing(
     n("Beach car") ?? Infinity,
     n("Beach transit") ?? Infinity,
   );
-  if (total > policy.budget) return skip("over_budget");
+  if (total !== null && total > policy.budget) blockers.push("over_budget");
   if (policy.officeMinutes !== null && office > policy.officeMinutes)
-    return skip(office === Infinity ? "office_missing" : "office_too_far");
+    blockers.push(office === Infinity ? "office_missing" : "office_too_far");
   if (policy.beachMinutes !== null && beach > policy.beachMinutes)
-    return skip(beach === Infinity ? "beach_missing" : "beach_too_far");
+    blockers.push(beach === Infinity ? "beach_missing" : "beach_too_far");
 
   const check = select("Check");
   const verified = check === "Verified";
   const score = n("Score");
   if (verified) {
-    if (score === null) return skip("score_missing");
-    if (score < 80) return skip("score_too_low");
-    if (!(score <= 100)) return skip("score_invalid");
+    if (score === null) blockers.push("score_missing");
+    else if (score < 80) blockers.push("score_too_low");
+    else if (!(score <= 100)) blockers.push("score_invalid");
   } else if (check === "Pending") {
-    if (!(total <= policy.earlyBudget)) return skip("early_over_budget");
+    if (total !== null && !(total <= policy.earlyBudget))
+      blockers.push("early_over_budget");
     const beds = n("Beds");
-    if (beds === null) return skip("beds_missing");
-    if (!(beds >= 2)) return skip("too_few_beds");
+    if (beds === null) blockers.push("beds_missing");
+    else if (!(beds >= 2)) blockers.push("too_few_beds");
     if (
       policy.earlyBeachMinutes !== null &&
       !(beach <= policy.earlyBeachMinutes)
     )
-      return skip(
+      blockers.push(
         beach === Infinity ? "early_beach_missing" : "early_beach_too_far",
       );
-  } else return skip("ineligible_check");
+  } else blockers.push("ineligible_check");
+  return {
+    blockers,
+    title,
+    listing,
+    url,
+    rent,
+    fees,
+    park,
+    total,
+    score,
+    verified,
+    select,
+    val,
+  };
+}
+
+/** All applicable rule failures in first-reason order. Never includes row values. */
+export function eligibilityBlockers(
+  row: Apartment,
+  since: number,
+  policy: SearchPolicy = defaultPolicy,
+): SkipReason[] {
+  return inspect(row, since, policy).blockers;
+}
+
+/** First failing rule wins. See packages/housing/README.md for precedence. */
+export function evaluateListing(
+  row: Apartment,
+  since: number,
+  policy: SearchPolicy = defaultPolicy,
+): MatchDecision {
+  const {
+    blockers,
+    title,
+    listing,
+    url,
+    rent,
+    fees,
+    park,
+    total,
+    score,
+    verified,
+    select,
+    val,
+  } = inspect(row, since, policy);
+  if (blockers.length) return { status: "skipped", reason: blockers[0] };
   const unknown = fees === null || park === null;
   const match = (text: string): MatchDecision => ({
     status: "matched",
     kind: verified ? "verified" : "early",
     cost: unknown ? "partial" : "complete",
-    card: { listing, text, url },
+    card: { listing: listing!, text, url: url! },
   });
   if (policy.language === "en") {
     const text = [
