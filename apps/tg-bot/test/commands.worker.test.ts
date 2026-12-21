@@ -48,6 +48,15 @@ async function setup() {
     failed: false,
     done: false,
     members: 2,
+    rejectPhoto: false,
+    evidence: "Evidence checked",
+    mediaCalls: [] as {
+      method: string;
+      caption: string;
+      photo?: string;
+      urls: string[];
+      message: number;
+    }[],
   };
   let id = 0,
     mid = 100;
@@ -57,6 +66,15 @@ async function setup() {
   vi.stubGlobal(
     "fetch",
     async (url: string, init: { body: string; method: string }) => {
+      if (init.method === "GET" && url.includes("/pages/")) {
+        const home = state.rows.find((r) => url.endsWith("/" + r.id));
+        return home
+          ? Response.json({
+              ...home,
+              parent: { data_source_id: e.NOTION_SOURCE },
+            })
+          : new Response(null, { status: 404 });
+      }
       const b = JSON.parse(init.body);
       const name = url.split("/").at(-1)!;
       calls.push(name);
@@ -66,10 +84,30 @@ async function setup() {
       if (name === "getChat") return ok({ type: "group", id: -7 });
       if (name === "getChatMemberCount") return ok(state.members);
       if (name === "answerCallbackQuery") return ok(true);
-      if (name === "sendMessage" || name === "editMessageText") {
+      if (
+        [
+          "sendMessage",
+          "sendPhoto",
+          "editMessageMedia",
+          "editMessageText",
+        ].includes(name)
+      ) {
+        const card = b.media ?? b;
+        state.mediaCalls.push({
+          method: name,
+          caption: card.caption ?? b.text,
+          photo: card.photo ?? card.media,
+          urls: b.reply_markup.inline_keyboard
+            .flat()
+            .map((k: { url?: string }) => k.url)
+            .filter(Boolean),
+          message: b.message_id,
+        });
+        if (card.caption && state.rejectPhoto)
+          return Response.json({ ok: false, error_code: 400 }, { status: 400 });
         const message = b.message_id ?? ++mid;
         sent.push({
-          text: b.text,
+          text: b.text ?? card.caption,
           buttons: b.reply_markup.inline_keyboard
             .flat()
             .map((k: { callback_data?: string }) => k.callback_data)
@@ -106,7 +144,7 @@ async function setup() {
             properties: {
               ...p,
               State: { select: { name: state.done ? "Done" : "Queued" } },
-              Result: { rich_text: [{ plain_text: "Evidence checked" }] },
+              Result: { rich_text: [{ plain_text: state.evidence }] },
             },
           })),
           has_more: false,
@@ -386,4 +424,110 @@ test("email shortlist is on demand, daily reviews are opt-in and skip previously
   expect(
     sent.filter((m) => m.text.includes("Email review complete")),
   ).toHaveLength(1);
+});
+
+async function reviewedPhotos() {
+  const ctx = await setup();
+  const { state, send, tick } = ctx;
+  for (const [i, r] of state.rows.entries()) {
+    r.properties["Listing ID"].rich_text[0].plain_text = "idealista:" + (i + 1);
+    r.properties.URL.url =
+      "https://www.idealista.com/inmueble/" + (i + 1) + "/";
+    Object.assign(r.properties, {
+      "Photo URL": {
+        url: "https://img1.idealista.com/blur/example/" + i + ".jpg",
+      },
+    });
+  }
+  await send("/verify");
+  await ctx.click(ctx.sent.at(-1)!.buttons[0]);
+  await tick();
+  state.done = true;
+  await tick();
+  state.mediaCalls = [];
+  return ctx;
+}
+
+test("browse verified result photos and direct links without altering the summary", async () => {
+  const { state, sent, click, post } = await reviewedPhotos();
+  const summary = sent.at(-1)!;
+  await click(summary.buttons[0]);
+  const card = sent.at(-1)!;
+  expect(card.message).not.toBe(summary.message);
+  expect(state.mediaCalls[0]).toMatchObject({
+    method: "sendPhoto",
+    caption: expect.stringContaining("Evidence checked"),
+    photo: "https://img1.idealista.com/blur/example/0.jpg",
+    urls: [
+      "https://www.idealista.com/inmueble/1/",
+      "https://www.notion.so/" + "a".repeat(32),
+      "https://img1.idealista.com/blur/example/0.jpg",
+    ],
+  });
+  const press = async (data: string) =>
+    post({
+      callback_query: {
+        data,
+        message: { message_id: card.message, chat: { id: -7 }, photo: [{}] },
+        from: { id: 1 },
+        id: "cb",
+      },
+    });
+  await press(card.buttons.find((b) => b.endsWith(":1"))!);
+  expect(state.mediaCalls.at(-1)).toMatchObject({
+    method: "editMessageMedia",
+    message: card.message,
+    photo: "https://img1.idealista.com/blur/example/1.jpg",
+  });
+  expect(state.mediaCalls.at(-1)?.urls[0]).toContain("inmueble/2/");
+  state.rows[2].properties["Listing ID"].rich_text[0].plain_text = "changed";
+  await press(sent.at(-1)!.buttons.find((b) => b.endsWith(":2"))!);
+  expect(state.mediaCalls.at(-1)).toMatchObject({
+    method: "sendMessage",
+    urls: [],
+    caption: expect.stringContaining("3/3"),
+  });
+});
+test("explicit media rejection, long captions and unavailable photos keep review text", async () => {
+  const { state, send, click, sent } = await reviewedPhotos();
+  state.rejectPhoto = true;
+  await send("/results");
+  expect(state.mediaCalls.map((c) => c.method)).toEqual([
+    "sendPhoto",
+    "sendMessage",
+  ]);
+  await click(sent.at(-1)!.buttons.find((b) => b.endsWith(":1"))!);
+  expect(state.mediaCalls.slice(-2).map((c) => c.method)).toEqual([
+    "editMessageMedia",
+    "editMessageText",
+  ]);
+  state.evidence = "a".repeat(1100);
+  state.rejectPhoto = false;
+  await send("/results");
+  expect(state.mediaCalls.at(-1)?.caption).toContain(state.evidence);
+  expect(state.mediaCalls.at(-1)?.urls).toHaveLength(3);
+  state.evidence = "short";
+  state.rows[0].properties.URL.url = "https://name:password@example.org";
+  Object.assign(state.rows[0].properties, {
+    "Photo URL": { url: "https://unknown.example/image.jpg" },
+  });
+  await send("/results");
+  expect(state.mediaCalls.at(-1)?.urls).toEqual([
+    "https://www.notion.so/" + "a".repeat(32),
+  ]);
+  state.rows[0].properties.URL.url = "https://www.idealista.com/inmueble/999/";
+  await send("/results");
+  expect(state.mediaCalls.at(-1)?.urls).toEqual([
+    "https://www.notion.so/" + "a".repeat(32),
+  ]);
+  state.rows = [];
+  await send("/results");
+  expect(state.mediaCalls.at(-1)?.urls).toEqual([]);
+});
+test("unknown photo delivery never sends a second result", async () => {
+  const { state, send } = await reviewedPhotos();
+  state.failed = true;
+  await send("/results", 500);
+  await send("/results", 500);
+  expect(state.mediaCalls.map((c) => c.method)).toEqual(["sendPhoto"]);
 });

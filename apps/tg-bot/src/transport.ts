@@ -31,7 +31,10 @@ async function api<T>(
     signal: AbortSignal.timeout(12000),
   });
   if (!r.ok) {
-    if (r.status === 400 && url.endsWith("/sendPhoto")) {
+    if (
+      r.status === 400 &&
+      (url.endsWith("/sendPhoto") || url.endsWith("/editMessageMedia"))
+    ) {
       const error = await r.json<{ ok: boolean; error_code: number }>();
       if (error.ok === false && error.error_code === 400) return error as T;
     }
@@ -53,6 +56,7 @@ export const notion = <T>(
   );
 type TelegramResponse = {
   getMe: { username: string };
+  editMessageMedia: { message_id: number };
   editMessageText: { message_id: number };
   sendMessage: { message_id: number };
   sendPhoto: { message_id: number };

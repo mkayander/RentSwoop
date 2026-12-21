@@ -5,25 +5,8 @@ import { isScanProperty } from "./notion-schema.ts";
 import { alertFor, type Apartment } from "@rentswoop/housing";
 import { type Env, assertGroup, tg, notion } from "./transport.ts";
 export type { Env } from "./transport.ts";
-export function coverPhoto(row: Apartment) {
-  const url = row.properties["Photo URL"]?.url;
-  const id = row.properties["Listing ID"]?.rich_text?.[0]?.plain_text;
-  if (typeof url !== "string" || url.length > 1024 || url.includes(".."))
-    return;
-  if (
-    id?.startsWith("idealista:") &&
-    /^https:\/\/img\d+\.idealista\.com\/blur\/[\w./-]+\.jpe?g$/i.test(url)
-  )
-    return url;
-  if (
-    id?.startsWith("fotocasa:") &&
-    /^https:\/\/static\.fotocasa\.es\/images\/ads\/[a-f0-9-]{36}\?rule=web_\d+x\d+_jpg_\d+$/i.test(
-      url,
-    )
-  )
-    return url;
-}
-
+import { coverPhoto } from "./listing-media.ts";
+export { coverPhoto };
 export async function sendCard(
   e: Pick<Env, "TOKEN" | "CHAT" | "SEARCH_POLICY" | "VERIFICATION_SOURCE">,
   row: Apartment,
@@ -135,6 +118,7 @@ export async function vote(
       message?: {
         chat: { id: number };
         message_id: number;
+        photo?: unknown[];
         from?: { id: number; is_bot: boolean };
       };
     };

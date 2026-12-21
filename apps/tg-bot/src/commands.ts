@@ -20,7 +20,7 @@ type Update = Parameters<typeof vote>[1] & {
 };
 type Button =
   { text: string; callback_data: string } | { text: string; url: string };
-type Screen = { text: string; keys: Button[][] };
+type Screen = { text: string; keys: Button[][]; photo?: string };
 const btn = (text: string, callback_data: string) => ({ text, callback_data });
 const navigation = (prefix: string, i: number, n: number, home: string) => [
   ...(i > 0 ? [btn("←", prefix + (i - 1))] : []),
@@ -151,9 +151,18 @@ async function screen(
       return info(t("No completed reviews.", "Завершённых проверок нет."));
     const i = Number(pos ?? 0);
     const detail = await results(e, target, i);
+    const media = detail.media;
+    const links: Button[] = [];
+    if (media?.listing)
+      links.push({ text: t("Listing", "Объявление"), url: media.listing });
+    if (media) links.push({ text: "Notion", url: media.notion });
+    if (media?.photo)
+      links.push({ text: t("📷 Photo", "📷 Фото"), url: media.photo });
     return {
       text: detail.text,
+      photo: media?.photo,
       keys: [
+        ...(links.length ? [links] : []),
         navigation("r:" + target + ":", i, detail.count, label),
         [history],
       ],
@@ -420,14 +429,39 @@ export async function command(e: Env, u: Update) {
         button.callback_data = id + "|" + button.callback_data;
         buttons.push(button.callback_data);
       }
-  const response = await tg(e, message ? "editMessageText" : "sendMessage", {
+  const common = {
     chat_id: e.CHAT,
-    message_id: message,
-    text: page.text,
-    entities: emphasis(page.text),
     reply_markup: { inline_keyboard: page.keys },
-    link_preview_options: { is_disabled: true },
-  });
+  };
+  const entities = emphasis(page.text);
+  const deliver = async () => {
+    if (page.photo && page.text.length <= 1024) {
+      const caption = { caption: page.text, caption_entities: entities };
+      const sent = message
+        ? await tg(e, "editMessageMedia", {
+            ...common,
+            message_id: message,
+            media: { type: "photo", media: page.photo, ...caption },
+          })
+        : await tg(e, "sendPhoto", {
+            ...common,
+            photo: page.photo,
+            ...caption,
+          });
+      if (sent.ok || sent.error_code !== 400) return sent;
+    }
+    // A photo cannot become a plain text message. Never reuse an old
+    // listing's image for another review, or truncate a long assessment.
+    const edit = message && !q?.message?.photo?.length;
+    return tg(e, edit ? "editMessageText" : "sendMessage", {
+      ...common,
+      message_id: edit ? message : undefined,
+      text: page.text,
+      entities,
+      link_preview_options: { is_disabled: true },
+    });
+  };
+  const response = await deliver();
   if (response.ok && buttons.length)
     await e.DB.prepare(
       "INSERT OR REPLACE INTO command_messages(message,buttons,created) VALUES(?,?,?)",

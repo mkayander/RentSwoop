@@ -1,3 +1,4 @@
+import { reviewMedia } from "./listing-media.ts";
 import {
   reviewDetail,
   reviewSummary,
@@ -174,6 +175,9 @@ export async function results(e: Env, batch: string, index: number) {
           .slice(0, 2000)
       : "";
   return {
+    media: detail
+      ? await reviewMedia(e, entry.page, entry.listing).catch(() => undefined)
+      : undefined,
     text: reviewDetail(
       index + 1,
       rows.length,
