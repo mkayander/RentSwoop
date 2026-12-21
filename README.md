@@ -10,7 +10,7 @@ A Cloudflare Worker checks the database every five minutes. It filters listings 
 > Office 30 / 45 min · Beach 12 / 20 min<br>
 > Confirm the full monthly cost.
 
-RentSwoop expects **existing Notion records**. You supply listings, scores, travel times and optional photos by hand or through an importer. The repository does not include scraping, email ingestion or listing verification.
+RentSwoop expects **existing Notion records**. You supply listings, scores, travel times and optional photos by hand or through an importer. There is no automatic scraping or live email ingestion. The optional [Telegram review queue](docs/product/verification.md) sends verification requests to a separately configured reviewer.
 
 ## Try it locally
 

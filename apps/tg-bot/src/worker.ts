@@ -1,69 +1,10 @@
+import { command } from "./commands.ts";
+import { reconcile } from "./verification.ts";
 import { scanCutoff, scanQuery } from "./scan-query.ts";
 import { isScanProperty } from "./notion-schema.ts";
-import {
-  alertFor,
-  type Apartment,
-  type SearchPolicy,
-} from "@rentswoop/housing";
-export type Env = {
-  NOTION_SOURCE: string;
-  DB: D1Database;
-  TOKEN: string;
-  NOTION: string;
-  CHAT: string;
-  OWNER_ID?: string;
-  // Older deployments used this secret for the paired account.
-  MAX?: string;
-  RATING_PROPERTY?: string;
-  SEARCH_POLICY?: SearchPolicy;
-  GROUP_SIZE: string;
-  HOOK: string;
-  START: string;
-};
-async function api<T>(
-  url: string,
-  body: unknown,
-  headers: Record<string, string>,
-  method = "POST",
-): Promise<T> {
-  const r = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!r.ok) {
-    if (r.status === 400 && url.endsWith("/sendPhoto")) {
-      const error = await r.json<{ ok: boolean; error_code: number }>();
-      if (error.ok === false && error.error_code === 400) return error as T;
-    }
-    throw Error("HTTP " + r.status);
-  }
-  return r.json<T>();
-}
-const notion = <T>(e: Env, path: string, body: unknown, method = "POST") =>
-  api<T>(
-    "https://api.notion.com/v1/" + path,
-    body,
-    { Authorization: "Bearer " + e.NOTION, "Notion-Version": "2026-12-01" },
-    method,
-  );
-type TelegramResponse = {
-  sendMessage: { message_id: number };
-  sendPhoto: { message_id: number };
-  getChat: { id: number; type: string; username?: string };
-  getChatMemberCount: number;
-  answerCallbackQuery: boolean;
-};
-const tg = <K extends keyof TelegramResponse>(
-  e: Pick<Env, "TOKEN">,
-  path: K,
-  body: unknown,
-) =>
-  api<
-    | { ok: true; result: TelegramResponse[K] }
-    | { ok: false; error_code: number }
-  >("https://api.telegram.org/bot" + e.TOKEN + "/" + path, body, {});
+import { alertFor, type Apartment } from "@rentswoop/housing";
+import { type Env, assertGroup, tg, notion } from "./transport.ts";
+export type { Env } from "./transport.ts";
 export function coverPhoto(row: Apartment) {
   const url = row.properties["Photo URL"]?.url;
   const id = row.properties["Listing ID"]?.rich_text?.[0]?.plain_text;
@@ -149,24 +90,7 @@ export async function scan(e: Env) {
         .bind(a.listing, key)
         .first();
       if (known) continue;
-      if (!sent) {
-        const members = await tg(e, "getChatMemberCount", { chat_id: e.CHAT });
-        if (
-          !members.ok ||
-          ![2, 3].includes(members.result) ||
-          String(members.result) !== e.GROUP_SIZE
-        )
-          throw Error("Check group membership");
-        const chatResult = await tg(e, "getChat", { chat_id: e.CHAT });
-        if (!chatResult.ok) throw Error("Telegram chat unavailable");
-        const chat = chatResult.result;
-        if (
-          !["group", "supergroup"].includes(chat?.type) ||
-          chat.username ||
-          String(chat.id) !== e.CHAT
-        )
-          throw Error("Expected the paired private group");
-      }
+      if (!sent) await assertGroup(e);
       const claim = await e.DB.prepare(
         "INSERT OR IGNORE INTO alerts(listing,page,state,created) VALUES(?,?,'sending',?)",
       )
@@ -262,18 +186,35 @@ export async function vote(
 }
 export default {
   async scheduled(_c: ScheduledController, e: Env) {
-    await scan(e);
+    if (!e.VERIFICATION_SOURCE) return scan(e);
+    await Promise.all([
+      scan(e),
+      reconcile(e),
+      e.DB.batch(
+        ["command_updates", "command_messages"].map((table) =>
+          e.DB.prepare("DELETE FROM " + table + " WHERE created < ?").bind(
+            Date.now() - 7 * 86400000,
+          ),
+        ),
+      ),
+    ]);
   },
   async fetch(req: Request, e: Env) {
     if (
       req.method !== "POST" ||
       new URL(req.url).pathname !== "/telegram" ||
-      !e.HOOK ||
-      req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== e.HOOK
+      ![e.HOOK, e.COMMAND_HOOK].some(
+        (secret) =>
+          !!secret &&
+          req.headers.get("X-Telegram-Bot-Api-Secret-Token") === secret,
+      )
     )
       return new Response(null, { status: 404 });
     try {
-      await vote(e, await req.json<Parameters<typeof vote>[1]>());
+      const update = await req.json<Parameters<typeof command>[1]>();
+      if (/^[a-f0-9]{32}:[1-5]$/.test(update.callback_query?.data ?? ""))
+        await vote(e, update);
+      else await command(e, update);
       return new Response("ok");
     } catch {
       return new Response(null, { status: 503 });

@@ -1,7 +1,7 @@
 import { scanProperties } from "./notion-schema.ts";
 
 // Notion 2026-12-01 returns title only unless properties are explicitly requested.
-const queryFields = Object.keys(scanProperties)
+export const queryFields = Object.keys(scanProperties)
   .map((name) => "filter_properties=" + encodeURIComponent(name))
   .join("&");
 

@@ -1,0 +1,265 @@
+import { assertGroup, notion, tg, type Env } from "./transport.ts";
+
+type Lead = { page: string; listing: string };
+type Entry = Lead & { batch: string; terminal: string | null };
+const labels = {
+  Done: ["Done", "Готово"],
+  Blocked: ["Blocked", "Нет доступа"],
+  Failed: ["Failed", "Ошибка"],
+  Expired: ["Expired", "Срок истёк"],
+  Manual: ["Manual review", "Нужна ручная проверка"],
+};
+type State = keyof typeof labels;
+const lang = (e: Env) => (e.SEARCH_POLICY?.language === "ru" ? 1 : 0);
+const key = (r: Entry) => r.batch + ":" + r.page;
+
+function enabled(e: Env) {
+  const normalize = (s: string) => s.replaceAll("-", "").toLowerCase();
+  return (
+    e.VERIFICATION_SOURCE &&
+    normalize(e.VERIFICATION_SOURCE) !== normalize(e.NOTION_SOURCE)
+  );
+}
+
+export async function enqueue(e: Env, leads: Lead[], batch: string) {
+  if (!enabled(e) || !leads.length) return 0;
+  if (!/^[a-zA-Z0-9]{1,48}$/.test(batch) || leads.length > 50)
+    throw Error("Invalid verification batch");
+  // D1 executes the statements in one transaction. Seal even an entirely
+  // duplicate batch so its replay cannot queue work after a previous job ends.
+  const claims = leads.map(({ page, listing }) => {
+    const id = page.replaceAll("-", "").toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(id) || !listing.trim() || listing.length > 2000)
+      throw Error("Invalid verification lead");
+    return { page: id, listing };
+  });
+  // A single bound JSON array keeps even 50 leads within D1's parameter budget.
+  const insert = e.DB.prepare(
+    `
+    INSERT OR IGNORE INTO verification_requests(batch,page,listing)
+    SELECT ?,json_extract(value,'$.page'),json_extract(value,'$.listing')
+    FROM json_each(?)
+    WHERE NOT EXISTS (SELECT 1 FROM verification_batches WHERE batch=?)
+  `,
+  ).bind(batch, JSON.stringify(claims), batch);
+  const seal = e.DB.prepare(
+    "INSERT OR IGNORE INTO verification_batches(batch,created) VALUES(?,?)",
+  ).bind(batch, Date.now());
+  const [inserted] = await e.DB.batch([insert, seal]);
+  return inserted.meta.changes;
+}
+
+export async function progress(e: Env) {
+  const pending = await e.DB.prepare(
+    "SELECT COUNT(*) queued, COUNT(CASE WHEN created<=? THEN 1 END) stalled FROM verification_requests JOIN verification_batches USING(batch) WHERE terminal IS NULL",
+  )
+    .bind(Date.now() - 86400000)
+    .first<{ queued: number; stalled: number }>();
+  const last = await e.DB.prepare(
+    "SELECT batch,completed FROM verification_batches WHERE completed IS NOT NULL ORDER BY completed DESC,rowid DESC LIMIT 1",
+  ).first<{ batch: string; completed: number }>();
+  return {
+    queued: pending?.queued ?? 0,
+    stalled: pending?.stalled ?? 0,
+    latest: last?.batch ?? "",
+    completed: last?.completed ?? null,
+  };
+}
+
+export async function isSummary(e: Env, batch: string, message: number) {
+  return !!(await e.DB.prepare(
+    "SELECT 1 FROM verification_batches WHERE batch=? AND message=?",
+  )
+    .bind(batch, message)
+    .first());
+}
+
+type Part = { plain_text: string };
+type QueueRecord = {
+  properties: {
+    Request: { title: Part[] };
+    Apartment: { rich_text: Part[] };
+    "Listing ID": { rich_text: Part[] };
+    State: { select: { name: string } | null };
+    Result: { rich_text: Part[] };
+  };
+};
+const plain = (parts: Part[]) => parts.map((p) => p.plain_text).join("");
+const fields = ["Request", "Apartment", "Listing ID", "State", "Result"]
+  .map((field) => "filter_properties=" + encodeURIComponent(field))
+  .join("&");
+
+async function lookup(e: Env, entries: Entry[]) {
+  const response = await notion<{ results: QueueRecord[]; has_more: boolean }>(
+    e,
+    "data_sources/" + e.VERIFICATION_SOURCE + "/query?" + fields,
+    {
+      filter: {
+        or: entries.map((r) => ({
+          property: "Request",
+          title: { equals: key(r) },
+        })),
+      },
+    },
+  );
+  if (response.has_more) throw Error("Ambiguous verification records");
+  const found = new Map<string, QueueRecord["properties"]>();
+  const seen = new Set<string>();
+  for (const { properties: p } of response.results) {
+    const id = plain(p.Request.title);
+    if (seen.has(id)) {
+      found.delete(id);
+      continue;
+    }
+    seen.add(id);
+    const entry = entries.find((r) => key(r) === id);
+    if (
+      entry &&
+      plain(p.Apartment.rich_text) === entry.page &&
+      plain(p["Listing ID"].rich_text) === entry.listing
+    )
+      found.set(id, p);
+  }
+  return found;
+}
+
+export async function results(e: Env, batch: string, index: number) {
+  const ru = lang(e);
+  const unavailable = ru ? "Результат недоступен." : "Result unavailable.";
+  if (!enabled(e) || !Number.isSafeInteger(index) || index < 0)
+    return { text: unavailable, count: 0 };
+  const { results: rows } = await e.DB.prepare(
+    "SELECT r.* FROM verification_requests r JOIN verification_batches b USING(batch) WHERE batch=? AND completed IS NOT NULL ORDER BY r.rowid",
+  )
+    .bind(batch)
+    .all<Entry>();
+  const entry = rows[index];
+  if (!entry) return { text: unavailable, count: 0 };
+  const record = (await lookup(e, [entry])).get(key(entry));
+  const state = entry.terminal as State;
+  const detail =
+    record?.State.select?.name === state
+      ? plain(record.Result?.rich_text ?? [])
+          .trim()
+          .slice(0, 2000)
+      : "";
+  return {
+    text: `${index + 1}/${rows.length} · ${labels[state][ru]}\n${entry.listing.slice(0, 200)}\n${detail || unavailable}`,
+    count: rows.length,
+  };
+}
+
+async function submit(e: Env, r: Entry) {
+  // Claim before POST. Even a timeout can mean the page already exists.
+  const claim = await e.DB.prepare(
+    "UPDATE verification_requests SET submitted=? WHERE batch=? AND page=? AND submitted IS NULL",
+  )
+    .bind(Date.now(), r.batch, r.page)
+    .run();
+  if (!claim.meta.changes) return;
+  const rich = (content: string) => ({ rich_text: [{ text: { content } }] });
+  try {
+    await notion(e, "pages", {
+      parent: { type: "data_source_id", data_source_id: e.VERIFICATION_SOURCE },
+      properties: {
+        Request: { title: [{ text: { content: key(r) } }] },
+        Apartment: rich(r.page),
+        "Listing ID": rich(r.listing),
+        Batch: rich(r.batch),
+        State: { select: { name: "Queued" } },
+        Attempts: { number: 0 },
+      },
+    });
+  } catch (error) {
+    // Retry an explicit rate-limit rejection on the next scheduled run.
+    // Unknown outcomes remain claimed and are reconciled by request key.
+    if (error instanceof Error && error.message === "HTTP 429") {
+      await e.DB.prepare(
+        "UPDATE verification_requests SET submitted=NULL WHERE batch=? AND page=? AND terminal IS NULL",
+      )
+        .bind(r.batch, r.page)
+        .run();
+    }
+    throw error;
+  }
+}
+
+async function synchronize(e: Env) {
+  const { results: pending } = await e.DB.prepare(
+    "SELECT * FROM verification_requests WHERE submitted IS NOT NULL AND terminal IS NULL ORDER BY checked,rowid LIMIT 25",
+  ).all<Entry>();
+  if (!pending.length) return;
+  const found = await lookup(e, pending);
+  const now = Date.now();
+  await e.DB.batch(
+    pending.map((r) => {
+      const record = found.get(key(r));
+      const state = record?.State.select?.name;
+      return e.DB.prepare(
+        "UPDATE verification_requests SET checked=?,terminal=? WHERE batch=? AND page=? AND terminal IS NULL",
+      ).bind(
+        now,
+        state &&
+          Object.hasOwn(labels, state) &&
+          plain(record.Result?.rich_text ?? []).trim()
+          ? state
+          : null,
+        r.batch,
+        r.page,
+      );
+    }),
+  );
+}
+
+async function summarize(e: Env) {
+  const ready = await e.DB.prepare(
+    "SELECT batch FROM verification_requests JOIN verification_batches USING(batch) WHERE completed IS NULL GROUP BY batch HAVING COUNT(*)=COUNT(terminal) ORDER BY created LIMIT 1",
+  ).first<{ batch: string }>();
+  if (!ready) return;
+  const { batch } = ready;
+  const { results: counts } = await e.DB.prepare(
+    "SELECT terminal,COUNT(*) n FROM verification_requests WHERE batch=? GROUP BY terminal ORDER BY terminal",
+  )
+    .bind(batch)
+    .all<{ terminal: State; n: number }>();
+  const ru = lang(e);
+  await assertGroup(e);
+  // Leave a completed batch accessible via results even if Telegram times out.
+  const claim = await e.DB.prepare(
+    "UPDATE verification_batches SET completed=? WHERE batch=? AND completed IS NULL",
+  )
+    .bind(Date.now(), batch)
+    .run();
+  if (!claim.meta.changes) return;
+  const response = await tg(e, "sendMessage", {
+    chat_id: e.CHAT,
+    text: [
+      ru ? "Проверка завершена" : "Verification complete",
+      ...counts.map(({ terminal, n }) => labels[terminal][ru] + ": " + n),
+    ].join("\n"),
+    reply_markup: {
+      inline_keyboard: [
+        [
+          {
+            text: ru ? "Результаты" : "Results",
+            callback_data: "r:" + batch + ":0",
+          },
+        ],
+      ],
+    },
+  });
+  if (!response.ok) throw Error("Summary delivery needs review");
+  await e.DB.prepare("UPDATE verification_batches SET message=? WHERE batch=?")
+    .bind(response.result.message_id, batch)
+    .run();
+}
+
+export async function reconcile(e: Env) {
+  if (!enabled(e)) return;
+  await synchronize(e);
+  await summarize(e);
+  const { results: waiting } = await e.DB.prepare(
+    "SELECT * FROM verification_requests WHERE submitted IS NULL ORDER BY rowid LIMIT 3",
+  ).all<Entry>();
+  for (const r of waiting) await submit(e, r);
+}
