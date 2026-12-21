@@ -26,7 +26,7 @@ async function api<T>(
 ): Promise<T> {
   const r = await fetch(url, {
     method,
-    redirect: "error",
+    redirect: "manual",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(12000),

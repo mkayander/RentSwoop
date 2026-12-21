@@ -39,7 +39,7 @@ test("only recommendations request the configured rating, with no writes", async
   try {
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       expect(init.method).toBe("POST");
-      expect(init.redirect).toBe("error");
+      expect(init.redirect).toBe("manual");
       expect(url).toContain("/data_sources/example/query?");
       calls.push(url);
       return Response.json({ results: [], has_more: false });
