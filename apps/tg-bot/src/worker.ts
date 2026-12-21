@@ -200,7 +200,7 @@ export default {
     if (!e.VERIFICATION_SOURCE) return scan(e);
     await Promise.all([
       scan(e),
-      reconcile(e),
+      reconcile(e, _c.scheduledTime),
       e.DB.batch(
         ["command_updates", "command_messages"].map((table) =>
           e.DB.prepare("DELETE FROM " + table + " WHERE created < ?").bind(

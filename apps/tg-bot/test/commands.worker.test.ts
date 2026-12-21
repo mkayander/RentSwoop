@@ -339,3 +339,51 @@ test("Track review opens that batch after completion", async () => {
   expect(sent.at(-1)?.text).toContain("Evidence checked");
   expect(sent.at(-1)?.message).toBe(receipt.message);
 });
+
+test("email shortlist is on demand, daily reviews are opt-in and skip previously handled leads", async () => {
+  const { state, e, send, click, button, sent, queue, tick, calls } =
+    await setup();
+  state.rows = ["a", "b"].map((letter, i) => {
+    const r = row(letter, "Blocked");
+    r.properties.URL.url =
+      "https://www.fotocasa.es/es/alquiler/vivienda/example/" + (i + 1) + "/d";
+    r.properties["Listing ID"].rich_text[0].plain_text = "fotocasa:" + (i + 1);
+    Object.assign(r.properties, {
+      Notes: { rich_text: [{ plain_text: "email-only private" }] },
+    });
+    return r;
+  });
+  const today = Date.parse(
+    new Date().toISOString().slice(0, 10) + "T16:00:00Z",
+  );
+  const run = (scheduledTime: number) =>
+    worker.scheduled({ scheduledTime } as ScheduledController, e);
+  await run(today);
+  expect((await progress(e)).queued).toBe(0);
+  await send("/status");
+  await click(button("email"));
+  expect(sent.at(-1)?.text).toContain("Availability unconfirmed");
+  expect(sent.at(-1)?.text).not.toContain("private");
+  expect(calls.some((c) => c.includes("filter_properties=Notes"))).toBe(true);
+  await click(button("email:1"));
+  expect(sent.at(-1)?.text).toContain("fotocasa:2");
+  await e.DB.prepare(
+    "INSERT INTO alerts(listing,page,state,created) VALUES('fotocasa:2',?,'sent',1)",
+  )
+    .bind("b".repeat(32))
+    .run();
+  e.EMAIL_REVIEW_UTC = "16:00";
+  await run(today - 300000);
+  expect((await progress(e)).queued).toBe(0);
+  await run(today);
+  await run(today);
+  expect(queue).toHaveLength(1);
+  state.done = true;
+  await tick();
+  await run(today + 86400000);
+  await tick();
+  expect(queue).toHaveLength(1);
+  expect(
+    sent.filter((m) => m.text.includes("Email review complete")),
+  ).toHaveLength(1);
+});

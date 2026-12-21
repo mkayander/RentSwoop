@@ -13,6 +13,7 @@ export type Env = {
   GROUP_SIZE: string;
   HOOK: string;
   COMMAND_HOOK?: string;
+  EMAIL_REVIEW_UTC?: string;
   REVIEW_UTC?: string;
   VERIFICATION_SOURCE?: string;
   START: string;

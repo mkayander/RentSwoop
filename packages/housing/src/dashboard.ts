@@ -139,9 +139,57 @@ function compact(value: string) {
     .slice(0, 160);
 }
 
+export type ReviewView = "pending" | "blocked" | "email";
+export function reviewLeads(
+  d: Dashboard,
+  view: ReviewView,
+  policy: SearchPolicy,
+) {
+  if (view !== "email")
+    return d.leads.filter((l) => l.check.toLowerCase() === view);
+  return d.leads.filter(({ bulk, row, listing }) => {
+    const p = row.properties;
+    if (
+      !bulk ||
+      (p.Beds?.number ?? 0) < 2 ||
+      !/\bemail-only\b/i.test(
+        p.Notes?.rich_text?.map((t) => t.plain_text).join("") ?? "",
+      )
+    )
+      return false;
+    const url = p.URL?.url ?? "";
+    const idealista =
+      /^https:\/\/(?:www\.)?idealista\.com\/(?:en\/)?inmueble\/(\d+)\/?$/.exec(
+        url,
+      );
+    const fotocasa =
+      /^https:\/\/(?:www\.)?fotocasa\.es\/es\/alquiler\/vivienda\/[\w/-]+\/(\d+)\/d\/?$/.exec(
+        url,
+      );
+    if (
+      !(idealista && listing === "idealista:" + idealista[1]) &&
+      !(fotocasa && listing === "fotocasa:" + fotocasa[1])
+    )
+      return false;
+    // Keep ordinary matches on the alert path. Never waive a known travel limit.
+    const reasons = eligibilityBlockers(row, 0, policy);
+    return (
+      reasons.length > 0 &&
+      reasons.every((r) =>
+        [
+          "ineligible_check",
+          "office_missing",
+          "beach_missing",
+          "early_beach_missing",
+          "early_over_budget",
+        ].includes(r),
+      )
+    );
+  });
+}
 export function renderDashboard(
   d: Dashboard,
-  view: "status" | "pending" | "blocked",
+  view: "status" | ReviewView,
   index: number,
   now: number,
   policy: SearchPolicy,
@@ -166,8 +214,13 @@ export function renderDashboard(
         " · " +
         d.leads.filter((l) => l.bulk).length,
     ].join("\n");
-  const leads = d.leads.filter((lead) => lead.check.toLowerCase() === view);
-  const label = view === "pending" ? pending : blocked;
+  const leads = reviewLeads(d, view, policy);
+  const label =
+    view === "email"
+      ? t("📩 Email leads", "📩 По письмам")
+      : view === "pending"
+        ? pending
+        : blocked;
   const lead = leads[index];
   if (!lead) return label + " · " + t("No item here", "Здесь нет объявления");
   const { row, listing } = lead;
@@ -189,9 +242,16 @@ export function renderDashboard(
   if (p.Garage?.select?.name !== "Included" && p.Parking?.number == null)
     missing.push(t("parking cost", "стоимость парковки"));
   const rent = p.Rent?.number;
+  const parking = p.Garage?.select?.name === "Included" ? 0 : p.Parking?.number;
+  const fees = p.Fees?.number;
   const action = nextAction(row, now - 7 * day, policy);
   return [
     label + " · " + (index + 1) + "/" + leads.length,
+    view === "email"
+      ? (lead.check === "Blocked" ? blocked : pending) +
+        " · " +
+        t("Availability unconfirmed", "Наличие не подтверждено")
+      : "",
     "Listing ID · " + (compact(listing) || "?"),
     compact(p.Apartment?.title?.map((t) => t.plain_text).join("") ?? ""),
     t("Base rent", "Аренда") +
@@ -201,6 +261,18 @@ export function renderDashboard(
       t("Bedrooms", "Спальни") +
       " · " +
       (p.Beds?.number ?? "?"),
+    view === "email"
+      ? t("Useful area", "Полезная площадь") +
+        " · " +
+        (p.Useful?.number ? p.Useful.number + " m²" : "?")
+      : "",
+    view === "email" && rent
+      ? t("Monthly cost", "В месяц") +
+        " · " +
+        (fees == null || parking == null ? t("from ", "от ") : "") +
+        "€" +
+        (rent + (fees ?? 0) + (parking ?? 0))
+      : "",
     Number.isFinite(end)
       ? (end < now ? t("Expired", "Срок истёк") : t("Expires", "Срок до")) +
         " · " +
