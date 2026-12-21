@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/mkayander/RentSwoop/compare/v1.6.0...v1.7.0) (2026-12-21)
+
+
+### Features
+
+* show named alternative listing sources in Telegram reviews ([#57](https://github.com/mkayander/RentSwoop/issues/57)) ([91d8e87](https://github.com/mkayander/RentSwoop/commit/91d8e8781ecb33a4f8ef9ec08f33aa2b5c877c50))
+
 ## [1.6.0](https://github.com/mkayander/RentSwoop/compare/v1.5.2...v1.6.0) (2026-12-21)
 
 
