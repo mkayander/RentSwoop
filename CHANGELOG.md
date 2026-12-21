@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/mkayander/RentSwoop/compare/v1.5.2...v1.6.0) (2026-12-21)
+
+
+### Features
+
+* show cover photos and direct links on verification results ([#55](https://github.com/mkayander/RentSwoop/issues/55)) ([0968c56](https://github.com/mkayander/RentSwoop/commit/0968c56ff0a539b57efe4d7824e297f6db099d30))
+
 ## [1.5.2](https://github.com/mkayander/RentSwoop/compare/v1.5.1...v1.5.2) (2026-12-21)
 
 
