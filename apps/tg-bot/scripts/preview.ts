@@ -51,7 +51,8 @@ function auditReport(
   console.log("All blockers across evaluated rows (overlap allowed):");
   for (const [reason, count] of all) console.log(reason, count);
   const metrics = previewMetrics(rows, policy, since, now);
-  const { inactive, invalidDate, future, beforeCutoff } = metrics.excluded;
+  const { inactive, invalidDate, future, missingDate, stale, beforeSetup } =
+    metrics.excluded;
   console.log(
     "Review counts exclude future and invalid dates. Eligibility above uses the original rules and can include future dates.",
   );
@@ -65,15 +66,22 @@ function auditReport(
   console.log(
     "Outside review: inactive",
     inactive,
+    "missing date",
+    missingDate,
     "invalid date",
     invalidDate,
     "future",
     future,
-    "before cutoff",
-    beforeCutoff,
+    "stale",
+    stale,
+    "before setup",
+    beforeSetup,
   );
   console.log(
     "Review expiring rows first. Check source access for Blocked rows before filling missing evidence.",
+  );
+  console.log(
+    "One next action per active row. Pending and Blocked are subsets of Active. Only observed rows are counted.",
   );
   for (const [name, c] of [
     ["Active", metrics.active],
@@ -89,6 +97,18 @@ function auditReport(
         (c.total ? c.expiring + "/" + c.total : "N/A"),
     );
     if (!c.total) continue;
+    for (const [code, counts] of Object.entries(c.actions)) {
+      if (counts.total)
+        console.log(
+          "  " +
+            code +
+            ": " +
+            counts.total +
+            " (expiring within 24h: " +
+            counts.expiring +
+            ")",
+        );
+    }
     for (const [destination, r] of [
       ["Office", c.office],
       ["Beach", c.beach],
@@ -181,26 +201,34 @@ async function main(args: string[]) {
     const today = new Date(now).toISOString().slice(0, 10);
     const rows = fixture(today);
     if (audit) {
-      const blocked = structuredClone(rows[0]);
-      const pending = structuredClone(rows[2]);
-      for (const [offset, row] of [blocked, pending].entries()) {
-        const index = rows.length + offset;
+      const examples = [
+        { check: "Blocked", missingRoutes: true, urgent: true },
+        { check: "Pending", missingRoutes: false, urgent: true },
+        { check: "Pending", missingRoutes: true, urgent: true },
+        { check: "Pending", missingRoutes: true, urgent: false },
+      ];
+      for (const { check, missingRoutes, urgent } of examples) {
+        const row = structuredClone(rows[2]);
+        const index = rows.length;
         row.id = String(index);
         row.url = "https://example.com/page/" + index;
         row.properties["Listing ID"] = {
           rich_text: [{ plain_text: "example:" + index }],
         };
         row.properties.URL = { url: "https://example.com/" + index };
-        row.properties["First seen"] = {
-          date: { start: new Date(now - 6.5 * 86400000).toISOString() },
-        };
+        if (urgent)
+          row.properties["First seen"] = {
+            date: { start: new Date(now - 6.5 * 86400000).toISOString() },
+          };
         delete row.properties.Score;
+        row.properties.Check = { select: { name: check } };
+        if (missingRoutes) {
+          delete row.properties["Office transit"];
+          delete row.properties["Beach car"];
+          row.properties.Beds = { number: 2 };
+        }
+        rows.push(row);
       }
-      blocked.properties.Check = { select: { name: "Blocked" } };
-      delete blocked.properties["Office transit"];
-      delete blocked.properties["Beach car"];
-      pending.properties.Check = { select: { name: "Pending" } };
-      rows.push(blocked, pending);
     }
     console.log(
       audit
@@ -209,7 +237,7 @@ async function main(args: string[]) {
     );
     return summarize(
       rows,
-      scanCutoff(audit ? "1970-01-01" : today),
+      scanCutoff(audit ? "1970-01-01" : today, now),
       defaultPolicy,
       false,
       audit,
@@ -228,7 +256,7 @@ async function main(args: string[]) {
     throw new PreviewError(
       "Usage: pnpm preview [--audit] [--fixture | --notion --start YYYY-MM-DD]",
     );
-  const since = scanCutoff(start);
+  const since = scanCutoff(start, now);
   const live = existsSync("wrangler.live.json");
   const read = (name: string) => JSON.parse(readFileSync(name, "utf8"));
   const vars = read(live ? "wrangler.live.json" : "wrangler.json").vars;

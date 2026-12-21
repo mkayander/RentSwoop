@@ -5,8 +5,8 @@ const queryFields = Object.keys(scanProperties)
   .map((name) => "filter_properties=" + encodeURIComponent(name))
   .join("&");
 
-export function scanCutoff(start: string) {
-  return Math.max(Date.parse(start), Date.now() - 7 * 86400000);
+export function scanCutoff(start: string, now = Date.now()) {
+  return Math.max(Date.parse(start), now - 7 * 86400000);
 }
 
 export function scanQuery(

@@ -53,26 +53,30 @@ Eligible candidates can include previous deliveries. The preview does not contac
 
 ### Audit missing evidence and deadlines
 
-Run `pnpm preview --audit` offline or `pnpm preview --notion --start YYYY-MM-DD --audit` for the same read-only Notion sample as above. The offline audit adds two fictional rows close to expiry. Example output excerpt:
+Run `pnpm preview --audit` offline or `pnpm preview --notion --start YYYY-MM-DD --audit` for the same read-only Notion sample as above. The offline audit adds four fictional rows. Three expire within 24 hours. Example output excerpt:
 
 ```text
-Rows evaluated: 5
-Eligible candidates: 2
-Candidates with partial costs: 1
-Skipped: 3
-Primary skip reasons (one per skipped row):
-over_budget 1
-office_missing 1
-beds_missing 1
-All blockers across evaluated rows (overlap allowed):
-over_budget 1
-office_missing 1
-beach_missing 1
-ineligible_check 1
-beds_missing 1
+Active (7 rows): expiring within 24h 3/7
+  source_review: 1 (expiring within 24h: 1)
+  policy_miss: 1 (expiring within 24h: 0)
+  missing_input: 1 (expiring within 24h: 1)
+  routes_needed: 2 (expiring within 24h: 1)
+  eligible: 2 (expiring within 24h: 0)
 ```
 
-The example Blocked row lacks both routes. Its primary reason is `office_missing`, which hides the other missing route and the ineligible check. Review source access first. A Pending row needs bedroom evidence. Resolve only what you can substantiate. Regular and early beach checks may both flag the same Pending row.
+Every active row has one next action. The first applicable action wins, in this order.
+
+1. `evidence_conflict` — correct unsafe or inconsistent data.
+2. `source_review` — check source access or verification status.
+3. `policy_miss` — review a known mismatch with the search criteria.
+4. `missing_input` — establish rent, Pending bedrooms or Verified score.
+5. `route_limit` — review a known journey exceeding the limit.
+6. `routes_needed` — collect travel times when missing routes are the only blockers.
+7. `eligible` — check delivery safeguards separately.
+
+In the example, one Blocked row and two Pending rows lack both routes. Their primary reason is `office_missing`. Review source access for the Blocked row. Only the two Pending rows need routes as their next action, even though regular and early beach checks both flag each row. A third Pending row needs bedroom evidence. Resolve only what you can substantiate.
+
+The report separates inactive rows first. For remaining rows it distinguishes missing, invalid and future dates. Rows older than seven days count as stale, even if they also predate setup. More recent rows before setup count separately. These counts describe the returned sample only. Notion may already have excluded rows before the query returned.
 
 Eligibility uses all returned rows and the existing rules, which can accept future dates. The review counts use only active stages with valid, nonfuture dates in the effective window. Pending and Blocked are subsets of Active. Each heading gives the denominator for missing evidence except that score gaps use only Verified rows. A missing route matters for eligibility when neither mode has a value and a relevant limit applies. Optional photo and area gaps are informational.
 

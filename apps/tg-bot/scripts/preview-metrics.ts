@@ -1,9 +1,18 @@
 import type { Apartment, SearchPolicy } from "@rentswoop/housing";
 
+import {
+  nextAction,
+  recoveryActions,
+  type RecoveryAction,
+} from "@rentswoop/housing/recovery";
+
 const day = 86_400_000;
 
 function cohort() {
   return {
+    actions: Object.fromEntries(
+      recoveryActions.map((code) => [code, { total: 0, expiring: 0 }]),
+    ) as Record<RecoveryAction, { total: number; expiring: number }>,
     total: 0,
     expiring: 0,
     verified: 0,
@@ -42,7 +51,9 @@ export type PreviewMetrics = {
     inactive: number;
     invalidDate: number;
     future: number;
-    beforeCutoff: number;
+    missingDate: number;
+    stale: number;
+    beforeSetup: number;
   };
   active: ReturnType<typeof cohort>;
   pending: ReturnType<typeof cohort>;
@@ -54,11 +65,16 @@ function record(
   row: Apartment,
   policy: SearchPolicy,
   expiring: boolean,
+  action: RecoveryAction,
 ) {
   const p = row.properties;
   const check = p.Check?.select?.name;
   c.total++;
-  if (expiring) c.expiring++;
+  c.actions[action].total++;
+  if (expiring) {
+    c.expiring++;
+    c.actions[action].expiring++;
+  }
   if (check === "Verified") {
     c.verified++;
     if (p.Score?.number == null) c.missingVerifiedScore++;
@@ -103,7 +119,14 @@ export function previewMetrics(
   since: number,
   now: number,
 ): PreviewMetrics {
-  const excluded = { inactive: 0, invalidDate: 0, future: 0, beforeCutoff: 0 };
+  const excluded = {
+    inactive: 0,
+    invalidDate: 0,
+    future: 0,
+    missingDate: 0,
+    stale: 0,
+    beforeSetup: 0,
+  };
   const active = cohort(),
     pending = cohort(),
     blocked = cohort();
@@ -118,6 +141,10 @@ export function previewMetrics(
       continue;
     }
     const date = p["First seen"]?.date?.start ?? "";
+    if (!date) {
+      excluded.missingDate++;
+      continue;
+    }
     const first = Date.parse(date);
     const calendar = date.slice(0, 10);
     if (
@@ -127,13 +154,15 @@ export function previewMetrics(
     )
       excluded.invalidDate++;
     else if (first > now) excluded.future++;
-    else if (first < Math.max(since, now - 7 * day)) excluded.beforeCutoff++;
+    else if (first < now - 7 * day) excluded.stale++;
+    else if (first < since) excluded.beforeSetup++;
     else {
       const expiring = first + 7 * day - now <= day;
-      record(active, row, policy, expiring);
+      const action = nextAction(row, since, policy);
+      record(active, row, policy, expiring, action);
       const check = p.Check?.select?.name;
-      if (check === "Pending") record(pending, row, policy, expiring);
-      if (check === "Blocked") record(blocked, row, policy, expiring);
+      if (check === "Pending") record(pending, row, policy, expiring, action);
+      if (check === "Blocked") record(blocked, row, policy, expiring, action);
     }
   }
   return { sampled: rows.length, excluded, active, pending, blocked };
