@@ -29,6 +29,16 @@ The IDs above are fictional. Use the arrows to browse earliest deadlines first. 
 
 Bulk selection covers up to 50 Pending and Blocked pages in active stages within the alert window. It requires unique, nonempty listing IDs. Refresh if the selection changed. The accepted count can be smaller when requests are already open.
 
+## Email leads
+
+Open **📩 Email leads / 📩 По письмам** from the menu to browse imported alerts and request individual reviews. Add the optional `Notes` text field with the literal `email-only` marker before using this view. The bot reads structured fields and checks the marker. It never opens a mailbox or requests a listing page.
+
+The shortlist requires a current, unique Pending or Blocked listing with a matching direct Idealista or Fotocasa URL and ID, positive rent and at least two bedrooms. Known monthly costs must fit the regular budget. Missing travel times and a price above the early alert budget are allowed. Known travel limits, parking conflicts and pet requirements still apply. Ordinary alert matches stay on their existing path. A lower bound leaves unknown charges open. Availability remains unconfirmed.
+
+To opt in to one automatic batch per day, set the Worker secret `EMAIL_REVIEW_UTC` to a five-minute boundary such as `16:00` UTC, ideally an hour before the reviewer runs. Configure the private queue first. The scheduled tick selects up to nine earliest deadlines, skipping pages or listing IDs already claimed for an alert or review. Empty selections send nothing. Remove the secret to stop future batches. Existing requests still finish. The menu remains available for manual rechecks.
+
+For email evidence, compare the ID, direct URL and imported facts. If access is restricted, use Blocked and begin Result with “Email evidence · availability unconfirmed”. Include the advertised price, bedroom count, any explicitly typed area, missing costs and one next step. Label any approximate travel times as estimates. Never treat built area as useful area or infer availability from an email.
+
 ## Private queue
 
 Create a **separate private Notion data source**. Grant the bot connection read and insert access there and give the designated reviewer access to update queue rows. Restrict access to the necessary sources. Keep credentials and identifiers out of tracked files.

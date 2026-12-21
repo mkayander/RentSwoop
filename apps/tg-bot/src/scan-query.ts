@@ -1,3 +1,5 @@
+import { notion, type Env } from "./transport.ts";
+import type { Apartment } from "@rentswoop/housing";
 import { scanProperties } from "./notion-schema.ts";
 
 // Notion 2026-12-01 returns title only unless properties are explicitly requested.
@@ -26,4 +28,41 @@ export function scanQuery(
       sorts: [{ property: "First seen", direction: "descending" }],
     },
   };
+}
+
+export async function apartments(e: Env, email = false) {
+  const rows: Apartment[] = [];
+  let cursor: string | undefined;
+  const seen = new Set<string>();
+  do {
+    const data: {
+      results: Apartment[];
+      has_more: boolean;
+      next_cursor: string | null;
+    } = await notion(
+      e,
+      "data_sources/" +
+        e.NOTION_SOURCE +
+        "/query?" +
+        queryFields +
+        (email ? "&filter_properties=Notes" : ""),
+      {
+        start_cursor: cursor,
+        page_size: 100,
+        filter: {
+          or: ["New", "Review", "Shortlist"].map((equals) => ({
+            property: "Stage",
+            select: { equals },
+          })),
+        },
+      },
+    );
+    rows.push(...data.results);
+    if (!data.has_more) break;
+    if (!data.next_cursor || seen.has(data.next_cursor) || seen.size >= 19)
+      throw Error("Incomplete lead list");
+    cursor = data.next_cursor;
+    seen.add(cursor);
+  } while (cursor);
+  return rows;
 }

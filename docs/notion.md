@@ -52,3 +52,7 @@ For a photo, use an `idealista:` ID with an HTTPS image on an Idealista numbered
 ## Optional verification requests
 
 Use a separate private data source for the [verification queue and reviewer instructions](../docs/product/verification.md). The owner can request a review in Telegram. Recommendations stay in the queue. The original listing keeps its existing properties and values. See [operations](operations.md) for command setup.
+
+## Email evidence
+
+The optional email shortlist reads `Notes` (Text) only when browsing or scheduling email reviews. Mark imported email evidence with the literal `email-only` and populate the structured listing fields. Use a direct URL without tracking parameters and a matching ID such as `idealista:12345` or `fotocasa:12345`. Raw notes stay out of Telegram. Leave unknown amounts empty. Regular scans require no additional columns.

@@ -1,3 +1,6 @@
+import { defaultPolicy } from "@rentswoop/housing";
+import { dashboard, reviewLeads } from "@rentswoop/housing/dashboard";
+import { apartments } from "./scan-query.ts";
 import { assertGroup, notion, tg, type Env } from "./transport.ts";
 
 type Lead = { page: string; listing: string };
@@ -21,9 +24,28 @@ function enabled(e: Env) {
   );
 }
 
-export async function enqueue(e: Env, leads: Lead[], batch: string) {
+async function scheduleEmail(e: Env, scheduled: number) {
+  const stamp = new Date(scheduled).toISOString();
+  if (stamp.slice(11, 16) !== e.EMAIL_REVIEW_UTC) return;
+  await assertGroup(e);
+  const policy = e.SEARCH_POLICY ?? defaultPolicy;
+  const d = dashboard(await apartments(e, true), e.START, scheduled, policy);
+  await enqueue(
+    e,
+    reviewLeads(d, "email", policy),
+    "email" + stamp.slice(0, 10).replaceAll("-", ""),
+    true,
+  );
+}
+
+export async function enqueue(
+  e: Env,
+  leads: Lead[],
+  batch: string,
+  automatic = false,
+) {
   if (!enabled(e) || !leads.length) return 0;
-  if (!/^[a-zA-Z0-9]{1,48}$/.test(batch) || leads.length > 50)
+  if (!/^[a-zA-Z0-9]{1,48}$/.test(batch) || (!automatic && leads.length > 50))
     throw Error("Invalid verification batch");
   // D1 executes the statements in one transaction. Seal even an entirely
   // duplicate batch so its replay cannot queue work after a previous job ends.
@@ -38,8 +60,18 @@ export async function enqueue(e: Env, leads: Lead[], batch: string) {
     `
     INSERT OR IGNORE INTO verification_requests(batch,page,listing)
     SELECT ?,json_extract(value,'$.page'),json_extract(value,'$.listing')
-    FROM json_each(?)
+    FROM json_each(?) AS candidate
     WHERE NOT EXISTS (SELECT 1 FROM verification_batches WHERE batch=?)
+    ${
+      automatic
+        ? `
+      AND NOT EXISTS (SELECT 1 FROM verification_requests
+        WHERE page=json_extract(candidate.value,'$.page') OR listing=json_extract(candidate.value,'$.listing'))
+      AND NOT EXISTS (SELECT 1 FROM alerts
+        WHERE page=json_extract(candidate.value,'$.page') OR listing=json_extract(candidate.value,'$.listing'))
+      ORDER BY candidate.key LIMIT 9`
+        : ""
+    }
   `,
   ).bind(batch, JSON.stringify(claims), batch);
   const seal = e.DB.prepare(
@@ -234,7 +266,13 @@ async function summarize(e: Env) {
   const response = await tg(e, "sendMessage", {
     chat_id: e.CHAT,
     text: [
-      ru ? "Проверка завершена" : "Verification complete",
+      /^email[0-9]{8}$/.test(batch)
+        ? ru
+          ? "📩 Проверка по письмам завершена"
+          : "📩 Email review complete"
+        : ru
+          ? "Проверка завершена"
+          : "Verification complete",
       ...counts.map(({ terminal, n }) => labels[terminal][ru] + ": " + n),
     ].join("\n"),
     reply_markup: {
@@ -255,7 +293,7 @@ async function summarize(e: Env) {
     .run();
 }
 
-export async function reconcile(e: Env) {
+export async function reconcile(e: Env, scheduled?: number) {
   if (!enabled(e)) return;
   await synchronize(e);
   await summarize(e);
@@ -263,4 +301,6 @@ export async function reconcile(e: Env) {
     "SELECT * FROM verification_requests WHERE submitted IS NULL ORDER BY rowid LIMIT 3",
   ).all<Entry>();
   for (const r of waiting) await submit(e, r);
+  if (e.EMAIL_REVIEW_UTC && scheduled !== undefined)
+    await scheduleEmail(e, scheduled);
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { dashboard, renderDashboard } from "../src/dashboard.ts";
+import { dashboard, renderDashboard, reviewLeads } from "../src/dashboard.ts";
 import { defaultPolicy, type Apartment } from "../src/index.ts";
 
 const start = "2026-01-02",
@@ -178,4 +178,42 @@ test("undated and expired rows remain individually reviewable without inventing 
   expect(text).toContain("Check first seen date");
   expect(text).toContain("rent, bedrooms");
   expect(text).not.toContain("€");
+});
+
+test("email evidence requires a current identity and a plausible match, never a normal alert", () => {
+  function email(id: number, check = "Blocked") {
+    const r = row(id, check, undefined, "idealista:" + id);
+    r.properties.Notes = { rich_text: [{ plain_text: "private email-only" }] };
+    r.properties.URL = {
+      url: "https://www.idealista.com/inmueble/" + id + "/",
+    };
+    return r;
+  }
+  const a = email(1),
+    b = email(2, "Pending"),
+    c = email(3),
+    d = email(4),
+    e = email(5),
+    f = email(6),
+    g = email(7),
+    h = email(8, "Pending"),
+    i = email(9);
+  c.properties.URL = a.properties.URL;
+  d.properties.Beds = { number: 1 };
+  e.properties.Fees = { number: 500 };
+  f.properties["Office car"] = { number: 100 };
+  delete g.properties.Notes;
+  h.properties["Office car"] = { number: 10 };
+  h.properties["Beach car"] = { number: 10 };
+  i.properties.URL = {
+    url: "https://www.idealista.com/inmueble/9/?tracking=private",
+  };
+  const data = dashboard([a, b, c, d, e, f, g, h, i], start, now, ru);
+  expect(reviewLeads(data, "email", ru).map((l) => l.row)).toEqual([a, b]);
+  const text = renderDashboard(data, "email", 0, now, ru);
+  expect(text).toContain("Наличие не подтверждено");
+  expect(text).toContain("от €1500");
+  expect(text).toContain("сборы");
+  expect(text).not.toContain("private");
+  expect(a.properties.Check.select?.name).toBe("Blocked");
 });

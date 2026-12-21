@@ -1,13 +1,14 @@
-import { defaultPolicy, type Apartment } from "@rentswoop/housing";
+import { defaultPolicy } from "@rentswoop/housing";
 import {
   dashboard,
   renderDashboard,
+  reviewLeads,
   type Lead,
 } from "@rentswoop/housing/dashboard";
-import { assertGroup, tg, notion, type Env } from "./transport.ts";
+import { assertGroup, tg, type Env } from "./transport.ts";
 import type { vote } from "./worker.ts";
 import { enqueue, progress, results, isSummary } from "./verification.ts";
-import { queryFields } from "./scan-query.ts";
+import { apartments } from "./scan-query.ts";
 
 type Update = Parameters<typeof vote>[1] & {
   message?: {
@@ -26,39 +27,6 @@ const navigation = (prefix: string, i: number, n: number, home: string) => [
   btn(home, "status"),
   ...(i + 1 < n ? [btn("→", prefix + (i + 1))] : []),
 ];
-
-async function apartments(e: Env) {
-  const rows: Apartment[] = [];
-  let cursor: string | undefined;
-  const seen = new Set<string>();
-  do {
-    const data: {
-      results: Apartment[];
-      has_more: boolean;
-      next_cursor: string | null;
-    } = await notion(
-      e,
-      "data_sources/" + e.NOTION_SOURCE + "/query?" + queryFields,
-      {
-        start_cursor: cursor,
-        page_size: 100,
-        filter: {
-          or: ["New", "Review", "Shortlist"].map((equals) => ({
-            property: "Stage",
-            select: { equals },
-          })),
-        },
-      },
-    );
-    rows.push(...data.results);
-    if (!data.has_more) break;
-    if (!data.next_cursor || seen.has(data.next_cursor) || seen.size >= 19)
-      throw Error("Incomplete lead list");
-    cursor = data.next_cursor;
-    seen.add(cursor);
-  } while (cursor);
-  return rows;
-}
 
 async function fingerprint(leads: Lead[]) {
   const data = JSON.stringify(
@@ -95,6 +63,7 @@ async function screen(
       btn(t("Verify all", "Проверить все"), "verify"),
       btn(t("Results", "Результаты"), "results"),
     ],
+    [btn(t("📩 Email leads", "📩 По письмам"), "email")],
     [history, btn(t("Help", "Помощь"), "help")],
     [btn(t("Refresh", "Обновить"), "status")],
   ];
@@ -190,7 +159,13 @@ async function screen(
       ],
     };
   }
-  const d = dashboard(await apartments(e), e.START, now, policy);
+  const [view, at] = action.split(":");
+  const d = dashboard(
+    await apartments(e, view === "email"),
+    e.START,
+    now,
+    policy,
+  );
   if (action === "status") {
     const p = await progress(e);
     return {
@@ -216,9 +191,9 @@ async function screen(
       keys: menu,
     };
   }
-  const [view, at] = action.split(":");
-  if (view === "pending" || view === "blocked") {
-    const rows = d.leads.filter((l) => l.check.toLowerCase() === view);
+
+  if (view === "pending" || view === "blocked" || view === "email") {
+    const rows = reviewLeads(d, view, policy);
     const i = Math.min(Number(at ?? 0), Math.max(0, rows.length - 1));
     const lead = rows[i];
     const keys: Button[][] = [];
