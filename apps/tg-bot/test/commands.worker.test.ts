@@ -531,3 +531,50 @@ test("unknown photo delivery never sends a second result", async () => {
   await send("/results", 500);
   expect(state.mediaCalls.map((c) => c.method)).toEqual(["sendPhoto"]);
 });
+
+test("alternative source buttons stay with the reviewed page and out of the caption", async () => {
+  const { state, send, click, sent } = await reviewedPhotos();
+  const url = "https://www.alquio.es/es/properties/1234";
+  state.evidence =
+    "Facts: Evidence from a possible cross-post\nИсточник: " +
+    url +
+    "\nSource: https://bad.example/private";
+  await send("/results");
+  expect(state.mediaCalls.at(-1)?.urls.slice(3)).toEqual([url]);
+  expect(sent.at(-1)?.text).toContain("possible cross-post");
+  expect(sent.at(-1)?.text).not.toContain("https");
+  state.evidence = "No alternate listing found.";
+  await click(sent.at(-1)!.buttons.find((b) => b.endsWith(":1"))!);
+  expect(state.mediaCalls.at(-1)?.urls).toHaveLength(3);
+});
+
+test("deduplicate and limit alternative links, rejecting credentials, trackers and lookalikes", async () => {
+  const { reviewSources } = await import("../src/listing-media.ts");
+  const a = "https://www.idealista.com/inmueble/123/";
+  const b = "https://kelify.com/alquiler/pisos/test/demo-xyz";
+  const c =
+    "https://www.milanuncios.com/alquiler-de-pisos-en-test/demo-123.htm";
+  const urls = [
+    a,
+    a + "?token=hidden",
+    a + "#ref",
+    a.replace("www.", "user@www."),
+    a.replace(".com", ".com.example"),
+    b.replace("demo", "%2f"),
+    b,
+    b,
+    c,
+    "https://www.alquio.es/es/properties/456",
+  ];
+  const r = reviewSources(
+    ["Facts: example", ...urls.map((u) => "Source: " + u)].join("\n"),
+    "idealista:123",
+  );
+  expect(r).toEqual({
+    body: "Facts: example",
+    sources: [
+      { text: "🔗 Kelify", url: b },
+      { text: "🔗 Milanuncios", url: c },
+    ],
+  });
+});
