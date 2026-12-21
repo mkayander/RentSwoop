@@ -12,8 +12,11 @@ const descriptions = {
   verify: ["Request verification", "Запросить проверку"],
   results: ["Show verification results", "Результаты проверки"],
   help: ["Show available commands", "Справка по командам"],
+  pick: ["Browse top picks", "Лучшие варианты"],
+  compare: ["Compare top three", "Сравнить три лучших"],
+  recommend: ["See the first recommendation", "Рекомендация"],
 };
-function menu(language: string) {
+export function menu(language: string) {
   return Object.entries(descriptions).map(([command, labels]) => ({
     command,
     description: labels[language === "ru" ? 1 : 0],
@@ -174,7 +177,7 @@ export async function configureCommands(
     const desired = menu(options.language_code);
     if (
       current.length &&
-      (current.length !== desired.length ||
+      ((current.length !== desired.length && current.length !== 6) ||
         current.some(
           (item, i) =>
             item.command !== desired[i].command ||

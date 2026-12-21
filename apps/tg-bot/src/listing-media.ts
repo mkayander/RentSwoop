@@ -41,6 +41,9 @@ export async function reviewMedia(e: Env, page: string, listing: string) {
   )
     return;
 
+  return listingMedia(row, page, listing);
+}
+export function listingMedia(row: Apartment, page: string, listing: string) {
   const url = row.properties.URL?.url;
   const original =
     url && url.length <= 1024 && URL.canParse(url) ? new URL(url) : undefined;

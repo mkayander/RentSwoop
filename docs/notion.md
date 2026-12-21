@@ -56,3 +56,5 @@ Use a separate private data source for the [verification queue and reviewer inst
 ## Email evidence
 
 The optional email shortlist reads `Notes` (Text) only when browsing or scheduling email reviews. Mark imported email evidence with the literal `email-only` and populate the structured listing fields. Use a direct URL without tracking parameters and a matching ID such as `idealista:12345` or `fotocasa:12345`. Raw notes stay out of Telegram. Leave unknown amounts empty. Regular scans require no additional columns.
+
+The optional rental assistant reads the configured owner rating alongside active records for recommendations only. Regular alert scans do not read ratings. The computed fit never overwrites Score.

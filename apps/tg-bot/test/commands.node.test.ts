@@ -134,7 +134,7 @@ test("migrates before activation, scopes localized menus and preserves votes and
   expect(x.scopes).toEqual(
     Array(2).fill({ type: "chat_member", chat_id: -7, user_id: 11 }),
   );
-  for (const lang of ["", "ru"]) expect(x.menus.get(lang)).toHaveLength(6);
+  for (const lang of ["", "ru"]) expect(x.menus.get(lang)).toHaveLength(9);
   expect(x.menus.get("ru")).not.toEqual(x.menus.get(""));
   await x.execute();
   x.options.enable = false;
@@ -188,5 +188,13 @@ test("failed rollback keeps the command hook and menus until Telegram switches",
   x.failWebhook();
   await expect(x.execute()).rejects.toThrow(/Telegram setWebhook HTTP 400/);
   expect(x.secrets.has("COMMAND_HOOK")).toBe(true);
-  expect(x.menus.get("ru")).toHaveLength(6);
+  expect(x.menus.get("ru")).toHaveLength(9);
+});
+test("upgrades only the original six-command owner menu", async () => {
+  const x = fixture();
+  await x.execute();
+  for (const lang of ["", "ru"])
+    x.menus.set(lang, x.menus.get(lang)!.slice(0, 6));
+  await x.execute();
+  expect(x.menus.get("ru")).toHaveLength(9);
 });

@@ -1,3 +1,5 @@
+import { rank, shortlist, rankingText } from "@rentswoop/housing/ranking";
+import { listingMedia } from "./listing-media.ts";
 import { defaultPolicy } from "@rentswoop/housing";
 import {
   dashboard,
@@ -54,6 +56,11 @@ async function screen(
   const label = t("🏠 Menu", "🏠 Меню");
   const home = [[btn(label, "status")]];
   const history = btn(t("Review history", "История проверок"), "history:0");
+  const rankingButtons = [
+    btn(t("🏆 Top picks", "🏆 Лучшие"), "pick"),
+    btn(t("Compare", "Сравнить"), "compare"),
+    btn(t("Recommend", "Совет"), "recommend"),
+  ];
   const menu = [
     [
       btn(t("Pending", "Ожидают"), "pending"),
@@ -64,6 +71,7 @@ async function screen(
       btn(t("Results", "Результаты"), "results"),
     ],
     [btn(t("📩 Email leads", "📩 По письмам"), "email")],
+    rankingButtons,
     [history, btn(t("Help", "Помощь"), "help")],
     [btn(t("Refresh", "Обновить"), "status")],
   ];
@@ -86,8 +94,9 @@ async function screen(
         t(
           "RentSwoop · Help\nBrowse Pending or Blocked and tap Verify on a listing. Verify all previews a batch before you confirm. Results opens the latest review. Use Review history for older batches.\n\nReviews run on schedule and leave listings unchanged.",
           "RentSwoop · Помощь\nОткройте «Ожидают» или «Нет доступа» и нажмите «Проверить» на карточке. «Проверить все» покажет количество до подтверждения. «Результаты» откроют последнюю проверку, «История проверок» — предыдущие.\n\nПроверка по расписанию. Данные квартир не меняются.",
-        ) + "\n\n/status · /pending · /blocked · /verify · /results · /help",
-      keys: [...menu.slice(0, 2), [history, home[0][0]]],
+        ) +
+        "\n\n/status · /pending · /blocked · /verify · /results · /help\n/pick · /compare · /recommend",
+      keys: [...menu.slice(0, 2), rankingButtons, [history, home[0][0]]],
     };
   if (action.startsWith("history:")) {
     const i = Number(action.split(":")[1]);
@@ -170,12 +179,55 @@ async function screen(
     };
   }
   const [view, at] = action.split(":");
-  const d = dashboard(
-    await apartments(e, view === "email"),
-    e.START,
-    now,
-    policy,
-  );
+  const ranking = ["pick", "compare", "recommend"].includes(view);
+  const active = await apartments(e, view === "email", ranking);
+  const d = dashboard(active, e.START, now, policy);
+  if (ranking) {
+    const choices = shortlist(
+      rank(active, policy, now, e.RATING_PROPERTY || "Rating"),
+    ).slice(0, 5);
+    if (!choices.length)
+      return info(
+        t(
+          "No eligible picks in the last seven days.",
+          "За последние семь дней подходящих вариантов нет.",
+        ),
+      );
+    const i = Math.min(Number(at ?? 0), choices.length - 1);
+    const keys: Button[][] = [];
+    if (view === "compare") {
+      keys.push(
+        choices.slice(0, 3).map((_, j) => btn("#" + (j + 1), "pick:" + j)),
+      );
+    } else {
+      const item = choices[i];
+      const page = item.row.id.replaceAll("-", "").toLowerCase();
+      if (/^[a-f0-9]{32}$/.test(page)) {
+        const media = listingMedia(item.row, page, item.id);
+        const links: Button[] = [{ text: "Notion", url: media.notion }];
+        if (media.listing)
+          links.unshift({
+            text: t("Listing", "Объявление"),
+            url: media.listing,
+          });
+        keys.push(links);
+        const lead = d.leads.find(
+          (l) => l.page === page && l.listing === item.id,
+        );
+        if (lead)
+          keys.push([
+            btn(
+              t("Verify", "Проверить"),
+              "one:" + page + ":" + (await fingerprint([lead])).slice(0, 12),
+            ),
+          ]);
+      }
+      keys.push(navigation("pick:", i, choices.length, label));
+    }
+    keys.push(rankingButtons);
+    if (view === "compare") keys.push(home[0]);
+    return { text: rankingText(choices, view, i, policy.language), keys };
+  }
   if (action === "status") {
     const p = await progress(e);
     return {
@@ -375,7 +427,7 @@ export async function command(e: Env, u: Update) {
     }
   } else {
     const match =
-      /^\/(status|pending|blocked|verify|results|help)(?:@(\w+))?(?:\s+([^\n]+))?$/.exec(
+      /^\/(status|pending|blocked|verify|results|help|pick|compare|recommend)(?:@(\w+))?(?:\s+([^\n]+))?$/.exec(
         m?.text?.trim() ?? "",
       );
     if (!match) return;

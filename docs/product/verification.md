@@ -19,6 +19,8 @@ The bot checks the apartment source, page and listing identity when you open a r
 
 ## Commands
 
+The owner can also open **Top picks**, **Compare** and **Recommend** from the dashboard or use /pick, /compare and /recommend. See [ranking and confidence](assistant.md).
+
 Telegram shows English or Russian menu descriptions. Use the same slash commands in either language. The search policy language controls replies. In a group, append `@YourBot` to the command name if needed.
 
 | Command                      | English                                           | Русский                                                    |
