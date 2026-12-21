@@ -53,3 +53,24 @@ Assume setup on 1 January 2026 UTC, default policy, and a fictional New flat wit
 Obtain explicit owner approval separately for shared view creation or changes, adding absent select options, live record edits, external contacts or access requests, and any automation, permission or delivery changes. No new columns are required.
 
 To undo a rehearsal, discard only the synthetic fixtures and new view copies. Leave the original Inbox intact. For approved live changes, record prior values privately first. If rollback is needed, remove only the added views and have the owner review any record restoration against current evidence and intervening edits. Restoring eligibility can trigger an alert. Undoing a view or row edit cannot recall a message.
+
+## Daily report rehearsal
+
+The following is a read-only addition to an existing review. It can run independently of incoming mail. Reconcile all pages with the two filters above, even if a named view is unavailable. If a page fails, label totals incomplete. Report the undated subset separately. Check invalid and future dates with intake. Sort remaining actionable cases by expiry, earliest first, breaking ties by Listing ID. Flag anything due by the next review, including the boundary. Reserve time for a scan. Include an owner, evidence gap and deadline per unresolved case in the existing report only.
+
+Run this tabletop exercise using the same synthetic identity for each independent reset. The intake process alone owns imports. Photo enrichment owns authorized images and cannot establish availability. Verification owns source evidence. Route review starts only with a confirmed origin and permission. The search owner approves changes. The report never edits data, contacts anyone or requests delivery.
+
+| Input                                                 | Expected handoff                                                                                                                                                              |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two imports with the same stable identity             | Count once, flag any disagreement for intake. Do not fetch a second copy, replay the email or add a photo job.                                                                |
+| Blocked, two transient failures                       | Verification retries once in this review, then requests manual review before expiry. A restriction stops immediately without retry. An unspecified failure stays unspecified. |
+| Two conflicting costs                                 | Escalate both observations to verification. Preserve the existing values, status, score and rating.                                                                           |
+| Identity and availability confirmed, terms incomplete | Propose Pending for owner review. List any remaining missing evidence. Qualifying edits may send a card on the next scan.                                                     |
+| Pending with only a title for location                | Route reviewer requests building evidence privately through the report. Leave every duration unknown.                                                                         |
+| Expiry coincides with next review                     | Prioritize now. One millisecond past expiry, list separately as expired. Never reset First seen.                                                                              |
+| Undated Blocked                                       | Count once in Recovery and flag in Missing dates. Intake checks the original timestamp.                                                                                       |
+| Complete empty queue                                  | Include a zero summary in the existing report. No additional notification.                                                                                                    |
+
+For a synthetic run with one copy of each nonempty scenario and distinct IDs between scenarios, expect seven unique cases, one undated, one urgent, at most one retry and zero writes or sends. Compare the eligibility cases with `pnpm preview --audit` and the Worker recovery tests. These fixtures cannot verify a scheduled run.
+
+Begin in **draft**. After explicit approval, append only the reviewed section to the existing task. Mark **activated** after reading it back and comparing the original instructions, schedule and notification settings. Mark **verified** only after comparing the next authorized report to a same-time query and checking for unintended effects. To roll back, remove only the appended section, preserve intervening edits and check the settings again.
