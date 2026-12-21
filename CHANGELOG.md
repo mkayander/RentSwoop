@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/mkayander/RentSwoop/compare/v1.5.0...v1.5.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* make Telegram reviews and listing cards easier to scan ([#51](https://github.com/mkayander/RentSwoop/issues/51)) ([f004545](https://github.com/mkayander/RentSwoop/commit/f0045454ca485fffad49bf85bfab238cee6186c4))
+
 ## [1.5.0](https://github.com/mkayander/RentSwoop/compare/v1.4.0...v1.5.0) (2026-12-21)
 
 
