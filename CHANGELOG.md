@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/mkayander/RentSwoop/compare/v1.12.0...v1.13.0) (2026-12-22)
+
+
+### Features
+
+* add opt-in promising alerts, scan diagnostics and evidence workflows ([d2b9c5b](https://github.com/mkayander/RentSwoop/commit/d2b9c5b425560a59159a3933afc7b13380be0ca5)), refs [#82](https://github.com/mkayander/RentSwoop/issues/82) [#83](https://github.com/mkayander/RentSwoop/issues/83) [#84](https://github.com/mkayander/RentSwoop/issues/84) [#86](https://github.com/mkayander/RentSwoop/issues/86) [#87](https://github.com/mkayander/RentSwoop/issues/87) [#88](https://github.com/mkayander/RentSwoop/issues/88) [#89](https://github.com/mkayander/RentSwoop/issues/89) [#90](https://github.com/mkayander/RentSwoop/issues/90) [#91](https://github.com/mkayander/RentSwoop/issues/91) [#92](https://github.com/mkayander/RentSwoop/issues/92) [#93](https://github.com/mkayander/RentSwoop/issues/93) [#94](https://github.com/mkayander/RentSwoop/issues/94) [#96](https://github.com/mkayander/RentSwoop/issues/96)
+
 ## [1.12.0](https://github.com/mkayander/RentSwoop/compare/v1.11.0...v1.12.0) (2026-12-22)
 
 
