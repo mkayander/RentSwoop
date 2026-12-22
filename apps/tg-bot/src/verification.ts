@@ -1,3 +1,4 @@
+import { cleanReview } from "@rentswoop/housing/evidence";
 import { reviewMedia, reviewSources } from "./listing-media.ts";
 import {
   reviewDetail,
@@ -174,7 +175,7 @@ export async function results(e: Env, batch: string, index: number) {
           .trim()
           .slice(0, 2000)
       : "";
-  const { body, sources } = reviewSources(detail, entry.listing);
+  const { body, sources } = reviewSources(cleanReview(detail), entry.listing);
   return {
     sources: body && sources.length ? sources : undefined,
     media: body

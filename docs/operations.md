@@ -119,3 +119,9 @@ Review rows expiring within 24 hours first. Date-only values start at UTC midnig
 | Votes do not persist    | Verify the owner, original message, webhook secret, Notion update access and numeric rating field.                                                                               |
 
 Worker secrets are `TOKEN`, `NOTION`, `CHAT`, `OWNER_ID`, `GROUP_SIZE`, `HOOK` and `START`. Setup creates them. Store no tokens in the template. Running `bash setup.sh forget` clears both cached tokens. Append `telegram` or `notion` to clear one. Revocation and rotation are separate steps. See [SECURITY.md](../SECURITY.md).
+
+## Worker health and incident response
+
+After publication Actions probes `GET /health` on the deployed workers.dev origin and requires the published tag in the response. The endpoint checks core bindings and constructs outbound requests in workerd using dummy inputs. It never performs network calls, queries D1, sends messages or exposes configuration. Missing bindings or incompatible request options return an empty 503. Legacy bundles without the endpoint require manual checks.
+
+A failed probe fails the deploy job after bounded propagation retries. The release may already be live. Confirm the active version and traffic in Cloudflare, then restore the last working version if service is affected. Check webhook and scheduled failures by category (configuration, telegram, notion, d1 or worker). Keep private logs out of tickets. Run the live assistant doctor separately for connectivity. A successful runtime probe alone cannot establish external availability.

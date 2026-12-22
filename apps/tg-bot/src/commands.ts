@@ -1,5 +1,7 @@
-import { rank, shortlist, rankingText } from "@rentswoop/housing/ranking";
-import { listingMedia } from "./listing-media.ts";
+import { rankedInventory } from "./evidence.ts";
+import { saveVote } from "./votes.ts";
+import { shortlist, rankingText } from "@rentswoop/housing/ranking";
+import { listingMedia, reviewSources } from "./listing-media.ts";
 import { defaultPolicy } from "@rentswoop/housing";
 import {
   dashboard,
@@ -30,7 +32,7 @@ const navigation = (prefix: string, i: number, n: number, home: string) => [
   ...(i + 1 < n ? [btn("→", prefix + (i + 1))] : []),
 ];
 
-async function fingerprint(leads: Lead[]) {
+async function fingerprint(leads: Pick<Lead, "page" | "listing">[]) {
   const data = JSON.stringify(
     leads
       .map((l) => [l.page, l.listing])
@@ -178,13 +180,15 @@ async function screen(
       ],
     };
   }
-  const [view, at] = action.split(":");
-  const ranking = ["pick", "compare", "recommend"].includes(view);
+  const [view, at, origin, identity] = action.split(":");
+  const ranking = ["pick", "compare", "recommend", "why", "evidence"].includes(
+    view,
+  );
   const active = await apartments(e, view === "email", ranking);
   const d = dashboard(active, e.START, now, policy);
   if (ranking) {
     const choices = shortlist(
-      rank(active, policy, now, e.RATING_PROPERTY || "Rating"),
+      await rankedInventory(e, active, policy, now),
     ).slice(0, 5);
     if (!choices.length)
       return info(
@@ -193,40 +197,98 @@ async function screen(
           "За последние семь дней подходящих вариантов нет.",
         ),
       );
-    const i = Math.min(Number(at ?? 0), choices.length - 1);
     const keys: Button[][] = [];
+    const items = await Promise.all(
+      choices.map(async (item) => {
+        const page = item.row.id.replaceAll("-", "").toLowerCase();
+        return {
+          item,
+          page,
+          token: await fingerprint([{ page, listing: item.id }]),
+        };
+      }),
+    );
     if (view === "compare") {
       keys.push(
-        choices.slice(0, 3).map((_, j) => btn("#" + (j + 1), "pick:" + j)),
+        items
+          .slice(0, 3)
+          .map(({ token }, j) =>
+            btn("#" + (j + 1), "pick:" + j + ":compare:" + token),
+          ),
+        rankingButtons,
+        home[0],
       );
-    } else {
-      const item = choices[i];
-      const page = item.row.id.replaceAll("-", "").toLowerCase();
-      if (/^[a-f0-9]{32}$/.test(page)) {
-        const media = listingMedia(item.row, page, item.id);
-        const links: Button[] = [{ text: "Notion", url: media.notion }];
-        if (media.listing)
-          links.unshift({
-            text: t("Listing", "Объявление"),
-            url: media.listing,
-          });
-        keys.push(links);
-        const lead = d.leads.find(
-          (l) => l.page === page && l.listing === item.id,
-        );
-        if (lead)
-          keys.push([
-            btn(
-              t("Verify", "Проверить"),
-              "one:" + page + ":" + (await fingerprint([lead])).slice(0, 12),
-            ),
-          ]);
-      }
-      keys.push(navigation("pick:", i, choices.length, label));
+      return { text: rankingText(choices, view, 0, policy.language), keys };
     }
+    const i = identity
+      ? items.findIndex((x) => x.token === identity)
+      : Math.min(Number(at ?? 0), items.length - 1);
+    if (i < 0)
+      return {
+        text: t(
+          "Picks changed. Refresh the list.",
+          "Список изменился. Обновите подборку.",
+        ),
+        keys: [rankingButtons, home[0]],
+      };
+    const { item, page, token } = items[i];
+    const detail = view === "why" || view === "evidence";
+    const source = detail
+      ? origin
+      : view === "recommend" && i > 0
+        ? "pick"
+        : view;
+    const target = ":" + i + ":" + source + ":" + token;
+    const review = reviewSources(item.review?.body ?? "", item.id);
+    let photo: string | undefined;
+    if (/^[a-f0-9]{32}$/.test(page)) {
+      const media = listingMedia(item.row, page, item.id);
+      photo = media.photo;
+      const links: Button[] = [{ text: "Notion", url: media.notion }];
+      if (media.listing)
+        links.unshift({ text: t("Listing", "Объявление"), url: media.listing });
+      if (photo) links.push({ text: t("📷 Photo", "📷 Фото"), url: photo });
+      keys.push(links);
+      if (review.sources.length) keys.push(review.sources);
+      const tools: Button[] = [];
+      if (view !== "why")
+        tools.push(
+          btn(t("Why this score?", "Почему такой балл?"), "why" + target),
+        );
+      if (view !== "evidence" && review.body)
+        tools.push(btn(t("Evidence", "Проверка"), "evidence" + target));
+      if (tools.length) keys.push(tools);
+      const lead = d.leads.find(
+        (l) => l.page === page && l.listing === item.id,
+      );
+      if (lead)
+        keys.push([
+          btn(
+            t("Request verification", "Запросить проверку"),
+            "one:" + page + ":" + token.slice(0, 12),
+          ),
+        ]);
+      keys.push(
+        [1, 2, 3, 4, 5].map((n) =>
+          btn(
+            (item.rating === n ? "✅ " : "⭐ ") + n,
+            "rate:" + token + ":" + n,
+          ),
+        ),
+      );
+    }
+    if (detail)
+      keys.push([btn(t("← Back", "← Назад"), source + target), home[0][0]]);
+    else keys.push(navigation("pick:", i, choices.length, label));
     keys.push(rankingButtons);
-    if (view === "compare") keys.push(home[0]);
-    return { text: rankingText(choices, view, i, policy.language), keys };
+    const text =
+      view === "evidence"
+        ? t("🔎 Latest review", "🔎 Последняя проверка") +
+          "\n" +
+          (review.body.slice(0, 3500) ||
+            t("Evidence unavailable.", "Данные недоступны."))
+        : rankingText(choices, detail ? view : source, i, policy.language);
+    return { text, photo, keys };
   }
   if (action === "status") {
     const p = await progress(e);
@@ -380,6 +442,7 @@ export async function command(e: Env, u: Update) {
   )
     return;
   let message = q?.message?.message_id;
+  let delivered: string | undefined;
   let action = "",
     arg = "";
   if (q) {
@@ -417,13 +480,15 @@ export async function command(e: Env, u: Update) {
             e.SEARCH_POLICY?.language === "ru"
               ? "Кнопка устарела"
               : "Outdated button",
-        });
+        }).catch(() => {});
         return;
-      } else
+      } else {
+        delivered = allowed.buttons;
         action =
           allowed.created <= Date.now() - 86400000
             ? "status"
             : data.slice(data.indexOf("|") + 1);
+      }
     }
   } else {
     const match =
@@ -444,6 +509,41 @@ export async function command(e: Env, u: Update) {
     if (arg && action !== "verify" && action !== "results") return;
   }
   await assertGroup(e);
+  // The token binds the delivered button to a page/listing pair, never a rank.
+  // Refresh from the configured source so a replaced or duplicate ID fails closed.
+  const rating = /^rate:([a-f0-9]{24}):([1-5])$/.exec(action);
+  if (q && rating && message) {
+    const rows = await apartments(e);
+    const pairs = rows
+      .filter((r) => !r.archived && !r.in_trash)
+      .map((r) => ({
+        page: r.id.replaceAll("-", "").toLowerCase(),
+        listing:
+          r.properties["Listing ID"]?.rich_text
+            ?.map((t) => t.plain_text)
+            .join("")
+            .trim() ?? "",
+      }));
+    const tokens = await Promise.all(pairs.map((pair) => fingerprint([pair])));
+    const match = pairs[tokens.indexOf(rating[1])];
+    if (
+      !match ||
+      !match.listing ||
+      !/^[a-f0-9]{32}$/.test(match.page) ||
+      pairs.filter((p) => p.page === match.page || p.listing === match.listing)
+        .length !== 1
+    ) {
+      await tg(e, "answerCallbackQuery", {
+        callback_query_id: q.id,
+        text:
+          e.SEARCH_POLICY?.language === "ru"
+            ? "Обновите подборку"
+            : "Refresh picks",
+      }).catch(() => {});
+      return;
+    }
+    return saveVote(e, u.update_id, q.id, match.page, Number(rating[2]));
+  }
   const id = u.update_id.toString(36);
   const claim = await e.DB.prepare(
     "INSERT OR IGNORE INTO command_updates(id,created) VALUES(?,?)",
@@ -514,6 +614,20 @@ export async function command(e: Env, u: Update) {
       link_preview_options: { is_disabled: true },
     });
   };
+  // An edit timeout may mean Telegram has already replaced the buttons.
+  // Retire that exact keyboard first and only bind a confirmed response.
+  if (
+    message &&
+    delivered &&
+    (!q?.message?.photo?.length || (page.photo && page.text.length <= 1024))
+  ) {
+    const retired = await e.DB.prepare(
+      "DELETE FROM command_messages WHERE message=? AND buttons=?",
+    )
+      .bind(message, delivered)
+      .run();
+    if (!retired.meta.changes) return;
+  }
   const response = await deliver();
   if (response.ok && buttons.length)
     await e.DB.prepare(

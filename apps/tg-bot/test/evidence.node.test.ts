@@ -1,0 +1,114 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { loadEvidence } from "../src/evidence.ts";
+afterEach(() => vi.unstubAllGlobals());
+const e = {
+  NOTION: "fake",
+  NOTION_SOURCE: "homes",
+  VERIFICATION_SOURCE: "queue",
+};
+const page = "a".repeat(32);
+const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
+const rows = [
+  {
+    id: page,
+    url: "https://example.test",
+    properties: { "Listing ID": rich("demo:1") },
+  },
+];
+function record(batch: string, day = 1, state = "Done") {
+  return {
+    created_time: "2026-01-0" + day,
+    properties: {
+      Request: { title: [{ plain_text: batch + ":" + page }] },
+      Batch: rich(batch),
+      Apartment: rich(page),
+      "Listing ID": rich("demo:1"),
+      State: { select: { name: state } },
+      Result: rich("Review " + batch),
+    },
+  };
+}
+test("discovers a unique queue, follows cursors and selects by request time", async () => {
+  const source = { id: "queue", properties: record("a").properties };
+  const fetch = vi
+    .fn<(url: string, init: { body: string }) => Promise<Response>>()
+    .mockResolvedValueOnce(
+      Response.json({ results: [source], has_more: false }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        results: [record("new", 2)],
+        has_more: true,
+        next_cursor: "cursor",
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        results: [
+          record("old"),
+          record("pending", 3, "Working"),
+          record("failed", 4, "Failed"),
+        ],
+        has_more: false,
+      }),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const report = await loadEvidence(
+    { ...e, VERIFICATION_SOURCE: undefined },
+    rows,
+  );
+  expect(report).toMatchObject({
+    total: 4,
+    pending: 1,
+    invalid: 0,
+    status: "ok",
+  });
+  expect(report.reviews.get(page)?.body).toBe("Review new");
+  expect(fetch.mock.calls[2][0]).toContain("filter_properties=Batch");
+  expect(JSON.parse(fetch.mock.calls[2][1].body).start_cursor).toBe("cursor");
+});
+test("rejects mismatched identities, duplicates and ambiguous timestamps", async () => {
+  const badBatch = record("wrong");
+  badBatch.properties.Batch = rich("other");
+  const badPage = record("wrongPage");
+  badPage.properties.Apartment = rich("b".repeat(32));
+  const badListing = record("wrongID");
+  badListing.properties["Listing ID"] = rich("demo:2");
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      results: [
+        badBatch,
+        badPage,
+        badListing,
+        record("dup"),
+        record("dup"),
+        record("sameTime"),
+        record("sameTime2"),
+        record("invalid", 2, "unexpected"),
+      ],
+      has_more: false,
+    }),
+  );
+  const report = await loadEvidence(e, rows);
+  expect(report.invalid).toBe(7);
+  expect(report.reviews.size).toBe(0);
+});
+test("a broken cursor, ambiguous discovery, wrong binding or unavailable queue never applies partial evidence", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      results: [record("a")],
+      has_more: true,
+      next_cursor: "stuck",
+    }),
+  );
+  expect((await loadEvidence(e, rows)).status).toBe("unavailable");
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ results: [], has_more: false }),
+  );
+  for (const source of [undefined, "homes"])
+    expect(
+      (await loadEvidence({ ...e, VERIFICATION_SOURCE: source }, rows)).status,
+    ).toBe("unavailable");
+  vi.stubGlobal("fetch", async () => Response.json({}, { status: 403 }));
+  expect((await loadEvidence(e, rows)).reviews.size).toBe(0);
+});

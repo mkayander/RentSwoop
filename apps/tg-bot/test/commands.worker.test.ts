@@ -49,6 +49,9 @@ async function setup() {
     done: false,
     members: 2,
     rejectPhoto: false,
+    rejectCallback: false,
+    patches: [] as { page: string; properties: unknown }[],
+    allowRating: false,
     evidence: "Evidence checked",
     mediaCalls: [] as {
       method: string;
@@ -79,11 +82,18 @@ async function setup() {
       const name = url.split("/").at(-1)!;
       calls.push(name);
       const ok = (result: unknown) => Response.json({ ok: true, result });
-      if (init.method === "PATCH") throw Error("unexpected listing write");
+      if (init.method === "PATCH") {
+        if (!state.allowRating) throw Error("unexpected listing write");
+        state.patches.push({ page: name, properties: b.properties });
+        return Response.json(b);
+      }
       if (name === "getMe") return ok({ username: "sample_bot" });
       if (name === "getChat") return ok({ type: "group", id: -7 });
       if (name === "getChatMemberCount") return ok(state.members);
-      if (name === "answerCallbackQuery") return ok(true);
+      if (name === "answerCallbackQuery") {
+        if (state.rejectCallback) throw Error("expired callback");
+        return ok(true);
+      }
       if (
         [
           "sendMessage",
@@ -131,7 +141,7 @@ async function setup() {
       }
       if (name === "pages" && b.parent.data_source_id === "queue") {
         const props = b.properties;
-        for (const key of ["Request", "Listing ID", "Apartment"]) {
+        for (const key of ["Request", "Listing ID", "Apartment", "Batch"]) {
           const type = key === "Request" ? "title" : "rich_text";
           props[key][type] = [{ plain_text: props[key][type][0].text.content }];
         }
@@ -141,6 +151,8 @@ async function setup() {
       if (url.includes("/queue/query?"))
         return Response.json({
           results: queue.map((p) => ({
+            created_time: new Date().toISOString(),
+            last_edited_time: new Date().toISOString(),
             properties: {
               ...p,
               State: { select: { name: state.done ? "Done" : "Queued" } },
@@ -591,7 +603,9 @@ test("owner can browse, compare and recommend without requesting reviews", async
   expect(sent.at(-1)?.text).toContain("2/3");
   await click(button("compare"));
   expect(sent.at(-1)?.text).toContain("#3");
-  await click(button("pick:2"));
+  await click(
+    sent.at(-1)!.buttons.find((k) => k.includes("|pick:2:compare:"))!,
+  );
   expect(sent.at(-1)?.buttons.some((x) => x.includes("|one:"))).toBe(true);
   e.SEARCH_POLICY = { ...defaultPolicy, language: "ru" };
   await click(button("recommend"));
@@ -616,4 +630,119 @@ test("uses a redirect mode supported by the Worker runtime", async () => {
   });
   expect((await send("/pick")).status).toBe(200);
   expect(sent).toHaveLength(1);
+});
+
+test("owner ratings require exact delivered buttons, unique current identity and replay protection", async () => {
+  const { send, sent, post, state, e, click, button } = await setup();
+  state.allowRating = true;
+  e.RATING_PROPERTY = "Preference";
+  await send("/recommend");
+  const card = sent.at(-1)!;
+  const data = card.buttons.find(
+    (k) => k.includes("|rate:") && k.endsWith(":4"),
+  )!;
+  expect(data).toBeTruthy();
+  const vote = (update: number, user = 1, chat = -7, message = card.message) =>
+    post(
+      {
+        callback_query: {
+          data,
+          message: { message_id: message, chat: { id: chat } },
+          from: { id: user },
+          id: "cb",
+        },
+      },
+      update,
+    );
+  await vote(201, 2);
+  await vote(202, 1, -8);
+  await vote(203, 1, -7, 222);
+  await click(data.replace(":4", ":9"));
+  e.RATING_PROPERTY = "Rent";
+  await vote(204);
+  e.RATING_PROPERTY = "Preference";
+  state.rows[0].properties["Listing ID"].rich_text[0].plain_text = "test:x";
+  await vote(205);
+  state.rows[0] = row("a");
+  state.rows.push(row("a"));
+  await vote(206);
+  state.rows.pop();
+  expect(state.patches).toEqual([]);
+  state.rejectCallback = true;
+  state.rows[1].properties.Rent.number = 900;
+  expect((await vote(207)).status).toBe(200);
+  await vote(207);
+  await vote(199);
+  await click(button("pick:1"));
+  expect((await vote(208)).status).toBe(200);
+  expect(state.patches).toEqual([
+    { page: "a".repeat(32), properties: { Preference: { number: 4 } } },
+  ]);
+});
+
+test("ambiguous pick delivery cannot authorize ratings or duplicate a card", async () => {
+  const { send, sent, click, state } = await setup();
+  state.allowRating = true;
+  state.failed = true;
+  expect((await send("/pick", 42)).status).toBe(503);
+  await send("/pick", 42);
+  expect(sent).toHaveLength(1);
+  await click(sent[0].buttons.find((k) => k.includes("|rate:"))!);
+  expect(state.patches).toEqual([]);
+});
+
+test("pick details preserve identity on reordering and include original media and alternative sources", async () => {
+  const { send, sent, click, state } = await reviewedPhotos();
+  const alt = "https://www.alquio.es/es/properties/1234";
+  state.evidence =
+    "Facts: Example review\nSource: " +
+    alt +
+    '\nRS1:{"o":[10,20],"b":[5,15],"r":[]}';
+  await send("/recommend");
+  const tap = async (prefix: string) => {
+    const data = sent
+      .at(-1)!
+      .buttons.find((k) => k.includes("|" + prefix + ":"));
+    expect(data).toBeTruthy();
+    await click(data!);
+  };
+  const first = state.mediaCalls.at(-1)!;
+  expect(first.method).toBe("sendPhoto");
+  expect(first.urls).toContain(alt);
+  expect(first.caption).toContain("10–20");
+  expect(first.caption).not.toContain("RS1:");
+  expect(first.caption).not.toContain("Fit points");
+  state.rows[1].properties.Rent.number = 900;
+  await tap("why");
+  expect(sent.at(-1)?.text).toContain("Fit points");
+  expect(state.mediaCalls.at(-1)?.photo).toBe(first.photo);
+  await tap("evidence");
+  expect(sent.at(-1)?.text).toContain("Example review");
+  expect(sent.at(-1)?.text).not.toContain("https");
+  await tap("recommend");
+  expect(sent.at(-1)?.text).not.toContain("First pick");
+  expect(state.mediaCalls.at(-1)?.photo).toBe(first.photo);
+  expect(
+    sent
+      .flatMap((m) => m.buttons)
+      .every((b) => new TextEncoder().encode(b).length <= 64),
+  ).toBe(true);
+  state.rows.shift();
+  await tap("why");
+  expect(sent.at(-1)?.text).toContain("Picks changed");
+});
+
+test("an uncertain edit retires both old and unconfirmed rating buttons", async () => {
+  const { send, sent, button, click, state } = await setup();
+  await send("/pick");
+  state.allowRating = true;
+  state.failed = true;
+  expect((await click(button("pick:1"))).status).toBe(503);
+  expect(sent).toHaveLength(2);
+  for (const card of sent)
+    await click(
+      card.buttons.find((k) => k.includes("|rate:"))!,
+      card.message,
+    );
+  expect(state.patches).toEqual([]);
 });

@@ -136,3 +136,90 @@ test("learns bounded adjustments from contrasting owner votes including older ac
     ),
   ).toBe(true);
 });
+
+test("estimates are provisional, respect known modes and never mutate a listing", async () => {
+  const { parseReview } = await import("../src/evidence.ts");
+  const review = parseReview(
+    'Facts: Fictional\nRS1:{"o":[10,25],"b":[10,20],"r":[]}',
+    now,
+    "Done",
+  );
+  const a = flat("a", {
+    "Office transit": n(null),
+    "Beach transit": n(null),
+    Fees: n(null),
+  });
+  const before = structuredClone(a);
+  const item = rank(
+    [a],
+    defaultPolicy,
+    now,
+    "Rating",
+    new Map([["a", review]]),
+  )[0];
+  expect(item).toMatchObject({
+    office: 25,
+    beach: 20,
+    partial: true,
+    action: "verify",
+    points: { access: 0, office: 15 },
+  });
+  expect(item.score).toBeGreaterThan(rank([a], defaultPolicy, now)[0].score);
+  expect(a).toEqual(before);
+  const explicit = rank(
+    [flat("a")],
+    defaultPolicy,
+    now,
+    "Rating",
+    new Map([["a", review]]),
+  )[0];
+  expect(explicit).toMatchObject({
+    estimates: {},
+    office: 20,
+    beach: 12,
+    action: "contact",
+  });
+  const restrictive = rank(
+    [a],
+    { ...defaultPolicy, officeMinutes: 20, beachMinutes: 15 },
+    now,
+    "Rating",
+    new Map([["a", review]]),
+  )[0];
+  expect(restrictive.risks).toEqual(["office_limit", "beach_limit"]);
+  for (const language of ["en", "ru"] as const) {
+    const text = rankingText([item], "pick", 0, language);
+    expect(text).toContain("≈ 10–25");
+    expect(text).not.toContain("RS1");
+    expect(text).not.toMatch(/Fit points|Баллы/);
+    expect(rankingText([item], "why", 0, language)).toMatch(/Fit points|Баллы/);
+  }
+});
+test("material risks block outreach even on a high scoring complete listing", async () => {
+  const { parseReview } = await import("../src/evidence.ts");
+  for (const risk of [
+    "sale",
+    "company",
+    "habitability",
+    "pets",
+    "contract",
+    "duplicate",
+    "parking",
+    "availability",
+  ]) {
+    const review = parseReview(
+      "RS1:" + JSON.stringify({ r: [risk] }),
+      now,
+      "Done",
+    );
+    const result = rank(
+      [flat("a")],
+      defaultPolicy,
+      now,
+      "Rating",
+      new Map([["a", review]]),
+    )[0];
+    expect(result.score).toBeGreaterThanOrEqual(75);
+    expect(result.action).toBe("verify");
+  }
+});

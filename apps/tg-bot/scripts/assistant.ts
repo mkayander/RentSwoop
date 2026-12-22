@@ -6,7 +6,15 @@ import {
   type SearchPolicy,
   type Apartment,
 } from "@rentswoop/housing";
-import { rank, shortlist, modelVersion } from "@rentswoop/housing/ranking";
+import {
+  advantage,
+  type Ranked,
+  rank,
+  shortlist,
+  modelVersion,
+} from "@rentswoop/housing/ranking";
+import { loadEvidence } from "../src/evidence.ts";
+import { telegramHealth, databaseHealth } from "./doctor.ts";
 import { listingMedia } from "../src/listing-media.ts";
 import { apartments } from "../src/scan-query.ts";
 import { credentialStore } from "./credentials.ts";
@@ -36,9 +44,53 @@ function examples(now: number): Apartment[] {
 }
 type Profile = {
   NOTION_SOURCE: string;
+  VERIFICATION_SOURCE?: string;
   RATING_PROPERTY?: string;
   SEARCH_POLICY?: SearchPolicy;
 };
+const day = 86400000;
+function counts(keys: string[]) {
+  return Object.fromEntries(
+    [...new Set(keys)]
+      .map((key) => [key, keys.filter((k) => k === key).length])
+      .sort((a, b) => Number(b[1]) - Number(a[1])),
+  );
+}
+function action(x: Ranked | undefined) {
+  if (!x) return "expand_search";
+  if (x.action === "pass") return "pass";
+  if (x.conflict) return "resolve_review_risks";
+  if (x.risks.includes("availability")) return "confirm_availability";
+  if (x.action === "contact") return "ask_availability";
+  if (x.partial) return "confirm_total_cost";
+  return "verify_" + (x.gaps[0] ?? "availability");
+}
+export function daily(picks: Ranked[], matches: Ranked[], now: number) {
+  const identities = (xs: Ranked[]) => xs.slice(0, 3).map((x) => x.id);
+  return {
+    strongest: identities(picks),
+    recent: identities(picks.filter((x) => x.first >= now - day)),
+    urgent: identities(
+      picks
+        .filter((x) => x.first <= now - 6 * day)
+        .sort((a, b) => a.first - b.first),
+    ),
+    newRisks: matches
+      .filter(
+        (x) =>
+          x.conflict &&
+          x.review &&
+          x.review.at >= now - day &&
+          x.review.at <= now,
+      )
+      .sort((a, b) => b.review!.at - a.review!.at)
+      .slice(0, 3)
+      .map((x) => ({ id: x.id, risks: x.risks })),
+    next: action(picks[0]),
+  };
+}
+
+class DiagnosticFailure extends Error {}
 export async function assistant(args: string[], now = Date.now()) {
   const {
     values,
@@ -50,12 +102,16 @@ export async function assistant(args: string[], now = Date.now()) {
       live: { type: "boolean" },
       details: { type: "boolean" },
       budget: { type: "string" },
+      "budget-delta": { type: "string" },
+      "office-minutes": { type: "string" },
+      "beach-minutes": { type: "string" },
       limit: { type: "string" },
       query: { type: "string" },
     },
   });
   const limit = Number(
-    values.limit ?? (mode === "recommend" ? 1 : mode === "compare" ? 3 : 5),
+    values.limit ??
+      (mode === "recommend" ? 1 : ["compare", "today"].includes(mode) ? 3 : 5),
   );
   if (
     !Number.isInteger(limit) ||
@@ -70,103 +126,220 @@ export async function assistant(args: string[], now = Date.now()) {
       "recommend",
       "analyze",
       "status",
+      "doctor",
+      "today",
+      "what-if",
     ].includes(mode) ||
     new Set(ids).size !== ids.length ||
     ids.length > 50
   )
     throw Error("Invalid request");
-  const profile: Profile = values.live
-    ? JSON.parse(readFileSync("wrangler.live.json", "utf8")).vars
-    : { NOTION_SOURCE: "fixture" };
-  const policy = { ...defaultPolicy, ...profile.SEARCH_POLICY };
-  if (values.budget !== undefined) policy.budget = Number(values.budget);
-  validatePolicy(policy);
-  const rating = profile.RATING_PROPERTY || "Rating";
-  if (
-    !/^[a-zA-Z0-9-]+$/.test(profile.NOTION_SOURCE || "") ||
-    isScanProperty(rating) ||
-    policy.budget <= 0
-  )
-    throw Error("Invalid profile");
-  const rows = values.live
-    ? await apartments(
-        {
+  if (values.budget !== undefined && values["budget-delta"] !== undefined)
+    throw Error("Invalid budget combination");
+  let stage = "configuration";
+  try {
+    const profile: Profile = values.live
+      ? JSON.parse(readFileSync("wrangler.live.json", "utf8")).vars
+      : { NOTION_SOURCE: "fixture" };
+    const baseline = { ...defaultPolicy, ...profile.SEARCH_POLICY };
+    validatePolicy(baseline);
+    const policy = { ...baseline };
+    for (const [flag, key] of [
+      ["office-minutes", "officeMinutes"],
+      ["beach-minutes", "beachMinutes"],
+    ] as const) {
+      const value = values[flag];
+      if (value !== undefined) {
+        if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
+          throw Error("Invalid minutes");
+        policy[key] = Number(value);
+      }
+    }
+    if (values["budget-delta"] !== undefined)
+      policy.budget += Number(values["budget-delta"]);
+    if (values.budget !== undefined) policy.budget = Number(values.budget);
+    validatePolicy(policy);
+    const rating = profile.RATING_PROPERTY || "Rating";
+    if (
+      !/^[a-zA-Z0-9-]+$/.test(profile.NOTION_SOURCE || "") ||
+      isScanProperty(rating) ||
+      policy.budget <= 0
+    )
+      throw Error("Invalid profile");
+    stage = "Notion credentials";
+    const source = values.live
+      ? {
           NOTION_SOURCE: profile.NOTION_SOURCE,
           RATING_PROPERTY: rating,
+          VERIFICATION_SOURCE:
+            process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE,
           NOTION:
             process.env.RENTSWOOP_NOTION?.trim().replace(/^Bearer\s+/i, "") ||
             credentialStore().load("notion"),
-        },
-        false,
-        true,
-      )
-    : examples(now);
-  const ranked = rank(rows, policy, now, rating);
-  if (ids.some((id) => ranked.filter((x) => x.id === id).length !== 1))
-    throw Error("Missing or ambiguous selection");
-  const matches = ranked.filter(
-    (x) =>
-      (!ids.length || ids.includes(x.id)) &&
-      (!values.query ||
-        x.row.properties.Apartment?.title
-          ?.map((t) => t.plain_text)
-          .join("")
-          .toLowerCase()
-          .includes(values.query.toLowerCase())),
-  );
-  const picks = shortlist(matches);
-  const selected =
-    mode === "status"
+        }
+      : undefined;
+    stage = "Notion inventory";
+    const rows = source ? await apartments(source, false, true) : examples(now);
+    stage = "verification queue";
+    const evidence = source ? await loadEvidence(source, rows) : undefined;
+    stage = "ranking";
+    const ranked = rank(rows, policy, now, rating, evidence?.reviews);
+    if (ids.some((id) => ranked.filter((x) => x.id === id).length !== 1))
+      throw Error("Missing or ambiguous selection");
+    const filter = (items: Ranked[]) =>
+      items.filter(
+        (x) =>
+          (!ids.length || ids.includes(x.id)) &&
+          (!values.query ||
+            x.row.properties.Apartment?.title
+              ?.map((t) => t.plain_text)
+              .join("")
+              .toLowerCase()
+              .includes(values.query.toLowerCase())),
+      );
+    const matches = filter(ranked);
+    const picks = shortlist(matches);
+    const before =
+      mode === "what-if"
+        ? shortlist(
+            filter(rank(rows, baseline, now, rating, evidence?.reviews)),
+          )
+        : undefined;
+    const difference = (left: Ranked[], right: Ranked[]) =>
+      left.filter((x) => !right.some((y) => x.id === y.id)).map((x) => x.id);
+    const pending = matches.filter(
+      (x) =>
+        x.check === "Pending" || x.check === "Blocked" || x.action === "verify",
+    );
+    const priority = (x: Ranked) =>
+      x.action === "verify"
+        ? x.conflict
+          ? 2
+          : x.review && !x.review.malformed
+            ? 1
+            : 0
+        : 3;
+    const stats = {
+      reviewed: matches.filter((x) => x.review).length,
+      malformed: matches.filter((x) => x.review?.malformed).length,
+      estimated: matches.filter((x) => x.estimates.office || x.estimates.beach)
+        .length,
+      rated: matches.filter((x) => x.rating !== null).length,
+      incompleteCosts: matches.filter((x) => x.partial).length,
+      gaps: counts(picks.flatMap((x) => x.gaps)),
+      risks: counts(matches.flatMap((x) => x.risks)),
+      blockers: counts(matches.flatMap((x) => x.blockers)),
+      next: action(picks[0]),
+    };
+    const diagnostics =
+      mode === "doctor" && source
+        ? {
+            configuration: "ok",
+            notion: "ok",
+            telegram: await telegramHealth(),
+            d1: databaseHealth(),
+          }
+        : undefined;
+    const selected = ["status", "doctor"].includes(mode)
       ? []
       : mode === "verify"
-        ? matches.filter((x) => x.check === "Pending" || x.check === "Blocked")
-        : ["analyze", "score"].includes(mode) ||
-            (ids.length && mode === "compare")
+        ? pending.sort((a, b) => priority(a) - priority(b))
+        : ["analyze", "score"].includes(mode)
           ? matches
-          : picks;
-  const visible = selected.slice(
-    0,
-    ids.length ? Math.max(ids.length, limit) : limit,
-  );
-  return {
-    mode,
-    source: values.live ? "notion" : "fixture",
-    modelVersion,
-    active: rows.length,
-    matched: matches.length,
-    eligible: picks.length,
-    contact: picks.filter((x) => x.action === "contact").length,
-    verify: matches.filter(
-      (x) => x.check === "Pending" || x.check === "Blocked",
-    ).length,
-    excluded: matches.filter((x) => x.blockers.length).length,
-    selected: selected.length,
-    truncated: visible.length < selected.length,
-    ...(values.live && !values.details
-      ? {}
-      : {
-          items: visible.map(({ row, ...item }) => ({
-            ...item,
-            url: item.blockers.includes("invalid_identity")
-              ? undefined
-              : listingMedia(
-                  row,
-                  row.id.replaceAll("-", "").toLowerCase(),
-                  item.id,
-                ).listing,
-          })),
-        }),
-  };
+          : ids.length && mode === "compare"
+            ? [...picks, ...matches.filter((x) => !picks.includes(x))]
+            : picks;
+    const visible = selected.slice(
+      0,
+      ids.length ? Math.max(ids.length, limit) : limit,
+    );
+    return {
+      mode,
+      source: values.live ? "notion" : "fixture",
+      modelVersion,
+      diagnostics,
+      queue: evidence
+        ? {
+            status: evidence.status,
+            total: evidence.status === "ok" ? evidence.total : null,
+            pending: evidence.status === "ok" ? evidence.pending : null,
+            invalid: evidence.status === "ok" ? evidence.invalid : null,
+          }
+        : undefined,
+      coverage: stats,
+      baselineEligible: before?.length,
+      active: rows.length,
+      matched: matches.length,
+      eligible: picks.length,
+      contact: picks.filter((x) => x.action === "contact").length,
+      verify: pending.length,
+      excluded: matches.filter((x) => x.blockers.length).length,
+      selected: selected.length,
+      truncated: visible.length < selected.length,
+      ...(values.live && !values.details
+        ? {}
+        : {
+            brief: mode === "today" ? daily(picks, matches, now) : undefined,
+            scenario: before
+              ? {
+                  entered: difference(picks, before),
+                  left: difference(before, picks),
+                  previousTop: before.slice(0, 3).map((x) => x.id),
+                }
+              : undefined,
+            decisions: ["compare", "recommend"].includes(mode)
+              ? picks
+                  .slice(
+                    1,
+                    mode === "recommend" ? 2 : Math.max(limit, ids.length),
+                  )
+                  .map((x) => ({
+                    winner: picks[0].id,
+                    alternative: x.id,
+                    reason: advantage(picks[0], x, policy.language),
+                  }))
+              : undefined,
+            items: visible.map(({ row, review, ...item }) => ({
+              reviewedAt: review?.at,
+              next: item.blockers.length
+                ? "resolve_blockers"
+                : action({ ...item, row, review }),
+              ...item,
+              url: item.blockers.includes("invalid_identity")
+                ? undefined
+                : listingMedia(
+                    row,
+                    row.id.replaceAll("-", "").toLowerCase(),
+                    item.id,
+                  ).listing,
+            })),
+          }),
+    };
+  } catch (error) {
+    if (mode === "doctor")
+      throw new DiagnosticFailure("Unable to check " + stage + ".");
+    throw error;
+  }
 }
 if (
   process.argv[1] &&
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
   try {
-    console.log(JSON.stringify(await assistant(process.argv.slice(2))));
-  } catch {
+    const result = await assistant(process.argv.slice(2));
+    console.log(JSON.stringify(result));
+    if (
+      result.diagnostics &&
+      (result.diagnostics.telegram.status !== "ok" ||
+        result.diagnostics.d1.status !== "ok" ||
+        result.queue?.status !== "ok")
+    )
+      process.exitCode = 1;
+  } catch (error) {
     console.error(
-      "Check command, unique IDs, local profile, cached Notion access and connectivity. See docs/product/assistant.md.",
+      error instanceof DiagnosticFailure
+        ? error.message
+        : "Check command, unique IDs, local profile, cached Notion access and connectivity. See docs/product/assistant.md.",
     );
     process.exitCode = 1;
   }
