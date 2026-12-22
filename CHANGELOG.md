@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/mkayander/RentSwoop/compare/v1.11.0...v1.12.0) (2026-12-22)
+
+
+### Features
+
+* prepare verified evidence and evaluate withdrawal and discovery outcomes ([d944dab](https://github.com/mkayander/RentSwoop/commit/d944dab2fd5f7484f6ddefbf12bf056cb6e9780a))
+
 ## [1.11.0](https://github.com/mkayander/RentSwoop/compare/v1.10.0...v1.11.0) (2026-12-22)
 
 
