@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/mkayander/RentSwoop/compare/v1.8.1...v1.9.0) (2026-12-22)
+
+
+### Features
+
+* rank rentals with verification evidence and explain daily picks ([a124109](https://github.com/mkayander/RentSwoop/commit/a124109ad9cece8ed9c221ccd84ff3c571f4173b))
+
 ## [1.8.1](https://github.com/mkayander/RentSwoop/compare/v1.8.0...v1.8.1) (2026-12-21)
 
 
