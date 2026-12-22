@@ -1,3 +1,4 @@
+import { healthText } from "./metrics.ts";
 import { rankedInventory, loadEvidence } from "./evidence.ts";
 import { saveVote } from "./votes.ts";
 import {
@@ -65,6 +66,11 @@ async function screen(
   const now = Date.now();
   const label = t("🏠 Menu", "🏠 Меню");
   const home = [[btn(label, "status")]];
+  if (action === "scans")
+    return {
+      text: await healthText(e.DB, now, policy.language === "ru"),
+      keys: home,
+    };
   const history = btn(t("Review history", "История проверок"), "history:0");
   const rankingButtons = [
     btn(t("🏆 Top picks", "🏆 Лучшие"), "pick"),
@@ -91,7 +97,10 @@ async function screen(
     rankingButtons,
     decisionButtons,
     [history, btn(t("Help", "Помощь"), "help")],
-    [btn(t("Refresh", "Обновить"), "status")],
+    [
+      btn(t("Refresh", "Обновить"), "status"),
+      btn(t("Scan health", "Состояние сканирования"), "scans"),
+    ],
   ];
   const info = (text: string) => ({ text, keys: home });
   let eta = t("Pickup schedule unavailable", "Время обзора неизвестно");
@@ -113,7 +122,7 @@ async function screen(
           "RentSwoop · Help\nBrowse Pending or Blocked and tap Verify on a listing. Verify all previews a batch before you confirm. Results opens the latest review. Use Review history for older batches.\n\nReviews run on schedule and leave listings unchanged.",
           "RentSwoop · Помощь\nОткройте «Ожидают» или «Нет доступа» и нажмите «Проверить» на карточке. «Проверить все» покажет количество до подтверждения. «Результаты» откроют последнюю проверку, «История проверок» — предыдущие.\n\nПроверка по расписанию. Данные квартир не меняются.",
         ) +
-        "\n\n/status · /pending · /blocked · /verify · /results · /help\n/pick · /compare · /recommend",
+        "\n\n/status · /scans · /pending · /blocked · /verify · /results · /help\n/pick · /compare · /recommend",
       keys: [
         ...menu.slice(0, 2),
         rankingButtons,
@@ -637,7 +646,7 @@ export async function command(e: Env, u: Update) {
     }
   } else {
     const match =
-      /^\/(status|pending|blocked|verify|results|help|pick|compare|recommend)(?:@(\w+))?(?:\s+([^\n]+))?$/.exec(
+      /^\/(scans|status|pending|blocked|verify|results|help|pick|compare|recommend)(?:@(\w+))?(?:\s+([^\n]+))?$/.exec(
         m?.text?.trim() ?? "",
       );
     if (!match) return;

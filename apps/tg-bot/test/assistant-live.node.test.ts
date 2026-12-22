@@ -260,3 +260,30 @@ test("shadow reports a matched withdrawal separately from a missing queue", asyn
     queue: { formats: null, status: "unavailable" },
   });
 });
+test("trial inventory distinguishes empty, interrupted, and unhealthy safety snapshots", async () => {
+  vi.stubEnv("RENTSWOOP_NOTION", "test");
+  const args = ["promising", "--live"];
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ results: [], has_more: false }),
+  );
+  const empty = (await assistant(args, 0)).promising;
+  expect(empty).toMatchObject({
+    homes: 0,
+    inventory: "complete",
+    assessment: "hold",
+  });
+  expect((await assistant(args, 0)).promising).toEqual(empty);
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ results: [], has_more: true }),
+  );
+  const interrupted = (await assistant(args)).promising;
+  expect(interrupted?.inventory).toBe("incomplete");
+  expect(interrupted?.homes).toBeUndefined();
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json({ results: [], has_more: url.includes("/queue/") }),
+  );
+  expect((await assistant(args)).promising).toMatchObject({
+    safety: "unavailable",
+    assessment: "hold",
+  });
+});

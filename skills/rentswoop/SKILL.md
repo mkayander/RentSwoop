@@ -15,6 +15,8 @@ Run `pnpm assistant status --live` for current counts. The default without `--li
 
 ## Choose operations
 
+- **Promising alerts** or “Какие варианты стоит посмотреть раньше?” Use `pnpm assistant promising --live` for incremental counts. Private details require one exact ID. See docs/product/promising.md for cutoff, floor, cap and `--workspace-exception`. Distinguish provisional Fit from alert eligibility and delivery. A two-bedroom upstream filter hides exceptions.
+
 - **Verified alerts** answers “Why no alert?” or “Почему нет уведомления?” Use the Verified outcomes and withdrawal shadow in status. Distinguish matches from actual deliveries. For a selected private evidence file use `pnpm assistant preview --live --file PATH` following `docs/product/field-preview.md`. Keep measured routes and external Score separate from estimates, fit and votes. Never write preview values.
 - **Prepare evidence** with `pnpm assistant prepare --live`. Only export with `--details` to a new private file on request. Read docs/product/field-preview.md. Keep estimated minutes in context only. For guard monitoring use status and docs/operations.md. Follow docs/product/discovery-pilot.md for authorized, bounded discovery comparisons.
 

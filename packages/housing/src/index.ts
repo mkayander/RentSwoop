@@ -22,6 +22,7 @@ export type SearchPolicy = {
   beachMinutes: number | null;
   earlyBeachMinutes: number | null;
   requirePets: boolean;
+  workspaceException?: boolean;
 };
 export const defaultPolicy: SearchPolicy = {
   language: "en",

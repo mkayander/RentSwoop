@@ -1,3 +1,4 @@
+import { newMetrics, trackSend, type ScanMetrics } from "./metrics.ts";
 import { cleanReview } from "@rentswoop/housing/evidence";
 import { reviewMedia, reviewSources } from "./listing-media.ts";
 import {
@@ -221,12 +222,16 @@ async function submit(e: Env, r: Entry) {
   }
 }
 
-async function synchronize(e: Env) {
+async function synchronize(e: Env, m: ScanMetrics) {
   const { results: pending } = await e.DB.prepare(
     "SELECT * FROM verification_requests WHERE submitted IS NOT NULL AND terminal IS NULL ORDER BY checked,rowid LIMIT 25",
   ).all<Entry>();
   if (!pending.length) return;
-  const found = await lookup(e, pending);
+  const found = await lookup(e, pending).catch((error) => {
+    m.queue = "incomplete";
+    throw error;
+  });
+  if (m.queue === "unused") m.queue = found.size ? "complete" : "empty";
   const now = Date.now();
   await e.DB.batch(
     pending.map((r) => {
@@ -248,11 +253,12 @@ async function synchronize(e: Env) {
   );
 }
 
-async function summarize(e: Env) {
+async function summarize(e: Env, m: ScanMetrics) {
   const ready = await e.DB.prepare(
     "SELECT batch FROM verification_requests JOIN verification_batches USING(batch) WHERE completed IS NULL GROUP BY batch HAVING COUNT(*)=COUNT(terminal) ORDER BY created LIMIT 1",
   ).first<{ batch: string }>();
   if (!ready) return;
+  m.summary.eligible++;
   const { batch } = ready;
   const { results: counts } = await e.DB.prepare(
     "SELECT terminal,COUNT(*) n FROM verification_requests WHERE batch=? GROUP BY terminal ORDER BY terminal",
@@ -267,34 +273,40 @@ async function summarize(e: Env) {
   )
     .bind(Date.now(), batch)
     .run();
-  if (!claim.meta.changes) return;
+  if (!claim.meta.changes) {
+    m.summary.suppressed++;
+    return;
+  }
+  m.summary.claimed++;
   const text = reviewSummary(counts, /^email[0-9]{8}$/.test(batch), ru);
-  const response = await tg(e, "sendMessage", {
-    chat_id: e.CHAT,
-    text,
-    entities: emphasis(text),
-    reply_markup: {
-      inline_keyboard: [
-        [
-          {
-            text: ru ? "Результаты" : "Results",
-            callback_data: "r:" + batch + ":0",
-          },
-          { text: ru ? "🏠 Меню" : "🏠 Menu", callback_data: "menu" },
+  const response = await trackSend(m.summary, () =>
+    tg(e, "sendMessage", {
+      chat_id: e.CHAT,
+      text,
+      entities: emphasis(text),
+      reply_markup: {
+        inline_keyboard: [
+          [
+            {
+              text: ru ? "Результаты" : "Results",
+              callback_data: "r:" + batch + ":0",
+            },
+            { text: ru ? "🏠 Меню" : "🏠 Menu", callback_data: "menu" },
+          ],
         ],
-      ],
-    },
-  });
+      },
+    }),
+  );
   if (!response.ok) throw Error("Summary delivery needs review");
   await e.DB.prepare("UPDATE verification_batches SET message=? WHERE batch=?")
     .bind(response.result.message_id, batch)
     .run();
 }
 
-export async function reconcile(e: Env, scheduled?: number) {
+export async function reconcile(e: Env, scheduled?: number, m = newMetrics()) {
   if (!enabled(e)) return;
-  await synchronize(e);
-  await summarize(e);
+  await synchronize(e, m);
+  await summarize(e, m);
   const { results: waiting } = await e.DB.prepare(
     "SELECT * FROM verification_requests WHERE submitted IS NULL ORDER BY rowid LIMIT 3",
   ).all<Entry>();

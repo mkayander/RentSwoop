@@ -58,3 +58,22 @@ Use a separate private data source for the [verification queue and reviewer inst
 The optional email shortlist reads `Notes` (Text) only when browsing or scheduling email reviews. Mark imported email evidence with the literal `email-only` and populate the structured listing fields. Use a direct URL without tracking parameters and a matching ID such as `idealista:12345` or `fotocasa:12345`. Raw notes stay out of Telegram. Leave unknown amounts empty. Regular scans require no additional columns.
 
 The optional rental assistant reads the configured owner rating alongside active records for recommendations only. Regular alert scans do not read ratings. The computed fit never overwrites Score.
+
+## Optional operator evidence
+
+Only installations opting into workspace exceptions or the Promising trial need a **Housing facts** Text column. Reserve it for the operator. Do not copy structured data from a listing or email into it. No change to existing regular matching or setup is required. This column must never be used for ratings.
+
+```json
+{
+  "version": 1,
+  "listing": "example:42",
+  "observed": "2026-01-01T10:00:00.000Z",
+  "basis": "Building plan and measured desk clearances",
+  "precision": "area",
+  "livingDesk": true,
+  "sleepingDesk": true,
+  "separate": true
+}
+```
+
+Use the exact Listing ID, original UTC observation time including milliseconds, and a supporting basis. Precision area, street or building requires reliable geographic evidence. Omit unknowns. Record a contradiction with `conflict: true`. The desk flags require two usable positions in separate living and sleeping spaces. Never infer them from area or photos alone. Evidence expires after 30 days.

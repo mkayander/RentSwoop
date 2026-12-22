@@ -63,3 +63,27 @@ pnpm pilot report "$ledger"
 Store the private source rotation separately. Use the scheduled slot as the unique key. Mark each slot pending, missed, partial or complete. Record a reason for misses and partial coverage. Include pages, requests, searchMinutes (at most eight), total active minutes including reconciliation, and overdue verification counts before and after each slot. Document the detailed observations above in private notes. Only mark an extra complete when the search and inventory reconciliation both finished within the agreed limits. A skipped day still advances the rotation.
 
 After reconciling delayed intake, enter only confirmed incremental unit aliases in each completed extra slot's incremental array. Reuse an alias across repeats. The report counts it once. Mark baselineComplete true only with full baseline coverage through the agreed follow-up. Set incident or displacedVerification immediately if applicable. These override the wait for final results. The report uses the thresholds above and a 48-hour closeout delay. Continue is a recommendation requiring new approval. Keep only the anonymous report after closeout.
+
+## Observation-only v2 ledger
+
+For existing schedules, write a private JSON schedule file using this fictional example. Record the weekly expansion separately from ordinary searches. Set the same local time for a weekly expansion that replaces a daily search. It counts only as a weekly check on that weekday, avoiding duplicate effort.
+
+```json
+{
+  "zone": "Europe/Madrid",
+  "start": "2026-03-29",
+  "days": 14,
+  "daily": [
+    { "time": "02:30", "kind": "discovery" },
+    { "time": "08:00", "kind": "queue" },
+    { "time": "12:00", "kind": "combined" }
+  ],
+  "weekly": { "weekday": 0, "time": "20:00" }
+}
+```
+
+With a private directory and umask 077, run `pnpm pilot plan-v2 schedule.json > ledger.json` once. The existing `plan` command and v1 reports remain unchanged. The generator expands 1–31 local calendar days, at most 16 daily slots and one weekly baseline rule. Sunday is 0. Node Temporal shifts nonexistent local times forward by the gap and selects the earlier offset on a repeated hour. Keep one logical local date, time and kind key across retries. Never add catch-up slots. Record the actual first start and last finish in started and finished, using UTC ISO strings with milliseconds. Sum active minutes across attempts separately from elapsed time. Only charge discovery effort in combined slots.
+
+Record pending, complete, partial, unavailable or missed status with a reason for failed or incomplete slots. Use blocked for a restricted source and allowance for shared query exhaustion. Record overdue counts before and after each run. Include only reconciled suitable units in hits, e.g. `[{"alias":"U1","at":"2026-03-29T01:32:00.000Z"}]`. Use the same format in mail for observed baseline intake, including units already known at opening. Use uncertain true for unresolved cross-posts. Apply the unit checks above manually. Retain the earliest actual sighting per alias across retries. Keep distinct units separate. No messages, schedule changes or external calls are made by these commands.
+
+Run `pnpm pilot report ledger.json`. Coverage and blocked share use only scheduled discovery and combined slots. Failed attempts still cost active minutes. Weekly and queue-only runs are reported separately from this denominator. A simultaneous or earlier baseline observation is a repeat. The earliest later baseline hit determines laterEmail or earlierDiscovery. Gained milliseconds sum those paired leads. Confirm baselineComplete only after checking intake and inventory coverage through the 48 hours after the last scheduled slot. Incremental units and hourly yield stay unknown until then and require at least one complete weekly baseline and no missed weekly checks. Set displacedVerification or incident immediately for a stop. The same 90% coverage, two-unit and one-per-hour thresholds apply. Keep the report private and remove working notes within seven days as above.

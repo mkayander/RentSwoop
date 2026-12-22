@@ -30,7 +30,7 @@ function pin(value: unknown): value is LocationEvidence {
 function positive(n: unknown): n is number {
   return typeof n === "number" && Number.isSafeInteger(n) && n > 0 && n <= 1440;
 }
-function assessment(input: unknown) {
+export function assessment(input: unknown) {
   if (!record(input)) return { reason: "missing_assessment" };
   if (input.source !== "external" || input.rubric !== "external-v1")
     return { reason: "unsupported_source_or_rubric" };
@@ -55,7 +55,7 @@ function assessment(input: unknown) {
     ? { value: total, source: "external-v1" }
     : { reason: "invalid_total" };
 }
-function route(
+export function route(
   item: unknown,
   car: boolean,
   limit: number | null,
@@ -108,6 +108,16 @@ function route(
     return { ...context, reason: "need_door_to_door_measurement" };
   return { ...context, source: "measured", value: item.minutes };
 }
+export function observedRecently(observed: unknown, now: number) {
+  if (typeof observed !== "string") return false;
+  const at = Date.parse(observed);
+  return (
+    Number.isFinite(at) &&
+    new Date(at).toISOString() === observed &&
+    at <= now &&
+    now - at <= 86400000
+  );
+}
 const compact = (id: string) => id.replaceAll("-", "").toLowerCase();
 export function preview(
   rows: Apartment[],
@@ -139,13 +149,7 @@ export function preview(
     )
       throw Error("Missing observation identity");
     const page = compact(item.page);
-    const observed = Date.parse(item.observed);
-    if (
-      !Number.isFinite(observed) ||
-      new Date(observed).toISOString() !== item.observed ||
-      observed > now ||
-      now - observed > 86400000
-    )
+    if (!observedRecently(item.observed, now))
       throw Error("Stale or invalid observation");
     const listing = (r: Apartment) =>
       r.properties["Listing ID"]?.rich_text
@@ -178,10 +182,23 @@ export function preview(
     const origin = assessOrigin(origins);
     const score: Record<string, Property> = {},
       routes: Record<string, Property> = {};
+    const evidence = item;
     function field(
       name: string,
       fact: { value?: number; reason?: string; source?: string },
     ) {
+      const source =
+        name === "Score"
+          ? evidence.score
+          : record(evidence.routes)
+            ? evidence.routes[name]
+            : undefined;
+      if (
+        record(source) &&
+        "observed" in source &&
+        !observedRecently(source.observed, now)
+      )
+        fact = { reason: "stale_field" };
       const manual = p[name]?.number;
       const { value, ...context } = fact;
       const confidence =

@@ -9,7 +9,6 @@ import { alertFor, type Apartment } from "@rentswoop/housing";
 import {
   type Env,
   assertGroup,
-  tg,
   notion,
   failureCategory,
   checkTransport,
@@ -17,59 +16,22 @@ import {
 export type { Env } from "./transport.ts";
 import { coverPhoto } from "./listing-media.ts";
 export { coverPhoto };
-export async function sendCard(
-  e: Pick<Env, "TOKEN" | "CHAT" | "SEARCH_POLICY" | "VERIFICATION_SOURCE">,
-  row: Apartment,
-  a: { text: string; url: string },
-  ratings = true,
-) {
-  const key = row.id.replaceAll("-", "");
-  const inline_keyboard: {
-    text: string;
-    url?: string;
-    callback_data?: string;
-  }[][] = [
-    [
-      {
-        text: e.SEARCH_POLICY?.language === "ru" ? "Объявление" : "Listing",
-        url: a.url,
-      },
-      { text: "Notion", url: row.url },
-    ],
-  ];
-  if (ratings)
-    inline_keyboard.push(
-      [1, 2, 3, 4, 5].map((i) => ({
-        text: "⭐ " + i,
-        callback_data: key + ":" + i,
-      })),
-    );
-  if (ratings && e.VERIFICATION_SOURCE)
-    inline_keyboard.push([
-      {
-        text: e.SEARCH_POLICY?.language === "ru" ? "🏠 Меню" : "🏠 Menu",
-        callback_data: "menu",
-      },
-    ]);
-  const common = { chat_id: e.CHAT, reply_markup: { inline_keyboard } };
-  const photo = coverPhoto(row);
-  if (photo && a.text.length <= 1024) {
-    const sent = await tg(e, "sendPhoto", {
-      ...common,
-      photo,
-      caption: a.text,
-    });
-    if (sent.ok || sent.error_code !== 400) return sent;
-    // Only fall back after explicit rejection. Ambiguous failures could duplicate alerts.
-  }
-  return tg(e, "sendMessage", {
-    ...common,
-    text: a.text,
-    link_preview_options: { is_disabled: true },
-  });
+import { sendCard } from "./send-card.ts";
+export { sendCard };
+import { observe, newMetrics, trackSend, type ScanMetrics } from "./metrics.ts";
+import { scanPromising, claimRegular, suppressRegular } from "./promising.ts";
+
+export async function scan(e: Env, metrics = newMetrics()) {
+  if (!e.START) throw Error("Invalid start date");
+  await regularScan(e, metrics);
+  if (e.PROMISING === "on") await scanPromising(e, metrics);
 }
-export async function scan(e: Env) {
-  if (!e.START) return;
+
+async function regularScan(e: Env, metrics: ScanMetrics) {
+  const channel = metrics.regular;
+  const seen = new Set<string>();
+  metrics.inventory = "incomplete";
+  let rows = 0;
   const since = scanCutoff(e.START);
   if (!Number.isFinite(since)) throw Error("Invalid start date");
   let held: ((row: Apartment) => boolean) | undefined;
@@ -79,53 +41,84 @@ export async function scan(e: Env) {
     const query = scanQuery(e.NOTION_SOURCE, since, cursor);
     const data = await notion<{
       results: Apartment[];
+      has_more?: boolean;
       next_cursor: string | null;
     }>(e, query.path, query.body);
+    if (
+      !Array.isArray(data.results) ||
+      (data.has_more !== undefined && data.has_more !== !!data.next_cursor) ||
+      (data.next_cursor &&
+        (typeof data.next_cursor !== "string" ||
+          seen.has(data.next_cursor) ||
+          seen.size >= 19))
+    )
+      throw Error("Incomplete inventory");
+    if (data.next_cursor) seen.add(data.next_cursor);
+    rows += data.results.length;
     for (const row of data.results) {
       const a = alertFor(row, since, e.SEARCH_POLICY);
       if (!a) continue;
+      channel.eligible++;
       const key = row.id.replaceAll("-", "");
       const known = await e.DB.prepare(
         "SELECT page FROM alerts WHERE listing=? OR page=?",
       )
         .bind(a.listing, key)
         .first();
-      if (known) continue;
+      if (known) {
+        channel.suppressed++;
+        continue;
+      }
       if (e.WITHDRAWAL_GUARD === "on") {
         if (!held) {
           const snapshot = e.VERIFICATION_SOURCE && (await loadEvidence(e, []));
-          if (!snapshot || snapshot.status !== "ok")
+          if (!snapshot || snapshot.status !== "ok") {
+            channel.deferred++;
+            metrics.queue = "incomplete";
             throw Error("Withdrawal check unavailable");
+          }
+          metrics.queue = snapshot.total ? "complete" : "empty";
           held = snapshot.held;
         }
-        if (held(row)) continue;
+        if (held(row)) {
+          channel.deferred++;
+          continue;
+        }
+      }
+      if (await suppressRegular(e, row, a.listing)) {
+        channel.suppressed++;
+        continue;
       }
       if (!sent) await assertGroup(e);
-      const claim = await e.DB.prepare(
-        "INSERT OR IGNORE INTO alerts(listing,page,state,created) VALUES(?,?,'sending',?)",
-      )
-        .bind(a.listing, key, Date.now())
-        .run();
-      if (!claim.meta.changes) continue;
+      if (!(await claimRegular(e, row, a.listing))) {
+        channel.suppressed++;
+        continue;
+      }
+      channel.claimed++;
       try {
-        const result = await sendCard(e, row, a);
+        const result = await trackSend(channel, () => sendCard(e, row, a));
         if (!result.ok) throw Error("Telegram rejected");
         await e.DB.prepare(
           "UPDATE alerts SET state='sent', message=? WHERE page=?",
         )
           .bind(result.result.message_id, key)
           .run();
-      } catch {
+      } catch (error) {
         // Unknown delivery: avoid repeating an already delivered message.
         await e.DB.prepare("UPDATE alerts SET state='review' WHERE page=?")
           .bind(key)
           .run();
+        if (failureCategory(error) === "d1") throw error;
         throw Error("Delivery needs review");
       }
-      if (++sent >= 4) return;
+      if (++sent >= 4) {
+        metrics.inventory = "limited";
+        return;
+      }
     }
     cursor = data.next_cursor;
   } while (cursor);
+  metrics.inventory = rows ? "complete" : "empty";
 }
 export async function vote(
   e: Env,
@@ -165,24 +158,52 @@ export async function vote(
   )
     .bind(page, q.message.message_id)
     .first();
-  if (!match) return;
+  if (!match) {
+    if (!e.PROMISING) return;
+    const delivery = await e.DB.prepare(
+      "SELECT listing FROM promising_alerts WHERE page=? AND message=? AND state='sent' AND room=?",
+    )
+      .bind(page, q.message.message_id, e.CHAT)
+      .first<{ listing: string }>();
+    if (!delivery) return;
+    const current = await notion<
+      Apartment & { parent?: { data_source_id?: string } }
+    >(e, "pages/" + page, undefined, "GET");
+    if (
+      current.archived ||
+      current.in_trash ||
+      current.id.replaceAll("-", "") !== page ||
+      current.parent?.data_source_id?.replaceAll("-", "") !==
+        e.NOTION_SOURCE.replaceAll("-", "") ||
+      current.properties["Listing ID"]?.rich_text
+        ?.map((t) => t.plain_text)
+        .join("")
+        .trim() !== delivery.listing
+    )
+      return;
+  }
   await saveVote(e, u.update_id, q.id, page, +rating);
 }
 export default {
   async scheduled(_c: ScheduledController, e: Env) {
     try {
-      if (!e.VERIFICATION_SOURCE) return await scan(e);
-      await Promise.all([
-        scan(e),
-        reconcile(e, _c.scheduledTime),
-        e.DB.batch(
-          ["command_updates", "command_messages"].map((table) =>
-            e.DB.prepare("DELETE FROM " + table + " WHERE created < ?").bind(
-              Date.now() - 7 * 86400000,
+      await observe(e.DB, _c.scheduledTime, async (metrics) => {
+        if (!e.DB) throw Error("D1_unavailable");
+        if (!e.VERIFICATION_SOURCE) return await scan(e, metrics);
+        const tasks = await Promise.allSettled([
+          scan(e, metrics),
+          reconcile(e, _c.scheduledTime, metrics),
+          e.DB.batch(
+            ["command_updates", "command_messages"].map((table) =>
+              e.DB.prepare("DELETE FROM " + table + " WHERE created < ?").bind(
+                Date.now() - 7 * 86400000,
+              ),
             ),
           ),
-        ),
-      ]);
+        ]);
+        for (const task of tasks)
+          if (task.status === "rejected") throw task.reason;
+      });
     } catch (error) {
       throw Error("Scheduled operation failed: " + failureCategory(error));
     }

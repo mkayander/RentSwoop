@@ -89,3 +89,12 @@ test("webhook failures log a category only", async () => {
   expect(await result.text()).toBe("");
   expect(log.mock.calls).toEqual([["Webhook failure", "worker"]]);
 });
+
+test("a contradictory last page cannot authorize a provisional decision", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ results: [], has_more: false, next_cursor: "pending" }),
+  );
+  await expect(apartments(env, false, true, true)).rejects.toThrow(
+    "Incomplete lead list",
+  );
+});

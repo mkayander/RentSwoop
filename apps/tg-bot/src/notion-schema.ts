@@ -22,7 +22,7 @@ export const scanProperties = {
 } as const;
 
 export function isScanProperty(name: string) {
-  return Object.hasOwn(scanProperties, name);
+  return name === "Housing facts" || Object.hasOwn(scanProperties, name);
 }
 
 export function validateNotionSchema(

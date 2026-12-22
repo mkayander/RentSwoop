@@ -44,6 +44,7 @@ async function setup() {
   };
   const state = {
     rows: [row("a"), row("b"), row("c", "Blocked")],
+    regular: false,
     badCursor: false,
     badQueue: false,
     failed: false,
@@ -129,7 +130,11 @@ async function setup() {
         return ok({ message_id: message });
       }
       if (url.includes("/homes/query?")) {
-        if (b.filter.property) return Response.json({ results: [] });
+        if (b.filter.property)
+          return Response.json({
+            results: state.regular ? state.rows : [],
+            has_more: false,
+          });
         if (!b.filter.or || !url.includes("filter_properties=Check"))
           throw Error("invalid query");
         if (!b.start_cursor)
@@ -976,4 +981,113 @@ test("Verified details separate regular matches from earlier deliveries and supp
   state.badCursor = true;
   await send("/status");
   expect(sent.at(-1)!.text).toContain("Неполный отчёт");
+});
+
+test("one canonical discovery through repeated review, summary, field approval, regular delivery and vote", async () => {
+  const { state, e, send, sent, click, tick, queue } = await setup();
+  await e.DB.exec(
+    "DELETE FROM alerts;\nDELETE FROM votes;\nDELETE FROM scan_history;",
+  );
+  const start = Date.parse("2026-03-20T12:00:00Z");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  try {
+    state.regular = true;
+    const homes = new Map<string, ReturnType<typeof row>>();
+    function discover(letter: string, at: number) {
+      const item = row(letter, "Verified");
+      item.properties["First seen"].date.start = new Date(at).toISOString();
+      const id = item.properties["Listing ID"].rich_text[0].plain_text;
+      if (!homes.has(id)) homes.set(id, item);
+      state.rows = [...homes.values()];
+    }
+    discover("a", start - 3600000);
+    discover("b", start - 3600000);
+    discover("a", start);
+    expect(state.rows).toHaveLength(2);
+    const home = state.rows[0];
+    const original = structuredClone(home.properties);
+    await send("/verify test:a");
+    await send("/verify test:a");
+    await tick();
+    expect(queue).toHaveLength(1);
+    expect(queue[0]).toMatchObject({
+      Apartment: { rich_text: [{ plain_text: home.id }] },
+    });
+    const intermediate = sent.length;
+    await tick();
+    expect(sent).toHaveLength(intermediate);
+    state.done = true;
+    state.evidence =
+      'Facts: Published\nRS2:{"o":[15,20],"b":[10,15],"r":["availability"],"original":{"rent":1200}}';
+    await Promise.all([tick(), tick()]);
+    expect(sent).toHaveLength(intermediate + 1);
+    expect(sent.at(-1)?.buttons[0]).toMatch(/^r:/);
+    expect(await e.DB.prepare("SELECT COUNT(*) n FROM alerts").first("n")).toBe(
+      0,
+    );
+    await send("/pick");
+    expect(sent.at(-1)?.text).toContain("20");
+    expect(sent.every((x) => !x.text.includes("RS2:"))).toBe(true);
+    expect(home.properties).toEqual(original);
+    // Simulate the independent assessor and operator approval at the inventory boundary.
+    Object.assign(home.properties, {
+      Score: { number: 80 },
+      "Office car": { number: 30 },
+      "Beach transit": { number: 20 },
+    });
+    const count = sent.length;
+    await Promise.all([tick(), tick()]);
+    expect(sent).toHaveLength(count + 1);
+    const alert = sent.at(-1)!;
+    expect(
+      (
+        await e.DB.prepare(
+          "SELECT page,listing,message,state FROM alerts",
+        ).all()
+      ).results,
+    ).toEqual([
+      {
+        page: home.id,
+        listing: "test:a",
+        message: alert.message,
+        state: "sent",
+      },
+    ]);
+    const vote = home.id + ":5";
+    expect(alert.buttons).toContain(vote);
+    state.allowRating = true;
+    e.RATING_PROPERTY = "Owner vote";
+    await click(vote, alert.message - 1);
+    expect(state.patches).toEqual([]);
+    await click(vote, alert.message);
+    expect(state.patches).toEqual([
+      { page: home.id, properties: { "Owner vote": { number: 5 } } },
+    ]);
+    discover("a", start + 1);
+    home.properties.Rent.number++;
+    await tick();
+    expect(sent).toHaveLength(count + 1);
+    expect(home.properties["First seen"]).toEqual(original["First seen"]);
+    const { scanHealth } = await import("../src/metrics.ts");
+    expect(await scanHealth(e.DB, start)).toMatchObject({
+      totals: {
+        regular: { claimed: 1, accepted: 1 },
+        summary: { claimed: 1, accepted: 1 },
+      },
+    });
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("scheduled diagnostics require owner and group and reveal only counters", async () => {
+  const { send, sent, calls, e, tick } = await setup();
+  await e.DB.exec("DELETE FROM scan_history");
+  await send("/scans", 450, 2);
+  await send("/scans", 451, 1, -1);
+  expect(calls).toEqual([]);
+  await tick();
+  await send("/scans", 452);
+  expect(sent.at(-1)?.text).toContain("Scheduled scans");
+  expect(sent.at(-1)?.text).not.toMatch(/Example|test:a|secret/);
 });
