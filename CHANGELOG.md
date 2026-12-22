@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/mkayander/RentSwoop/compare/v1.10.0...v1.11.0) (2026-12-22)
+
+
+### Features
+
+* explain verified alert gaps and safeguard review and intake decisions ([ac79514](https://github.com/mkayander/RentSwoop/commit/ac7951406db76cb0232e56192e94d9bf303ce17a)), refs [#67](https://github.com/mkayander/RentSwoop/issues/67) [#68](https://github.com/mkayander/RentSwoop/issues/68) [#69](https://github.com/mkayander/RentSwoop/issues/69) [#70](https://github.com/mkayander/RentSwoop/issues/70) [#71](https://github.com/mkayander/RentSwoop/issues/71) [#72](https://github.com/mkayander/RentSwoop/issues/72) [#73](https://github.com/mkayander/RentSwoop/issues/73) [#74](https://github.com/mkayander/RentSwoop/issues/74) [#75](https://github.com/mkayander/RentSwoop/issues/75)
+
 ## [1.10.0](https://github.com/mkayander/RentSwoop/compare/v1.9.0...v1.10.0) (2026-12-22)
 
 
