@@ -292,3 +292,27 @@ test("RS2 and repeated machine markers remain hidden on Telegram results", async
   expect(await results(e, "marker", 0)).toEqual(detail);
   expect(summaries).toHaveLength(1);
 });
+
+test("late synchronization never takes over stale Working or replays a completed batch", async () => {
+  const { rows, summaries } = mock();
+  await reconcile(e);
+  expect(summaries).toEqual([]);
+  await enqueue(e, [a], "handoff");
+  await reconcile(e);
+  const record = rows.pop()!;
+  await reconcile(e);
+  rows.push({ ...record, state: "Working" });
+  await e.DB.prepare("UPDATE verification_batches SET created=?")
+    .bind(Date.now() - 2 * 86400000)
+    .run();
+  await Promise.all([reconcile(e), reconcile(e)]);
+  expect((await progress(e)).stalled).toBe(1);
+  expect(rows).toEqual([{ ...record, state: "Working" }]);
+  expect(summaries).toEqual([]);
+  rows[0].state = "Done";
+  await Promise.all([reconcile(e), reconcile(e)]);
+  expect(await enqueue(e, [a], "handoff")).toBe(0);
+  await reconcile(e);
+  expect(rows).toHaveLength(1);
+  expect(summaries).toHaveLength(1);
+});

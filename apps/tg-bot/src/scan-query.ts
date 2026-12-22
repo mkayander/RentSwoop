@@ -33,9 +33,13 @@ export function scanQuery(
 export class IncompleteInventory extends Error {}
 
 export async function apartments(
-  e: Pick<Env, "NOTION" | "NOTION_SOURCE" | "RATING_PROPERTY">,
+  e: Pick<
+    Env,
+    "NOTION" | "NOTION_SOURCE" | "RATING_PROPERTY" | "SEARCH_POLICY"
+  >,
   email = false,
   personalize = false,
+  facts = false,
 ) {
   const rows: Apartment[] = [];
   let cursor: string | undefined;
@@ -51,6 +55,9 @@ export async function apartments(
         e.NOTION_SOURCE +
         "/query?" +
         queryFields +
+        (facts || e.SEARCH_POLICY?.workspaceException
+          ? "&filter_properties=Housing%20facts"
+          : "") +
         (email ? "&filter_properties=Notes" : "") +
         (personalize
           ? "&filter_properties=" +
@@ -68,9 +75,10 @@ export async function apartments(
       },
     );
     rows.push(...data.results);
-    if (data.has_more === false) break;
+    if (data.has_more === false && !data.next_cursor) break;
     if (
       data.has_more !== true ||
+      typeof data.next_cursor !== "string" ||
       !data.next_cursor ||
       seen.has(data.next_cursor) ||
       seen.size >= 19

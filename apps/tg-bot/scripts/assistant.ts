@@ -18,6 +18,7 @@ import {
   shortlist,
   modelVersion,
 } from "@rentswoop/housing/ranking";
+import { promising, trial } from "@rentswoop/housing/promising";
 import { loadEvidence } from "../src/evidence.ts";
 import { telegramHealth, databaseHealth } from "./doctor.ts";
 import { listingMedia } from "../src/listing-media.ts";
@@ -120,6 +121,9 @@ export async function assistant(args: string[], now = Date.now()) {
       "office-minutes": { type: "string" },
       "beach-minutes": { type: "string" },
       limit: { type: "string" },
+      "workspace-exception": { type: "boolean" },
+      "fit-floor": { type: "string" },
+      cap: { type: "string" },
       query: { type: "string" },
       file: { type: "string" },
       start: { type: "string" },
@@ -141,6 +145,7 @@ export async function assistant(args: string[], now = Date.now()) {
       "compare",
       "recommend",
       "analyze",
+      "promising",
       "prepare",
       "preview",
       "status",
@@ -171,7 +176,7 @@ export async function assistant(args: string[], now = Date.now()) {
       : { NOTION_SOURCE: "fixture" };
     if (
       values.start !== undefined &&
-      (!["status", "prepare", "preview"].includes(mode) ||
+      (!["status", "promising", "prepare", "preview"].includes(mode) ||
         !/^\d{4}-\d{2}-\d{2}$/.test(values.start) ||
         !Number.isFinite(Date.parse(values.start)) ||
         new Date(values.start).toISOString().slice(0, 10) !== values.start)
@@ -180,6 +185,18 @@ export async function assistant(args: string[], now = Date.now()) {
     const baseline = { ...defaultPolicy, ...profile.SEARCH_POLICY };
     validatePolicy(baseline);
     const policy = { ...baseline };
+    if (values["workspace-exception"]) policy.workspaceException = true;
+    if (
+      mode === "promising" &&
+      (ids.length > 1 || values.query || (values.details && ids.length !== 1))
+    )
+      throw Error("Select a single ID for private details");
+    if (mode !== "promising" && (values.cap || values["fit-floor"]))
+      throw Error("Invalid trial options");
+    const options = trial(
+      Number(values["fit-floor"] ?? 75),
+      Number(values.cap ?? 3),
+    );
     for (const [flag, key] of [
       ["office-minutes", "officeMinutes"],
       ["beach-minutes", "beachMinutes"],
@@ -231,10 +248,39 @@ export async function assistant(args: string[], now = Date.now()) {
         }
       : undefined;
     stage = "Notion inventory";
-    const rows = source ? await apartments(source, false, true) : examples(now);
+    let incomplete = false;
+    const rows = source
+      ? await apartments(
+          source,
+          false,
+          true,
+          mode === "promising" || policy.workspaceException,
+        ).catch((error) => {
+          if (mode !== "promising") throw error;
+          incomplete = true;
+          return [];
+        })
+      : examples(now);
+    if (!source && mode === "promising")
+      for (const [i, row] of rows.entries()) {
+        row.id = String(i).repeat(32);
+        row.properties["Housing facts"] = {
+          rich_text: [
+            {
+              plain_text: JSON.stringify({
+                version: 1,
+                listing: "demo:" + i,
+                precision: "area",
+                basis: "Synthetic",
+                observed: new Date(now).toISOString(),
+              }),
+            },
+          ],
+        };
+      }
     stage = "verification queue";
     const evidence =
-      source && mode !== "preview"
+      source && !incomplete && mode !== "preview"
         ? await loadEvidence(source, rows, now)
         : undefined;
     if (
@@ -247,7 +293,10 @@ export async function assistant(args: string[], now = Date.now()) {
       );
     stage = "ranking";
     const ranked = rank(rows, policy, now, rating, evidence?.reviews);
-    if (ids.some((id) => ranked.filter((x) => x.id === id).length !== 1))
+    if (
+      !incomplete &&
+      ids.some((id) => ranked.filter((x) => x.id === id).length !== 1)
+    )
       throw Error("Missing or ambiguous selection");
     const filter = (items: Ranked[]) =>
       items.filter(
@@ -265,6 +314,18 @@ export async function assistant(args: string[], now = Date.now()) {
     const start = values.start ?? profile.START;
     const cutoff = start ? scanCutoff(start, now) : undefined;
     const since = cutoff ?? now - 7 * day;
+    const complete =
+      !incomplete &&
+      (!source || (evidence?.status === "ok" && !evidence.invalid));
+    const decisions =
+      mode === "promising"
+        ? promising(ranked, policy, now, since, options, complete)
+        : [];
+    const additional = decisions.filter((d) => d.status === "eligible");
+    const selectedTrial = additional.slice(0, options.cap);
+    const detail = values.details
+      ? decisions.find((d) => d.x.id === ids[0])
+      : undefined;
     const candidates =
       mode === "status" && evidence
         ? rows.filter((row) => alertFor(row, since, policy))
@@ -349,6 +410,64 @@ export async function assistant(args: string[], now = Date.now()) {
       preview:
         mode === "preview"
           ? preview(rows, snapshot, policy, now, cutoff, values.details)
+          : undefined,
+      promising:
+        mode === "promising"
+          ? {
+              source: source ? "notion" : "fixture",
+              observedAt: new Date(now).toISOString(),
+              since: new Date(since).toISOString(),
+              setupKnown: cutoff !== undefined,
+              policy,
+              options,
+              inventory: incomplete ? "incomplete" : "complete",
+              safety: source
+                ? evidence?.status === "ok"
+                  ? evidence.invalid
+                    ? "invalid"
+                    : "complete"
+                  : "unavailable"
+                : "fixture",
+              assessment:
+                !complete || !source || !cutoff || !additional.length
+                  ? "hold"
+                  : "evaluate",
+              delivery: "unknown",
+              ...(incomplete
+                ? {}
+                : {
+                    homes: decisions.length,
+                    regular: decisions.filter((d) => d.regular).length,
+                    additional: additional.length,
+                    withinCap: selectedTrial.length,
+                    deferred: decisions.filter((d) => d.status === "deferred")
+                      .length,
+                    rejected: decisions.filter((d) => d.status === "rejected")
+                      .length,
+                    blockers: counts(
+                      decisions
+                        .filter((d) => d.status === "rejected")
+                        .flatMap((d) => d.reasons),
+                    ),
+                    uncertainties: counts(
+                      decisions
+                        .filter((d) => !d.regular)
+                        .flatMap((d) => d.uncertainty),
+                    ),
+                    details: detail
+                      ? {
+                          listing: detail.x.id,
+                          fit: detail.x.score,
+                          status: detail.status,
+                          withinCap: selectedTrial.includes(detail),
+                          reasons: detail.reasons,
+                          uncertainty: detail.uncertainty,
+                          next: detail.next,
+                          estimates: detail.x.estimates,
+                        }
+                      : undefined,
+                  }),
+            }
           : undefined,
       preparation:
         mode === "prepare"
@@ -448,7 +567,11 @@ if (
 ) {
   try {
     const result = await assistant(process.argv.slice(2));
-    console.log(JSON.stringify(result.preparation ?? result.preview ?? result));
+    console.log(
+      JSON.stringify(
+        result.promising ?? result.preparation ?? result.preview ?? result,
+      ),
+    );
     if (
       result.diagnostics &&
       (result.diagnostics.telegram.status !== "ok" ||

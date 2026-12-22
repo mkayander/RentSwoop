@@ -1,3 +1,4 @@
+import { observationPlan, observations } from "./observations.ts";
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -158,12 +159,17 @@ if (
     const [mode, value, weekday, ...rest] = process.argv.slice(2);
     if (mode === "plan" && weekday && !rest.length)
       console.log(JSON.stringify(plan(value, Number(weekday)), null, 2));
-    else if (mode === "report" && value && !weekday) {
+    else if ((mode === "report" || mode === "plan-v2") && value && !weekday) {
       const file = statSync(value);
       requireValid(file.isFile() && file.size <= 262144);
+      const data = JSON.parse(readFileSync(value, "utf8"));
       console.log(
         JSON.stringify(
-          report(JSON.parse(readFileSync(value, "utf8")), Date.now()),
+          mode === "plan-v2"
+            ? observationPlan(data)
+            : data.version === 2
+              ? observations(data, Date.now())
+              : report(data, Date.now()),
         ),
       );
     } else throw Error("Invalid request");

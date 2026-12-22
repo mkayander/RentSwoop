@@ -141,3 +141,122 @@ test("fresh reads preserve manual fields, cost and unrelated blockers", () => {
     preview([row], { version: 1, records: [item] }, defaultPolicy, now, now),
   ).toThrow(/cohort/);
 });
+
+import {
+  journeyEvidence,
+  joinAssessments,
+  type Journey,
+} from "../src/evidence-import.ts";
+import type { LocationEvidence } from "../src/location.ts";
+test("verified UTC instants cross DST without wall-clock duration errors", () => {
+  const origins: LocationEvidence[] = [
+    { ...pin, source: "operator", precision: "building" },
+  ];
+  const profile = {
+    approved: true,
+    destination: "Office" as const,
+    limit: 50,
+    timeZone: "Europe/Madrid",
+    anchor: "arrival" as const,
+    window: "03:00-03:30",
+  };
+  const time = Date.parse("2026-03-29T01:15:00Z");
+  const observed = new Date(time).toISOString();
+  const trip: Journey = {
+    observed,
+    departure: "2026-03-29T00:45:00.000Z",
+    arrival: observed,
+    reference: "fixture",
+    destination: "Office",
+    mode: "car",
+    source: "measured",
+    minutes: 30,
+    direction: "outbound",
+    independent: true,
+    firstMile: true,
+    lastMile: true,
+    parking: true,
+  };
+  const office = journeyEvidence(origins, profile, trip, time);
+  expect(office.field).toBe("Office car");
+  const beach = journeyEvidence(
+    origins,
+    { ...profile, destination: "Beach" },
+    { ...trip, destination: "Beach", mode: "transit", waiting: true },
+    time,
+  );
+  expect(beach.field).toBe("Beach transit");
+  const data = {
+    ...item,
+    observed,
+    routes: { "Office car": office.value, "Beach transit": beach.value },
+  };
+  const fresh = {
+    ...row,
+    properties: {
+      ...row.properties,
+      "First seen": { date: { start: observed } },
+    },
+  };
+  expect(
+    preview([fresh], { version: 1, records: [data] }, defaultPolicy, time)
+      .possibleNewMatches,
+  ).toBe(1);
+  expect(journeyEvidence([], profile, trip, time).value).toBeUndefined();
+  expect(
+    journeyEvidence(origins, { ...profile, window: "02:00-03:00" }, trip, time)
+      .reason,
+  ).toBe("outside_window");
+  for (const failure of ["quota", "timeout"] as const)
+    expect(journeyEvidence(origins, profile, { failure }, time).reason).toBe(
+      failure,
+    );
+  for (const patch of [
+    { mode: "transit" as const },
+    { observed: item.observed },
+    { parking: false },
+    { lastMile: false },
+    { source: "estimate" as const },
+    { direction: "return" as const },
+  ])
+    expect(
+      journeyEvidence(origins, profile, { ...trip, ...patch }, time).value,
+    ).toBeUndefined();
+});
+test("synthetic assessment exports retain provenance, reject ambiguity and preserve supported facts", () => {
+  const prepared = { ...item, score: null };
+  const snapshot = { version: 1 as const, records: [prepared] };
+  const entry = {
+    listing: item.listing,
+    page: item.page,
+    score: { ...score, observed: item.observed, reference: "fixture" },
+  };
+  const join = (...records: unknown[]) =>
+    joinAssessments(snapshot, { version: 1, records }, now);
+  expect(() => join({})).toThrow("Invalid assessment identity");
+  const result = join(entry);
+  expect(result.accepted).toBe(1);
+  expect(
+    preview([row], result.snapshot, defaultPolicy, now).possibleNewMatches,
+  ).toBe(1);
+  expect(
+    joinAssessments(result.snapshot, { version: 1, records: [entry] }, now)
+      .reasons,
+  ).toEqual({ existing_assessment: 1 });
+  expect(join(entry, entry).reasons).toEqual({ ambiguous: 1 });
+  expect(join({ ...entry, page: "b" }).reasons).toEqual({
+    changed_identity: 1,
+  });
+  expect(join().reasons).toEqual({ missing: 1 });
+  for (const patch of [
+    { condition: { points: 23 } },
+    { reference: "" },
+    { observed: "2025-11-30T00:00:00.000Z" },
+    { value: 100 },
+    { source: "fit" },
+  ])
+    expect(
+      join({ ...entry, score: { ...entry.score, ...patch } }).deferred,
+    ).toBe(1);
+  expect(prepared.score).toBeNull();
+});

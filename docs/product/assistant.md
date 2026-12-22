@@ -87,3 +87,9 @@ Use **Follow-ups** on the Telegram dashboard or run `pnpm assistant follow-up`. 
 The ranking reads [RS2](verification.md#cost-and-lease-evidence-in-rs2) and uses explicit original terms for up to 24 hours after review, only for matching rent. Explicit listing numbers win and disagreements require review. A Done review with a clearly labelled legacy parking inclusion can also supply this component. New totals can exclude over-budget picks without changing alerts or listing fields. An unavailable rental is excluded. Historical restrictions remain visible when a later note is silent. Unknown terms in RS2 prevent the contact tier. Older records retain their original ranking rules and the follow-up list prompts for confirmation.
 
 Use **Rate homes** to browse unrated picks. Choose stars only for a genuine opinion, or skip. One or two stars remove the home from picks, three are neutral and four or five are positive. Refresh to see progress. The CLI command `pnpm assistant ratings` shows remaining candidates and feedback readiness. Neither CLI command records a vote.
+
+See [Promising alerts](promising.md) for a read-only comparison with regular alerts, private evaluation criteria, and the optional one-bedroom workspace exception.
+
+## Operational checks
+
+Use the [private acceptance checklist](acceptance.md) to trace a naturally occurring case. The paired owner can request `/scans` for aggregate scheduled health after the [scan history migration](../operations.md#private-scan-history). Compare [intake decisions](intake-decisions.md) and [photo compatibility](photo-contract.md) separately. For approved evidence see [deliberate application](field-preview.md#deliberate-application-of-blank-fields). The separate `pnpm apply-evidence` command defaults to dry run and never grants its own authorization.

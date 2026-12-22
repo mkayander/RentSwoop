@@ -1,3 +1,4 @@
+import { housingFacts } from "./layout.ts";
 import { reviewTerms, type Review } from "./evidence.ts";
 import {
   eligibilityBlockers,
@@ -123,6 +124,11 @@ function traits(
   const check = p.Check?.select?.name;
   const first = Date.parse(p["First seen"]?.date?.start ?? "");
   const gaps: string[] = [];
+  const layout =
+    beds === 1 && policy.workspaceException
+      ? housingFacts(row, now).layout
+      : undefined;
+  if (layout === "unknown") gaps.push("layout");
   if (partial) gaps.push("cost");
   if (policy.requirePets && pets !== "Allowed") gaps.push("pets");
   if (beds === null) gaps.push("beds");
@@ -184,6 +190,7 @@ function traits(
     review,
     estimates,
     risks: [...new Set(risks)],
+    layout,
     monthly,
     available,
     residential,
@@ -299,7 +306,12 @@ export function rank(
       blockers.push("over_budget");
     if (x.risks.includes("safety")) blockers.unshift("safety");
     if (x.risks.includes("unavailable")) blockers.push("unavailable");
-    if (x.beds !== null && x.beds < 2) blockers.push("beds");
+    if (
+      x.beds !== null &&
+      x.beds < 2 &&
+      (!x.layout || x.layout === "unsuitable")
+    )
+      blockers.push("beds");
     if (
       [
         "Rent",
@@ -368,6 +380,10 @@ function labels(language: Language): Record<string, string> {
     space: t("space", "площадь и спальни"),
     access: t("public transit", "транспорт"),
     parking: t("parking", "парковка"),
+    layout: t(
+      "Can a desk fit in both the living room and separate bedroom?",
+      "Поместится ли стол и в гостиной, и в отдельной спальне?",
+    ),
     beds: t("bedrooms", "спальни"),
     area: t("usable area", "полезная площадь"),
     verification: t("source", "источник"),
@@ -530,6 +546,11 @@ export function rankingText(
       "/100 · " +
       confidence +
       t(" confidence", " уверенность"),
+    x.layout === "suitable" &&
+      t(
+        "Two separate desk spaces confirmed",
+        "Подтверждены два отдельных рабочих места",
+      ),
     strengths.length && "✅ " + strengths.join(" · "),
     !i && view !== "deck" && lead,
     route(x, "office") + "\n" + route(x, "beach"),
@@ -617,6 +638,7 @@ export function questions(x: Ranked) {
         : []),
       ...(x.monthly.fees === null ? ["fees"] : []),
       ...(x.monthly.parking === null ? ["parking"] : []),
+      ...(x.layout === "unknown" ? ["layout"] : []),
       ...(x.gaps.includes("pets") ? ["pets"] : []),
     ]),
   ];
@@ -632,6 +654,8 @@ export function draftQuestions(x: Ranked) {
     fees: "¿Qué gastos mensuales obligatorios hay además de la renta, incluida la comunidad?",
     parking: "¿La plaza está incluida o cuánto cuesta al mes?",
     pets: "¿Se admiten mascotas?",
+    layout:
+      "¿Hay espacio para un escritorio tanto en el salón como en un dormitorio separado?",
     sale: "¿Se ofrece en alquiler o solo en venta?",
     company: "¿Puede firmar una persona física?",
     habitability: "¿Tiene cédula de habitabilidad vigente?",

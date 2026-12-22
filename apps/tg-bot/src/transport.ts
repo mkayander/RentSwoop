@@ -17,6 +17,10 @@ export type Env = {
   REVIEW_UTC?: string;
   VERIFICATION_SOURCE?: string;
   WITHDRAWAL_GUARD?: string;
+  PROMISING?: "on" | "off";
+  PROMISING_FLOOR?: string;
+  PROMISING_CAP?: string;
+  PROMISING_ZONE?: string;
   START: string;
 };
 function outbound(
@@ -48,6 +52,11 @@ export function checkTransport() {
 const failures = new WeakMap<Error, string>();
 export function failureCategory(error: unknown) {
   if (!(error instanceof Error)) return "worker";
+  if (
+    error.message === "Incomplete inventory" ||
+    error.message === "Incomplete lead list"
+  )
+    return "notion";
   if (error.message === "Withdrawal check unavailable")
     return "verification queue";
   if (error.message.startsWith("D1_")) return "d1";
@@ -57,7 +66,11 @@ export function failureCategory(error: unknown) {
     )
   )
     return "configuration";
-  if (/^(Delivery needs review|Telegram )/.test(error.message))
+  if (
+    /^(Delivery needs review|Summary delivery needs review|Telegram )/.test(
+      error.message,
+    )
+  )
     return "telegram";
   return failures.get(error) ?? "worker";
 }
