@@ -30,6 +30,8 @@ export function scanQuery(
   };
 }
 
+export class IncompleteInventory extends Error {}
+
 export async function apartments(
   e: Pick<Env, "NOTION" | "NOTION_SOURCE" | "RATING_PROPERTY">,
   email = false,
@@ -66,9 +68,14 @@ export async function apartments(
       },
     );
     rows.push(...data.results);
-    if (!data.has_more) break;
-    if (!data.next_cursor || seen.has(data.next_cursor) || seen.size >= 19)
-      throw Error("Incomplete lead list");
+    if (data.has_more === false) break;
+    if (
+      data.has_more !== true ||
+      !data.next_cursor ||
+      seen.has(data.next_cursor) ||
+      seen.size >= 19
+    )
+      throw new IncompleteInventory("Incomplete lead list");
     cursor = data.next_cursor;
     seen.add(cursor);
   } while (cursor);

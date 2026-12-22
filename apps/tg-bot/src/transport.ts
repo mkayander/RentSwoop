@@ -16,6 +16,7 @@ export type Env = {
   EMAIL_REVIEW_UTC?: string;
   REVIEW_UTC?: string;
   VERIFICATION_SOURCE?: string;
+  WITHDRAWAL_GUARD?: string;
   START: string;
 };
 function outbound(
@@ -47,6 +48,8 @@ export function checkTransport() {
 const failures = new WeakMap<Error, string>();
 export function failureCategory(error: unknown) {
   if (!(error instanceof Error)) return "worker";
+  if (error.message === "Withdrawal check unavailable")
+    return "verification queue";
   if (error.message.startsWith("D1_")) return "d1";
   if (
     /^(Check group membership|Expected the paired private group|Invalid start date)$/.test(

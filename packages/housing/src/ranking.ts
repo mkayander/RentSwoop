@@ -1,4 +1,4 @@
-import type { Review } from "./evidence.ts";
+import { reviewTerms, type Review } from "./evidence.ts";
 import {
   eligibilityBlockers,
   type Apartment,
@@ -38,25 +38,9 @@ function traits(
   const storedFees = number("Fees");
   const garage = p.Garage?.select?.name;
   const storedParking = garage === "Included" ? 0 : number("Parking");
-  const fresh = review && review.at <= now && now - review.at <= day;
-  const risks = [...(review?.risks ?? [])];
-  const original = fresh ? review.original : undefined;
-  const matching =
-    original?.rent === rent &&
-    !risks.some((k) => ["duplicate", "sale", "conflict"].includes(k))
-      ? original
-      : undefined;
-  if (original && original.rent !== rent) risks.push("price_changed");
-  if (review?.original && !fresh) risks.push("stale_terms");
-  const resolved = matching?.resolved ?? [];
-  for (const k of review?.prior ?? []) {
-    if (
-      k === "unavailable" ? matching?.available !== true : !resolved.includes(k)
-    )
-      risks.push(k);
-  }
+  const { fresh, risks, matching } = reviewTerms(review, rent, now);
   const offeredParking =
-    matching?.parking ?? (fresh && review.includedParking ? 0 : undefined);
+    matching?.parking ?? (fresh && review?.includedParking ? 0 : undefined);
   if (
     offeredParking !== undefined &&
     ((storedParking !== null && storedParking !== offeredParking) ||
@@ -313,6 +297,7 @@ export function rank(
       !blockers.includes("over_budget")
     )
       blockers.push("over_budget");
+    if (x.risks.includes("safety")) blockers.unshift("safety");
     if (x.risks.includes("unavailable")) blockers.push("unavailable");
     if (x.beds !== null && x.beds < 2) blockers.push("beds");
     if (
@@ -392,6 +377,7 @@ function labels(language: Language): Record<string, string> {
     habitability: t("habitability certificate missing", "нет cédula"),
     contract: t("lease restrictions", "условия договора"),
     duplicate: t("possible duplicate", "возможный дубль"),
+    safety: t("safety warning · do not contact", "опасность · не связываться"),
     conflict: t("conflicting evidence", "противоречия"),
     lease_unknown: t("residential lease", "договор для проживания"),
     stale_terms: t("refresh terms", "обновить условия"),
@@ -637,6 +623,8 @@ export function questions(x: Ranked) {
 }
 
 export function draftQuestions(x: Ranked) {
+  if (x.blockers.includes("safety") || x.blockers.includes("unavailable"))
+    return [];
   const prompts: Record<string, string> = {
     availability: "¿Sigue disponible para alquilar?",
     lease_unknown:

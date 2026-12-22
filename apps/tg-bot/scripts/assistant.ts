@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
+  alertFor,
   defaultPolicy,
   type SearchPolicy,
   type Apartment,
@@ -20,7 +21,14 @@ import {
 import { loadEvidence } from "../src/evidence.ts";
 import { telegramHealth, databaseHealth } from "./doctor.ts";
 import { listingMedia } from "../src/listing-media.ts";
-import { apartments } from "../src/scan-query.ts";
+import { preview } from "@rentswoop/housing/preview";
+import { verifiedReport } from "@rentswoop/housing/verified";
+import { renderVerified } from "@rentswoop/housing/dashboard";
+import {
+  apartments,
+  scanCutoff,
+  IncompleteInventory,
+} from "../src/scan-query.ts";
 import { credentialStore } from "./credentials.ts";
 import { validatePolicy } from "./policy.ts";
 import { isScanProperty } from "../src/notion-schema.ts";
@@ -47,6 +55,7 @@ function examples(now: number): Apartment[] {
   }));
 }
 type Profile = {
+  START?: string;
   NOTION_SOURCE: string;
   VERIFICATION_SOURCE?: string;
   RATING_PROPERTY?: string;
@@ -111,6 +120,8 @@ export async function assistant(args: string[], now = Date.now()) {
       "beach-minutes": { type: "string" },
       limit: { type: "string" },
       query: { type: "string" },
+      file: { type: "string" },
+      start: { type: "string" },
     },
   });
   const limit = Number(
@@ -129,6 +140,7 @@ export async function assistant(args: string[], now = Date.now()) {
       "compare",
       "recommend",
       "analyze",
+      "preview",
       "status",
       "doctor",
       "follow-up",
@@ -147,6 +159,14 @@ export async function assistant(args: string[], now = Date.now()) {
     const profile: Profile = values.live
       ? JSON.parse(readFileSync("wrangler.live.json", "utf8")).vars
       : { NOTION_SOURCE: "fixture" };
+    if (
+      values.start !== undefined &&
+      (!["status", "preview"].includes(mode) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(values.start) ||
+        !Number.isFinite(Date.parse(values.start)) ||
+        new Date(values.start).toISOString().slice(0, 10) !== values.start)
+    )
+      throw Error("Invalid setup date");
     const baseline = { ...defaultPolicy, ...profile.SEARCH_POLICY };
     validatePolicy(baseline);
     const policy = { ...baseline };
@@ -172,6 +192,22 @@ export async function assistant(args: string[], now = Date.now()) {
       policy.budget <= 0
     )
       throw Error("Invalid profile");
+    let snapshot: unknown;
+    if (mode === "preview") {
+      if (
+        !values.file ||
+        ids.length ||
+        Object.keys(values).some(
+          (key) => !["live", "details", "file", "start"].includes(key),
+        )
+      )
+        throw Error("Select an evidence file");
+      const file = statSync(values.file);
+      if (!file.isFile() || file.size > 262144)
+        throw Error("Invalid evidence file");
+      snapshot = JSON.parse(readFileSync(values.file, "utf8"));
+    } else if (values.file !== undefined)
+      throw Error("Unexpected evidence file");
     stage = "Notion credentials";
     const source = values.live
       ? {
@@ -187,7 +223,10 @@ export async function assistant(args: string[], now = Date.now()) {
     stage = "Notion inventory";
     const rows = source ? await apartments(source, false, true) : examples(now);
     stage = "verification queue";
-    const evidence = source ? await loadEvidence(source, rows) : undefined;
+    const evidence =
+      source && mode !== "preview"
+        ? await loadEvidence(source, rows, now)
+        : undefined;
     stage = "ranking";
     const ranked = rank(rows, policy, now, rating, evidence?.reviews);
     if (ids.some((id) => ranked.filter((x) => x.id === id).length !== 1))
@@ -205,6 +244,23 @@ export async function assistant(args: string[], now = Date.now()) {
       );
     const matches = filter(ranked);
     const picks = shortlist(matches);
+    const start = values.start ?? profile.START;
+    const cutoff = start ? scanCutoff(start, now) : undefined;
+    const since = cutoff ?? now - 7 * day;
+    const candidates =
+      mode === "status" && evidence
+        ? rows.filter((row) => alertFor(row, since, policy))
+        : undefined;
+    const verified =
+      mode === "status"
+        ? verifiedReport(
+            ids.length || values.query ? matches.map((x) => x.row) : rows,
+            picks,
+            policy,
+            now,
+            cutoff,
+          )
+        : undefined;
     const before =
       mode === "what-if"
         ? shortlist(
@@ -272,15 +328,43 @@ export async function assistant(args: string[], now = Date.now()) {
       source: values.live ? "notion" : "fixture",
       modelVersion,
       diagnostics,
+      preview:
+        mode === "preview"
+          ? preview(rows, snapshot, policy, now, cutoff, values.details)
+          : undefined,
+      shadow:
+        candidates && evidence
+          ? {
+              setupKnown: cutoff !== undefined,
+              matches: candidates.length,
+              held:
+                evidence.status === "ok"
+                  ? candidates.filter((row) => evidence.withdrawals.has(row.id))
+                      .length
+                  : null,
+              deferred: evidence.status === "ok" ? 0 : candidates.length,
+            }
+          : undefined,
       queue: evidence
         ? {
             status: evidence.status,
+            formats: evidence.formats,
             total: evidence.status === "ok" ? evidence.total : null,
             pending: evidence.status === "ok" ? evidence.pending : null,
             invalid: evidence.status === "ok" ? evidence.invalid : null,
           }
         : undefined,
       coverage: stats,
+      verified: verified && {
+        ...verified.summary,
+        details: values.details
+          ? verified.details.slice(0, limit).map((item, i) => ({
+              ...item,
+              text: renderVerified(verified, policy, i),
+            }))
+          : undefined,
+        truncated: values.details ? verified.details.length > limit : undefined,
+      },
       baselineEligible: before?.length,
       active: rows.length,
       matched: matches.length,
@@ -336,6 +420,10 @@ export async function assistant(args: string[], now = Date.now()) {
           }),
     };
   } catch (error) {
+    if (mode === "status" && error instanceof IncompleteInventory)
+      throw new DiagnosticFailure(
+        "Incomplete report. Notion inventory pagination failed.",
+      );
     if (mode === "doctor")
       throw new DiagnosticFailure("Unable to check " + stage + ".");
     throw error;
@@ -347,7 +435,7 @@ if (
 ) {
   try {
     const result = await assistant(process.argv.slice(2));
-    console.log(JSON.stringify(result));
+    console.log(JSON.stringify(result.preview ?? result));
     if (
       result.diagnostics &&
       (result.diagnostics.telegram.status !== "ok" ||

@@ -1,3 +1,4 @@
+import type { VerifiedReport } from "./verified.ts";
 import {
   eligibilityBlockers,
   type Apartment,
@@ -200,8 +201,7 @@ export function renderDashboard(
     blocked = t("Blocked", "Заблокировано");
   if (view === "status")
     return [
-      t("Rental review", "Проверка объявлений"),
-      t("Verified in window", "Проверено за период") + " · " + d.verified,
+      t("Pending and blocked listings", "Ожидающие и заблокированные"),
       pending + " · " + d.pending,
       blocked + " · " + d.blocked,
       t("Due within 24 hours", "Истекает за 24 ч") + " · " + d.urgent,
@@ -292,4 +292,103 @@ export function renderDashboard(
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+const reasonLabels: Record<string, [string, string]> = {
+  score_missing: ["Missing external Score", "Нет внешнего Score"],
+  score_invalid: ["Invalid Score", "Ошибка в Score"],
+  score_too_low: ["Low Score", "Низкий Score"],
+  office_missing: ["Office route missing", "Нет пути до офиса"],
+  office_too_far: ["Office too far", "Далеко до офиса"],
+  beach_missing: ["Beach route missing", "Нет пути до пляжа"],
+  beach_too_far: ["Beach too far", "Далеко до пляжа"],
+  invalid_rent: ["Rent missing or invalid", "Нет цены или цена неверна"],
+  over_budget: ["Over budget", "Выше бюджета"],
+  invalid_identity: [
+    "Check title, ID and URL",
+    "Проверьте название, ID и ссылку",
+  ],
+  garage_conflict: ["Parking conflict", "Противоречие по парковке"],
+  pets_forbidden: ["Pets forbidden", "Нельзя с питомцами"],
+};
+
+export function renderVerified(
+  report: VerifiedReport,
+  policy: SearchPolicy,
+  index?: number,
+) {
+  const language = policy.language === "ru" ? 1 : 0;
+  const t = (en: string, ru: string) => (language ? ru : en);
+  const { summary, details } = report;
+  const { outcomes, excluded } = summary;
+  const reason = (k: string) => reasonLabels[k][language];
+  const title = t(
+    "Verified · regular alerts",
+    "Проверено · обычные уведомления",
+  );
+  const outcomesText = {
+    match: t("Match", "Подходит"),
+    missing: t("Evidence missing", "Мало данных"),
+    failed: t("Known failure", "Не подходит"),
+  };
+  if (index !== undefined) {
+    const item = details[index];
+    if (!item)
+      return t(
+        "No current Verified homes.",
+        "Нет актуальных проверенных квартир.",
+      );
+    return [
+      title + " · " + (index + 1) + "/" + details.length,
+      "Listing ID · " + (compact(item.listing) || "?"),
+      outcomesText[item.outcome] +
+        (item.pick ? t(" · Ranked pick", " · В подборке") : ""),
+      ...item.blockers.map((k) => "• " + reason(k)),
+      "👉 " +
+        (item.next === "eligible"
+          ? t(
+              "Check delivery history separately",
+              "Отдельно проверьте историю отправки",
+            )
+          : item.next === "missing_input" &&
+              item.blockers.includes("score_missing")
+            ? t(
+                "Request an independent Score assessment",
+                "Запросите независимую оценку Score",
+              )
+            : actions[item.next][language]),
+      t(
+        "Estimates and ratings cannot fill Score or route fields.",
+        "Оценки владельца и прогнозы не заменяют Score и маршруты.",
+      ),
+    ].join("\n");
+  }
+  return [
+    title + " · " + summary.current,
+    summary.observedAt.slice(0, 16).replace("T", " ") + " UTC",
+    ...(["match", "missing", "failed"] as const).map(
+      (k) => outcomesText[k] + " · " + outcomes[k],
+    ),
+    t(
+      "Verified picks without a match",
+      "В подборке без допуска к уведомлениям",
+    ) +
+      " · " +
+      summary.picksWithoutMatch,
+    ...Object.entries(summary.reasons).map(
+      ([k, n]) => "• " + reason(k) + " · " + n,
+    ),
+    t("Missing date / invalid / future", "Нет даты / ошибка / в будущем") +
+      " · " +
+      [excluded.missing, excluded.invalid, excluded.future].join(" / "),
+    t("Before setup / expired", "До запуска / срок истёк") +
+      " · " +
+      (summary.setupKnown ? excluded.beforeSetup : "?") +
+      " / " +
+      excluded.expired,
+    t(
+      "Claims and deliveries unchecked.",
+      "Резервирование и отправка не проверялись.",
+    ),
+  ].join("\n");
 }

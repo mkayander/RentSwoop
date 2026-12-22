@@ -3,7 +3,9 @@ import { notion, type Env } from "./transport.ts";
 
 export function coverPhoto(row: Apartment) {
   const url = row.properties["Photo URL"]?.url;
-  const id = row.properties["Listing ID"]?.rich_text?.[0]?.plain_text;
+  const id = row.properties["Listing ID"]?.rich_text
+    ?.map((part) => part.plain_text)
+    .join("");
   if (typeof url !== "string" || url.length > 1024 || url.includes(".."))
     return;
   if (
@@ -11,13 +13,37 @@ export function coverPhoto(row: Apartment) {
     /^https:\/\/img\d+\.idealista\.com\/blur\/[\w./-]+\.jpe?g$/i.test(url)
   )
     return url;
-  if (
-    id?.startsWith("fotocasa:") &&
-    /^https:\/\/static\.fotocasa\.es\/images\/ads\/[a-f0-9-]{36}\?rule=web_\d+x\d+_jpg_\d+$/i.test(
+  if (!id || !/^fotocasa:[1-9]\d*$/.test(id)) return;
+  // Match the raw input so URL normalization cannot erase traversal or ports.
+  const match =
+    /^https:\/\/static\.fotocasa\.es\/images\/(?:ads\/[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}|anuncio\/(\d{4})\/(\d{2})\/(\d{2})\/([1-9]\d*)\/[1-9]\d*\.jpg)\?rule=(?:web_(\d{1,4})x(\d{1,4})_jpg_(\d{1,3})|f_640x480_jpg_70)$/i.exec(
       url,
+    );
+  if (!match) return;
+  const [, year, month, day, listing, width, height, quality] = match;
+  if (
+    width &&
+    !(
+      +width >= 1 &&
+      +width <= 4096 &&
+      +height >= 1 &&
+      +height <= 4096 &&
+      +quality >= 1 &&
+      +quality <= 100
     )
   )
-    return url;
+    return;
+  if (listing) {
+    const date = [year, month, day].join("-");
+    if (
+      id !== "fotocasa:" + listing ||
+      +year < 1 ||
+      !Number.isFinite(Date.parse(date)) ||
+      new Date(date).toISOString().slice(0, 10) !== date
+    )
+      return;
+  }
+  return url;
 }
 
 const compact = (id: string) => id.replaceAll("-", "").toLowerCase();

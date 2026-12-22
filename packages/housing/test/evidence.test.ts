@@ -107,3 +107,26 @@ test("copies and blocked sources cannot certify new facts", () => {
     "lease_unknown",
   ]);
 });
+
+test("RS2 requires a summary and one marker ahead of any source lines", () => {
+  const marker = 'RS2:{"r":[]}';
+  for (const body of [
+    marker,
+    "Facts\nSource: url\n" + marker,
+    "Facts\n" + marker + "\nSecond summary",
+    "Facts\n" + marker + "\n" + marker,
+    "Facts\n" + marker + '\nRS2 :{"r":[]}',
+    'Facts\nRS2:{"o":[39,12],"r":[]}',
+  ]) {
+    const review = parseReview(body, 0, "Done");
+    expect(review.format).toBe("malformed");
+    expect(review.body).not.toContain("RS2");
+  }
+  expect(
+    parseReview('Public copy\nRS2:{"r":["availability"]}', 0, "Blocked"),
+  ).toMatchObject({
+    format: "rs2",
+    original: undefined,
+    risks: ["availability", "lease_unknown"],
+  });
+});

@@ -10,6 +10,7 @@ Use the current default branch for operational guidance. For work on a specific 
 - **Find, compare or recommend homes.** Read the [rental assistant skill](skills/rentswoop/SKILL.md) and [assistant guide](docs/product/assistant.md). Use the operator's private search profile and current preferences. Keep personal details and workspace identifiers outside the repository.
 - **Inspect a listing or review a batch.** Follow the [verification protocol](docs/product/verification.md) and [recovery guide](docs/product/recovery.md). Distinguish an immediate read-only check from a request to enqueue or process reviews. Keep review results separate from listing facts. Leave group summaries to the Worker.
 - **Trace missing listings or alerts.** Check the [Notion schema](docs/notion.md) and [operations guide](docs/operations.md). Trace the relevant stages from the configured importer through Notion, matching and delivery. Check existing automations before adding jobs or replaying events.
+- **Prepare evidence and measure intake.** Use the [read-only field preview](docs/product/field-preview.md), [reconciliation runbook](docs/product/reconciliation.md) and [discovery pilot](docs/product/discovery-pilot.md). Keep rehearsal data synthetic. A live cadence change requires separate approval.
 - **Change the product.** Follow the engineering instructions below. Consult the [setup guide](docs/setup.md) for new installations and the operations guide for existing deployments.
 
 ### Working with live data

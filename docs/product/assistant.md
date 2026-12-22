@@ -41,6 +41,14 @@ Use **today** for “What should we look at today?” or “Что сегодн�
 
 **What-if** reranks the same snapshot with temporary overrides. Use --budget for an absolute ceiling or --budget-delta for a change in euros. Set --office-minutes or --beach-minutes to a whole number. Check entered, left and previousTop in private details. A better provisional score may leave eligibility unchanged.
 
+### Verified alert eligibility
+
+Run `pnpm assistant status --live` for aggregate counts or open **Verified alerts / Проверенные** in the [owner dashboard](verification.md#button-navigation). The `verified` report timestamps the observation and applies the regular matcher to active Verified homes in the last seven days, including the exact deadline. Telegram also uses the deployed start date. The CLI cannot retrieve that secret. If the private profile lacks START, supply `--start YYYY-MM-DD` to match setup. Otherwise `setupKnown: false` marks the rolling-window estimate. Missing, invalid, future, expired and recent pre-setup dates are reported separately.
+
+Each current home is a match, missing evidence or a known failure. Known failures take precedence. Counts under `reasons` overlap so a single home can lack Score and both routes. Confirmed travel by one mode per enabled destination suffices. Unknown fees or parking leave a price floor. External Score is independent of fit and owner ratings. `picksWithoutMatch` counts current Verified picks missing regular eligibility, even if a review supplied estimated routes. Matches include previous deliveries. No claim or delivery is inferred.
+
+Use `--details` privately to see the per-home blockers and next action, optionally selecting exact IDs or raising `--limit`. A partial inventory fails the report. An unavailable queue leaves regular eligibility intact and forces ranking to use listing fields alone. A follow-up review can provide advice without changing stored evidence.
+
 ### Diagnostics
 
 **Doctor** runs offline with fictional inventory by default. With --live it validates the local profile, queries Notion, reads Telegram getWebhookInfo and uses Wrangler for a single aggregate D1 SELECT. It needs operator access to those services. It reports no tokens, webhook addresses or listing identities. A Telegram error in the past hour can reflect a recovered incident. D1 stalled counts jobs outstanding for at least 24 hours. Access failures from the operator account do not prove a Worker outage. When queue access is unavailable, counts from that source are unknown and decisions fall back to listing fields.

@@ -2,6 +2,7 @@ import type { Apartment, SearchPolicy } from "@rentswoop/housing";
 import {
   inheritRisks,
   parseReview,
+  reviewTerms,
   type Review,
 } from "@rentswoop/housing/evidence";
 import { rank } from "@rentswoop/housing/ranking";
@@ -31,8 +32,10 @@ async function pages<T>(e: Source, path: string, query: object) {
       has_more: boolean;
       next_cursor: string | null;
     } = await notion(e, path, { ...query, page_size: 100, start_cursor });
+    if (!Array.isArray(page.results) || page.results.length > 100) break;
     all.push(...page.results);
-    if (page.has_more === false) return all;
+    if (page.has_more === false && !page.next_cursor) return all;
+    if (page.has_more !== true || typeof page.next_cursor !== "string") break;
     if (!page.next_cursor || cursors.has(page.next_cursor)) break;
     start_cursor = page.next_cursor;
     cursors.add(start_cursor);
@@ -51,9 +54,11 @@ async function discover(e: Source) {
 }
 const plain = (parts?: { plain_text: string }[]) =>
   parts?.map((p) => p.plain_text).join("") ?? "";
-function collect(rows: Apartment[], records: RecordPage[]) {
+function collect(rows: Apartment[], records: RecordPage[], now: number) {
+  const formats = { legacy: 0, rs1: 0, rs2: 0, malformed: 0, missing: 0 };
   const reviews = new Map<string, Review>();
-  const created = new Map<string, number>();
+  // Index once for the scan, including inventory pages not yet fetched.
+  const history = new Map<string, { time: number; review: Review }[]>();
   const counts = new Map<string, number>();
   const request = (row: Apartment) => plain(row.properties.Request?.title);
   for (const row of records)
@@ -66,6 +71,7 @@ function collect(rows: Apartment[], records: RecordPage[]) {
       (Date.parse(a.created_time) || 0) - (Date.parse(b.created_time) || 0),
   )) {
     const p = row.properties;
+    if (!fields.every((field) => p[field])) throw Error("Incomplete queue");
     const state = p.State?.select?.name;
     const page = plain(p.Apartment?.rich_text);
     const batch = plain(p.Batch?.rich_text);
@@ -91,43 +97,73 @@ function collect(rows: Apartment[], records: RecordPage[]) {
       continue;
     }
     if (state === "Failed" || state === "Expired") continue;
-    if (
-      !state ||
-      !["Blocked", "Manual", "Done"].includes(state) ||
-      !body ||
-      body.length > 4000
-    ) {
+    if (row.archived || row.in_trash) continue;
+    if (!state || !["Blocked", "Manual", "Done"].includes(state)) {
       invalid++;
       continue;
     }
-    if (!target || row.archived || row.in_trash) continue;
+    if (!body || body.length > 4000) {
+      formats[body ? "malformed" : "missing"]++;
+      invalid++;
+      continue;
+    }
     const review = parseReview(
       body,
       Date.parse(row.last_edited_time) || time,
       state,
     );
+    formats[review.format ?? "legacy"]++;
     if (review.malformed) invalid++;
-    if (time > (created.get(page) ?? -Infinity)) {
-      const previous = reviews.get(target.id);
-      reviews.set(
-        target.id,
-        previous ? inheritRisks(review, previous) : review,
-      );
-      created.set(page, time);
-    } else if (time === created.get(page)) {
-      reviews.delete(target.id);
-      invalid++;
+    const key = page + ":" + id;
+    const entries = history.get(key) ?? [];
+    entries.push({ time, review });
+    history.set(key, entries);
+  }
+  const latest = new Map<string, Review>();
+  for (const [key, entries] of history) {
+    for (const [i, { time, review }] of entries.entries()) {
+      if (entries[i - 1]?.time === time || entries[i + 1]?.time === time) {
+        if (entries[i - 1]?.time === time) invalid++;
+        continue;
+      }
+      const previous = latest.get(key);
+      latest.set(key, previous ? inheritRisks(review, previous) : review);
     }
+  }
+  const lookup = (row: Apartment) =>
+    latest.get(
+      normalize(row.id) +
+        ":" +
+        plain(row.properties["Listing ID"]?.rich_text).trim(),
+    );
+  const held = (row: Apartment) =>
+    reviewTerms(
+      lookup(row),
+      row.properties.Rent?.number ?? null,
+      now,
+    ).risks.includes("unavailable");
+  const withdrawals = new Set<string>();
+  for (const row of rows) {
+    const review = lookup(row);
+    if (review) reviews.set(row.id, review);
+    if (held(row)) withdrawals.add(row.id);
   }
   return {
     status: "ok" as const,
     reviews,
+    withdrawals,
+    held,
+    formats,
     total: records.length,
     pending,
     invalid,
   };
 }
-export async function loadEvidence(e: Source, rows: Apartment[]) {
+export async function loadEvidence(
+  e: Source,
+  rows: Apartment[],
+  now = Date.now(),
+) {
   try {
     const source = e.VERIFICATION_SOURCE ?? (await discover(e));
     if (
@@ -145,11 +181,14 @@ export async function loadEvidence(e: Source, rows: Apartment[]) {
         "data_sources/" + source + "/query?" + query,
         {},
       ),
+      now,
     );
   } catch {
     return {
       status: "unavailable" as const,
       reviews: new Map<string, Review>(),
+      withdrawals: new Set<string>(),
+      formats: null,
       total: 0,
       pending: 0,
       invalid: 0,
@@ -161,10 +200,11 @@ export async function rankedInventory(
   rows: Apartment[],
   policy: SearchPolicy,
   now: number,
+  snapshot?: Awaited<ReturnType<typeof loadEvidence>>,
 ) {
-  const evidence = e.VERIFICATION_SOURCE
-    ? await loadEvidence(e, rows)
-    : undefined;
+  const evidence =
+    snapshot ??
+    (e.VERIFICATION_SOURCE ? await loadEvidence(e, rows, now) : undefined);
   return rank(
     rows,
     policy,
