@@ -1,6 +1,6 @@
 ---
 name: rentswoop
-description: Use for RentSwoop rental searches, apartment checks, commute estimates, scoring, comparisons, shortlist recommendations, daily decisions, what-if scenarios and search status. Handles natural requests in English or Russian such as подбери квартиры, проверь объявление сравни варианты, что сегодня появилось интересного or что если поднять бюджет.
+description: Use for RentSwoop rental searches, apartment checks, commute estimates, scoring, comparisons, shortlist recommendations, owner ratings, monthly fees and rental terms, daily decisions, what-if scenarios and search status. Handles natural requests in English or Russian such as подбери квартиры, проверь объявление сравни варианты, что сегодня появилось интересного or что если поднять бюджет.
 ---
 
 # RentSwoop
@@ -15,6 +15,8 @@ Run `pnpm assistant status --live` for current counts. The default without `--li
 
 ## Choose operations
 
+- **follow-up** answers “What costs are missing?” or “Что уточнить по договору?” Run `pnpm assistant follow-up --live --details` privately. Distinguish rent, mandatory fees, parking, the price floor and remaining budget. Report review timestamps and unresolved availability or lease restrictions. Use the Spanish draft only as an unsent suggestion.
+- **ratings** answers “Which homes should I rate?” or “Какие квартиры оценить?” Run `pnpm assistant ratings --live` and explain progress. Use Rate homes / Оценить in the paired Telegram dashboard for genuine feedback. Skip uncertain homes. Never simulate owner ratings.
 - **today** answers “What should we look at today?” and “Что сегодня появилось интересного?” Use `pnpm assistant today --live --details` privately. Lead with the next action. Give up to three picks, fresh arrivals and risks recorded within 24 hours, and candidates leaving the seven-day shortlist in the next day. Shortlist expiry never proves a listing will disappear. Omit empty sections. Look up extra IDs with score when needed.
 - **what-if** answers “Would accepting a 60-minute office commute improve our options?” with `--office-minutes 60`, “Что если увеличить бюджет на €200?” with `--budget-delta 200`, or a new beach limit with `--beach-minutes 25`. Run `pnpm assistant what-if --live --details` with the requested flags. Compare baseline and scenario counts, entrants, losses and changes at the top. An estimated route is provisional. Explain if changing a limit improves fit but leaves eligibility unchanged.
 - **search** runs `pnpm assistant search --live --query "area" --limit 10` for saved candidates. For new inventory also look for recent saved-search alerts in connected Gmail and public listings via web search. Use the private brief for geography and search terms. Search only relevant mail and avoid tracking URLs. Do not send private addresses, email content or personal identifiers to search engines. Deduplicate by provider and ID, then compare photos, exact wording and attributes across sites. Keep new finds separate from saved results.

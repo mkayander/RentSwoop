@@ -112,3 +112,15 @@ test("a broken cursor, ambiguous discovery, wrong binding or unavailable queue n
   vi.stubGlobal("fetch", async () => Response.json({}, { status: 403 }));
   expect((await loadEvidence(e, rows)).reviews.size).toBe(0);
 });
+
+test("silent follow-ups cannot clear an earlier contract restriction", async () => {
+  const older = record("first"),
+    latest = record("second", 2);
+  older.properties.Result = rich("Company only");
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ results: [latest, older], has_more: false }),
+  );
+  expect((await loadEvidence(e, rows)).reviews.get(page)?.prior).toEqual([
+    "company",
+  ]);
+});

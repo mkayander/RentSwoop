@@ -23,6 +23,8 @@ pnpm install --frozen-lockfile
 pnpm preview
 pnpm preview --audit
 pnpm assistant today
+pnpm assistant follow-up
+pnpm assistant ratings
 pnpm assistant doctor
 pnpm test --project housing
 pnpm check

@@ -1,5 +1,9 @@
 import type { Apartment, SearchPolicy } from "@rentswoop/housing";
-import { parseReview, type Review } from "@rentswoop/housing/evidence";
+import {
+  inheritRisks,
+  parseReview,
+  type Review,
+} from "@rentswoop/housing/evidence";
 import { rank } from "@rentswoop/housing/ranking";
 import { notion, type Env } from "./transport.ts";
 
@@ -57,7 +61,10 @@ function collect(rows: Apartment[], records: RecordPage[]) {
   let pending = 0,
     invalid = 0;
   const inventory = new Map(rows.map((row) => [normalize(row.id), row]));
-  for (const row of records) {
+  for (const row of records.toSorted(
+    (a, b) =>
+      (Date.parse(a.created_time) || 0) - (Date.parse(b.created_time) || 0),
+  )) {
     const p = row.properties;
     const state = p.State?.select?.name;
     const page = plain(p.Apartment?.rich_text);
@@ -101,7 +108,11 @@ function collect(rows: Apartment[], records: RecordPage[]) {
     );
     if (review.malformed) invalid++;
     if (time > (created.get(page) ?? -Infinity)) {
-      reviews.set(target.id, review);
+      const previous = reviews.get(target.id);
+      reviews.set(
+        target.id,
+        previous ? inheritRisks(review, previous) : review,
+      );
       created.set(page, time);
     } else if (time === created.get(page)) {
       reviews.delete(target.id);

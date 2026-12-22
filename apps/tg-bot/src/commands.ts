@@ -1,6 +1,12 @@
 import { rankedInventory } from "./evidence.ts";
 import { saveVote } from "./votes.ts";
-import { shortlist, rankingText } from "@rentswoop/housing/ranking";
+import {
+  shortlist,
+  rankingText,
+  feedbackProgress,
+  followUps,
+  followUpList,
+} from "@rentswoop/housing/ranking";
 import { listingMedia, reviewSources } from "./listing-media.ts";
 import { defaultPolicy } from "@rentswoop/housing";
 import {
@@ -63,6 +69,10 @@ async function screen(
     btn(t("Compare", "Сравнить"), "compare"),
     btn(t("Recommend", "Совет"), "recommend"),
   ];
+  const decisionButtons = [
+    btn(t("⭐ Rate homes", "⭐ Оценить"), "deck"),
+    btn(t("🔎 Follow-ups", "🔎 Что уточнить"), "checks"),
+  ];
   const menu = [
     [
       btn(t("Pending", "Ожидают"), "pending"),
@@ -74,6 +84,7 @@ async function screen(
     ],
     [btn(t("📩 Email leads", "📩 По письмам"), "email")],
     rankingButtons,
+    decisionButtons,
     [history, btn(t("Help", "Помощь"), "help")],
     [btn(t("Refresh", "Обновить"), "status")],
   ];
@@ -98,7 +109,12 @@ async function screen(
           "RentSwoop · Помощь\nОткройте «Ожидают» или «Нет доступа» и нажмите «Проверить» на карточке. «Проверить все» покажет количество до подтверждения. «Результаты» откроют последнюю проверку, «История проверок» — предыдущие.\n\nПроверка по расписанию. Данные квартир не меняются.",
         ) +
         "\n\n/status · /pending · /blocked · /verify · /results · /help\n/pick · /compare · /recommend",
-      keys: [...menu.slice(0, 2), rankingButtons, [history, home[0][0]]],
+      keys: [
+        ...menu.slice(0, 2),
+        rankingButtons,
+        decisionButtons,
+        [history, home[0][0]],
+      ],
     };
   if (action.startsWith("history:")) {
     const i = Number(action.split(":")[1]);
@@ -181,15 +197,59 @@ async function screen(
     };
   }
   const [view, at, origin, identity] = action.split(":");
-  const ranking = ["pick", "compare", "recommend", "why", "evidence"].includes(
-    view,
-  );
+  const ranking = [
+    "pick",
+    "compare",
+    "recommend",
+    "why",
+    "evidence",
+    "check",
+    "checks",
+    "deck",
+  ].includes(view);
   const active = await apartments(e, view === "email", ranking);
   const d = dashboard(active, e.START, now, policy);
   if (ranking) {
-    const choices = shortlist(
-      await rankedInventory(e, active, policy, now),
-    ).slice(0, 5);
+    const ranked = await rankedInventory(e, active, policy, now);
+    const detail = view === "why" || view === "evidence";
+    const context = detail ? origin : view;
+    const deck = context === "deck";
+    const checking = context === "checks" || context === "check";
+    const choices = checking
+      ? followUps(ranked)
+      : deck
+        ? shortlist(ranked).filter(
+            (x) =>
+              x.rating === null &&
+              /^[a-f0-9]{32}$/i.test(x.row.id.replaceAll("-", "")),
+          )
+        : shortlist(ranked).slice(0, 5);
+    const progressText = () => {
+      const { liked, disliked, ready } = feedbackProgress(ranked);
+      return [
+        t("⭐ Rate homes", "⭐ Оценить квартиры") +
+          " · " +
+          choices.length +
+          t(" unrated", " без оценки"),
+        "👍 " + liked + " (4–5) · 👎 " + disliked + " (1–2)",
+        ready
+          ? t("Personalization active", "Персонализация включена")
+          : t(
+              "Learning starts at 2 likes and 2 dislikes. Rate honestly or skip.",
+              "Для обучения нужны по две оценки каждого типа. Оцените честно или пропустите.",
+            ),
+      ].join("\n");
+    };
+    if (!choices.length && deck)
+      return info(
+        progressText() +
+          "\n" +
+          t("No unrated picks left.", "Нет вариантов без оценки."),
+      );
+    if (!choices.length && checking)
+      return info(
+        t("No picks need follow-up.", "Нет вариантов для уточнения."),
+      );
     if (!choices.length)
       return info(
         t(
@@ -208,6 +268,23 @@ async function screen(
         };
       }),
     );
+    if (view === "checks") {
+      const pages = Math.ceil(choices.length / 5);
+      const current = Math.min(Number(at ?? 0), pages - 1);
+      const offset = current * 5;
+      keys.push(
+        items
+          .slice(offset, offset + 5)
+          .map(({ token }, j) =>
+            btn(
+              "#" + (offset + j + 1),
+              "check:" + (offset + j) + ":check:" + token,
+            ),
+          ),
+        navigation("checks:", current, pages, label),
+      );
+      return { text: followUpList(choices, offset, policy.language), keys };
+    }
     if (view === "compare") {
       keys.push(
         items
@@ -229,10 +306,9 @@ async function screen(
           "Picks changed. Refresh the list.",
           "Список изменился. Обновите подборку.",
         ),
-        keys: [rankingButtons, home[0]],
+        keys: [decisionButtons, rankingButtons, home[0]],
       };
     const { item, page, token } = items[i];
-    const detail = view === "why" || view === "evidence";
     const source = detail
       ? origin
       : view === "recommend" && i > 0
@@ -261,7 +337,7 @@ async function screen(
       const lead = d.leads.find(
         (l) => l.page === page && l.listing === item.id,
       );
-      if (lead)
+      if (lead && !deck)
         keys.push([
           btn(
             t("Request verification", "Запросить проверку"),
@@ -279,6 +355,25 @@ async function screen(
     }
     if (detail)
       keys.push([btn(t("← Back", "← Назад"), source + target), home[0][0]]);
+    else if (deck) {
+      const next = (i + 1) % choices.length;
+      keys.push([
+        ...(choices.length > 1
+          ? [
+              btn(
+                t("Skip / Next →", "Пропустить / Далее →"),
+                "deck:" + next + ":deck:" + items[next].token,
+              ),
+            ]
+          : []),
+        btn(t("Refresh", "Обновить"), "deck"),
+        home[0][0],
+      ]);
+    } else if (checking)
+      keys.push([
+        btn(t("← Follow-ups", "← Что уточнить"), "checks:" + Math.floor(i / 5)),
+        home[0][0],
+      ]);
     else keys.push(navigation("pick:", i, choices.length, label));
     keys.push(rankingButtons);
     const text =
@@ -288,7 +383,11 @@ async function screen(
           (review.body.slice(0, 3500) ||
             t("Evidence unavailable.", "Данные недоступны."))
         : rankingText(choices, detail ? view : source, i, policy.language);
-    return { text, photo, keys };
+    return {
+      text: view === "deck" ? progressText() + "\n\n" + text : text,
+      photo,
+      keys,
+    };
   }
   if (action === "status") {
     const p = await progress(e);

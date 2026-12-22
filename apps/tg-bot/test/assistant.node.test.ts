@@ -165,3 +165,19 @@ test("doctor only reads webhook and queue aggregates and suppresses raw failures
     vi.unstubAllGlobals();
   }
 });
+
+test("follow-up drafts and rating readiness are read-only", async () => {
+  const follow = await assistant(["follow-up"]);
+  expect(follow.items?.length).toBe(2);
+  expect(follow.items?.[1]).toMatchObject({
+    monthly: { fees: null, parking: 0 },
+    draft: expect.arrayContaining([expect.stringContaining("gastos")]),
+  });
+  const ratings = await assistant(["ratings"]);
+  expect(ratings.coverage.feedback).toEqual({
+    liked: 0,
+    disliked: 0,
+    ready: false,
+  });
+  expect(ratings.items?.every((x) => x.rating === null)).toBe(true);
+});

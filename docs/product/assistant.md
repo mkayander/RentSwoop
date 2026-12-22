@@ -45,7 +45,7 @@ Use **today** for “What should we look at today?” or “Что сегодн�
 
 **Doctor** runs offline with fictional inventory by default. With --live it validates the local profile, queries Notion, reads Telegram getWebhookInfo and uses Wrangler for a single aggregate D1 SELECT. It needs operator access to those services. It reports no tokens, webhook addresses or listing identities. A Telegram error in the past hour can reflect a recovered incident. D1 stalled counts jobs outstanding for at least 24 hours. Access failures from the operator account do not prove a Worker outage. When queue access is unavailable, counts from that source are unknown and decisions fall back to listing fields.
 
-## Ranking v2
+## Ranking v3
 
 The same library powers /pick (five), /compare (three) and /recommend (one) from the owner's Telegram dashboard. Each action refreshes results. Verify on a pick queues that specific lead using the existing identity checks. No database migration or new secrets are required.
 
@@ -69,3 +69,11 @@ Only a Verified row with no tracked gaps and at least 75 points enters the conta
 The CLI uses VERIFICATION_SOURCE from the environment or local target. Without it, discovery requires exactly one accessible source with the queue fields. The Worker uses only its configured queue. Both skip incomplete pagination and apply the [review format](verification.md#structured-evidence-for-ranking). Estimates earn travel points at the upper bound without adding transit credit or closing route gaps. The shortlist puts contact-ready candidates first, then candidates without material conflicts ahead of those with unresolved restrictions or estimated limit overruns. Within each group, fit and the usual tie breakers apply.
 
 If Wrangler uses a separate XDG config root, set RENTSWOOP_WRANGLER_CONFIG_HOME for the Wrangler subprocess. Keep credential stores private.
+
+### Cost checks, rental terms and owner feedback
+
+Use **Follow-ups** on the Telegram dashboard or run `pnpm assistant follow-up`. Add `--live --details` privately to see prioritized checks and unsent Spanish questions. Each card separates rent, monthly fees and parking. A plus sign marks a floor. The remaining budget is the maximum for all outstanding charges together. No question is sent automatically.
+
+The ranking reads [RS2](verification.md#cost-and-lease-evidence-in-rs2) and uses explicit original terms for up to 24 hours after review, only for matching rent. Explicit listing numbers win and disagreements require review. A Done review with a clearly labelled legacy parking inclusion can also supply this component. New totals can exclude over-budget picks without changing alerts or listing fields. An unavailable rental is excluded. Historical restrictions remain visible when a later note is silent. Unknown terms in RS2 prevent the contact tier. Older records retain their original ranking rules and the follow-up list prompts for confirmation.
+
+Use **Rate homes** to browse unrated picks. Choose stars only for a genuine opinion, or skip. One or two stars remove the home from picks, three are neutral and four or five are positive. Refresh to see progress. The CLI command `pnpm assistant ratings` shows remaining candidates and feedback readiness. Neither CLI command records a vote.

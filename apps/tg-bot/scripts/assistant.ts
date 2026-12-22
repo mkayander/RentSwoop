@@ -8,6 +8,10 @@ import {
 } from "@rentswoop/housing";
 import {
   advantage,
+  followUps,
+  feedbackProgress,
+  questions,
+  draftQuestions,
   type Ranked,
   rank,
   shortlist,
@@ -127,6 +131,8 @@ export async function assistant(args: string[], now = Date.now()) {
       "analyze",
       "status",
       "doctor",
+      "follow-up",
+      "ratings",
       "today",
       "what-if",
     ].includes(mode) ||
@@ -224,6 +230,10 @@ export async function assistant(args: string[], now = Date.now()) {
       malformed: matches.filter((x) => x.review?.malformed).length,
       estimated: matches.filter((x) => x.estimates.office || x.estimates.beach)
         .length,
+      feedback: feedbackProgress(ranked),
+      openQuestions: counts(picks.flatMap(questions)),
+      recoveredCosts: picks.filter((x) => x.monthly.fromReview.length > 0)
+        .length,
       rated: matches.filter((x) => x.rating !== null).length,
       incompleteCosts: matches.filter((x) => x.partial).length,
       gaps: counts(picks.flatMap((x) => x.gaps)),
@@ -242,13 +252,17 @@ export async function assistant(args: string[], now = Date.now()) {
         : undefined;
     const selected = ["status", "doctor"].includes(mode)
       ? []
-      : mode === "verify"
-        ? pending.sort((a, b) => priority(a) - priority(b))
-        : ["analyze", "score"].includes(mode)
-          ? matches
-          : ids.length && mode === "compare"
-            ? [...picks, ...matches.filter((x) => !picks.includes(x))]
-            : picks;
+      : mode === "follow-up"
+        ? followUps(matches)
+        : mode === "ratings"
+          ? picks.filter((x) => x.rating === null)
+          : mode === "verify"
+            ? pending.sort((a, b) => priority(a) - priority(b))
+            : ["analyze", "score"].includes(mode)
+              ? matches
+              : ids.length && mode === "compare"
+                ? [...picks, ...matches.filter((x) => !picks.includes(x))]
+                : picks;
     const visible = selected.slice(
       0,
       ids.length ? Math.max(ids.length, limit) : limit,
@@ -301,6 +315,12 @@ export async function assistant(args: string[], now = Date.now()) {
               : undefined,
             items: visible.map(({ row, review, ...item }) => ({
               reviewedAt: review?.at,
+              ...(mode === "follow-up"
+                ? {
+                    questions: questions({ ...item, row, review }),
+                    draft: draftQuestions({ ...item, row, review }),
+                  }
+                : {}),
               next: item.blockers.length
                 ? "resolve_blockers"
                 : action({ ...item, row, review }),
