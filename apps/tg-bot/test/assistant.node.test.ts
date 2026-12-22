@@ -57,3 +57,111 @@ test("only recommendations request the configured rating, with no writes", async
     vi.unstubAllGlobals();
   }
 });
+
+test("what-if compares the same inventory and never mutates the baseline", async () => {
+  const result = await assistant([
+    "what-if",
+    "--budget-delta",
+    "200",
+    "--office-minutes",
+    "60",
+  ]);
+  expect(result).toMatchObject({
+    baselineEligible: 2,
+    eligible: 3,
+    scenario: { entered: ["demo:2"], left: [] },
+  });
+  for (const flag of ["--office-minutes", "--beach-minutes"]) {
+    expect(
+      (await assistant(["what-if", flag, "10"])).scenario?.left,
+    ).toHaveLength(2);
+    await expect(assistant(["what-if", flag + "=-1"])).rejects.toThrow(
+      /Invalid|ambiguous/i,
+    );
+  }
+  await expect(
+    assistant(["what-if", "--budget", "2000", "--budget-delta", "100"]),
+  ).rejects.toThrow(/Invalid|ambiguous/i);
+  expect((await assistant(["status"])).eligible).toBe(2);
+});
+
+test("brief prioritizes picks, separates fresh risks from urgency and explains decisions", async () => {
+  const today = await assistant(["today"]);
+  expect(today.brief).toEqual({
+    strongest: ["demo:0", "demo:1"],
+    recent: ["demo:0", "demo:1"],
+    newRisks: [],
+    urgent: [],
+    next: "ask_availability",
+  });
+  const rec = await assistant(["recommend"]);
+  expect(rec.items).toHaveLength(1);
+  expect(rec.decisions?.[0]).toMatchObject({
+    winner: "demo:0",
+    alternative: "demo:1",
+    reason: expect.any(String),
+  });
+  expect((await assistant(["compare"])).decisions).toEqual(rec.decisions);
+  expect((await assistant(["verify"])).items?.[0]).toMatchObject({
+    id: "demo:1",
+    next: "confirm_total_cost",
+  });
+  expect((await assistant(["status"])).coverage).toMatchObject({
+    incompleteCosts: 2,
+    blockers: { over_budget: 1 },
+  });
+  expect((await assistant(["today", "--budget", "800"])).brief?.next).toBe(
+    "expand_search",
+  );
+});
+
+test("doctor only reads webhook and queue aggregates and suppresses raw failures", async () => {
+  const { telegramHealth, databaseHealth } =
+    await import("../scripts/doctor.ts");
+  expect((await assistant(["doctor"])).source).toBe("fixture");
+  const run = vi.fn<(args: string[]) => string>(() =>
+    JSON.stringify([
+      {
+        success: true,
+        results: [{ queued: 2, stalled: 1, private: "sentinel" }],
+      },
+    ]),
+  );
+  expect(databaseHealth(run)).toEqual({ status: "ok", queued: 2, stalled: 1 });
+  expect(run).toHaveBeenCalledWith(
+    expect.arrayContaining([
+      "--remote",
+      expect.stringMatching(/^SELECT [^;]+$/),
+    ]),
+    undefined,
+    25000,
+  );
+  expect(
+    databaseHealth(() => {
+      throw Error("sentinel");
+    }),
+  ).toEqual({ status: "unavailable" });
+  try {
+    vi.stubEnv("RENTSWOOP_TELEGRAM", "123:test");
+    const request = vi.fn<() => Promise<Response>>(async () =>
+      Response.json({
+        ok: true,
+        result: {
+          url: "https://example.test/sentinel",
+          pending_update_count: 0,
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(await telegramHealth()).toEqual({ status: "ok", pending: 0 });
+    expect(request).toHaveBeenCalledWith(
+      expect.stringMatching(/\/getWebhookInfo$/),
+      expect.objectContaining({ redirect: "error" }),
+    );
+    request.mockRejectedValueOnce(Error("sentinel"));
+    expect(await telegramHealth()).toEqual({ status: "unavailable" });
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});

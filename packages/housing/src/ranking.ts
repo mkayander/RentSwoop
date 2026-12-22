@@ -1,10 +1,11 @@
+import type { Review } from "./evidence.ts";
 import {
   eligibilityBlockers,
   type Apartment,
   type SearchPolicy,
 } from "./index.ts";
 
-export const modelVersion = 1;
+export const modelVersion = 2;
 const day = 86400000;
 const ratio = (n: number) => Math.max(0, Math.min(1, n));
 const key = (r: Apartment) =>
@@ -12,7 +13,12 @@ const key = (r: Apartment) =>
     ?.map((t) => t.plain_text)
     .join("")
     .trim() ?? "";
-function traits(row: Apartment, policy: SearchPolicy, ratingKey: string) {
+function traits(
+  row: Apartment,
+  policy: SearchPolicy,
+  ratingKey: string,
+  review?: Review,
+) {
   const p = row.properties;
   const number = (field: string) => {
     const v = p[field]?.number;
@@ -34,8 +40,30 @@ function traits(row: Apartment, policy: SearchPolicy, ratingKey: string) {
   const partial = fees === null || parking === null;
   const beds = number("Beds"),
     area = number("Useful"),
-    office = route("Office"),
-    beach = route("Beach");
+    knownOffice = route("Office"),
+    knownBeach = route("Beach");
+  const estimates: Review["estimates"] = {};
+  if (knownOffice === null && review?.estimates.office)
+    estimates.office = review.estimates.office;
+  if (knownBeach === null && review?.estimates.beach)
+    estimates.beach = review.estimates.beach;
+  const office = knownOffice ?? estimates.office?.[1] ?? null;
+  const beach = knownBeach ?? estimates.beach?.[1] ?? null;
+  const risks = [...(review?.risks ?? [])];
+  if (
+    estimates.office &&
+    policy.officeMinutes !== null &&
+    estimates.office[1] > policy.officeMinutes
+  )
+    risks.push("office_limit");
+  if (
+    estimates.beach &&
+    policy.beachMinutes !== null &&
+    estimates.beach[1] > policy.beachMinutes
+  )
+    risks.push("beach_limit");
+  const conflict = risks.some((k) => k !== "availability");
+
   const rating = number(ratingKey);
   const pets = p.Pets?.select?.name;
   const check = p.Check?.select?.name;
@@ -45,8 +73,9 @@ function traits(row: Apartment, policy: SearchPolicy, ratingKey: string) {
   if (policy.requirePets && pets !== "Allowed") gaps.push("pets");
   if (beds === null) gaps.push("beds");
   if (!area) gaps.push("area");
-  if (office === null && policy.officeMinutes !== null) gaps.push("office");
-  if (beach === null && policy.beachMinutes !== null) gaps.push("beach");
+  if (knownOffice === null && policy.officeMinutes !== null)
+    gaps.push("office");
+  if (knownBeach === null && policy.beachMinutes !== null) gaps.push("beach");
   if (check !== "Verified") gaps.push("verification");
   // Disabled destinations have no weight. Unknowns earn no evidence credit.
   const travel = (minutes: number | null, limit: number | null) =>
@@ -98,6 +127,10 @@ function traits(row: Apartment, policy: SearchPolicy, ratingKey: string) {
   );
   return {
     id: key(row),
+    review,
+    estimates,
+    risks,
+    conflict,
     row,
     first,
     check,
@@ -155,8 +188,11 @@ export function rank(
   policy: SearchPolicy,
   now: number,
   ratingKey = "Rating",
+  reviews?: ReadonlyMap<string, Review>,
 ) {
-  const facts = rows.map((r) => traits(r, policy, ratingKey));
+  const facts = rows.map((r) =>
+    traits(r, policy, ratingKey, reviews?.get(r.id)),
+  );
   const pages = new Map<string, number>();
   for (const x of facts) pages.set(x.row.id, (pages.get(x.row.id) ?? 0) + 1);
   const counts = new Map<string, number>();
@@ -224,9 +260,9 @@ export function rank(
       const feedback = x.rating === null ? 0 : 2 * (x.rating - 3);
       const score = Math.min(100, Math.max(0, x.base + feedback + learned));
       const confidence =
-        x.check === "Blocked" || x.gaps.length >= 3
+        x.conflict || x.check === "Blocked" || x.gaps.length >= 3
           ? "low"
-          : x.gaps.length
+          : x.gaps.length || x.risks.length
             ? "medium"
             : "high";
       const action = x.blockers.length
@@ -251,42 +287,111 @@ export function shortlist(rows: Ranked[]) {
   return rows
     .filter((x) => x.action === "contact" || x.action === "verify")
     .sort(
-      (a, b) => Number(b.action === "contact") - Number(a.action === "contact"),
+      (a, b) =>
+        Number(b.action === "contact") - Number(a.action === "contact") ||
+        Number(a.conflict) - Number(b.conflict),
     );
 }
 
+type Language = SearchPolicy["language"];
+function labels(language: Language): Record<string, string> {
+  const t = (en: string, ru: string) => (language === "ru" ? ru : en);
+  return {
+    cost: t("monthly total", "полная цена"),
+    office: t("office trip", "путь до офиса"),
+    beach: t("beach trip", "путь до пляжа"),
+    space: t("space", "площадь и спальни"),
+    access: t("public transit", "транспорт"),
+    parking: t("parking", "парковка"),
+    beds: t("bedrooms", "спальни"),
+    area: t("usable area", "полезная площадь"),
+    verification: t("source", "источник"),
+    pets: t("pet permission", "разрешение на животных"),
+    sale: t("sale vs rent", "продажа или аренда"),
+    company: t("companies only", "только для компаний"),
+    habitability: t("habitability certificate missing", "нет cédula"),
+    contract: t("lease restrictions", "условия договора"),
+    duplicate: t("possible duplicate", "возможный дубль"),
+    conflict: t("conflicting evidence", "противоречия"),
+    availability: t("availability", "наличие"),
+    office_limit: t("office may exceed limit", "офис вне лимита по оценке"),
+    beach_limit: t("beach may exceed limit", "пляж вне лимита по оценке"),
+  };
+}
+export function advantage(a: Ranked, b: Ranked, language: Language) {
+  const t = (en: string, ru: string) => (language === "ru" ? ru : en);
+  if (a.action === "contact" && b.action !== "contact")
+    return t("ready to contact", "можно связаться");
+  if (!a.conflict && b.conflict)
+    return t("fewer unresolved risks", "меньше спорных условий");
+  if (a.score === b.score)
+    return a.gaps.length !== b.gaps.length
+      ? t("fewer unknowns", "меньше неизвестных")
+      : a.first !== b.first
+        ? t("newer listing", "свежее объявление")
+        : t("equal fit", "одинаковая оценка");
+  const delta = (key: keyof Facts["points"]) => a.points[key] - b.points[key];
+  const best = dimensions.reduce((k, v) => (delta(v) > delta(k) ? v : k));
+  if (a.feedback + a.learned - b.feedback - b.learned > delta(best))
+    return t("owner feedback", "оценки владельца");
+  return (
+    t("stronger on ", "лучше по критерию «") +
+    labels(language)[best] +
+    t("", "»")
+  );
+}
 export function rankingText(
   choices: Ranked[],
   view: string,
   i: number,
-  language: SearchPolicy["language"],
+  language: Language,
 ) {
   const t = (en: string, ru: string) => (language === "ru" ? ru : en);
+  const names = labels(language);
   const title = (x: Ranked) =>
     x.row.properties.Apartment.title!.map((v) => v.plain_text)
       .join("")
       .replace(/[\p{C}\s]+/gu, " ")
-      .slice(0, 80);
+      .slice(0, 72);
   const cost = (x: Ranked) =>
-    (x.partial ? t("from ", "от ") : "") +
-    "€" +
-    x.cost +
-    " · " +
-    (x.beds ?? "?") +
-    t(" beds", " сп.") +
-    " · " +
-    (x.area || "?") +
-    t(" m²", " м²");
-  const routes = (x: Ranked) =>
-    t("Office ", "Офис ") +
-    (x.office ?? "?") +
-    t(" min · Beach ", " мин · Пляж ") +
-    (x.beach ?? "?") +
-    t(" min", " мин");
-  const next = (x: Ranked) =>
-    x.action === "contact"
-      ? t("Ask about availability", "Уточнить наличие")
-      : t("Verify before contacting", "Сначала проверить");
+    [
+      "💶 €" + x.cost + (x.partial ? "+" : "") + t(" / month", " / мес."),
+      x.beds && x.beds + t(" beds", " сп."),
+      x.area && x.area + t(" m²", " м²"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const route = (x: Ranked, k: "office" | "beach") => {
+    const range = x.estimates[k];
+    return (
+      (k === "office"
+        ? t("🏢 Office ", "🏢 Офис ")
+        : t("🏖 Beach ", "🏖 Пляж ")) +
+      (range ? "≈ " + range.join("–") : (x[k] ?? "?")) +
+      (x[k] === null ? "" : t(" min", " мин"))
+    );
+  };
+  const checks = (x: Ranked) =>
+    [...new Set([...x.risks, ...x.gaps])]
+      .map((k) => {
+        if (k === "pets" && x.risks.includes(k))
+          return t("pet restriction", "ограничения на животных");
+        if (k === "parking")
+          return t("parking conflict", "противоречия по парковке");
+        if (
+          k === "cost" &&
+          x.row.properties.Garage?.select?.name !== "Included" &&
+          x.row.properties.Parking?.number == null
+        )
+          return t("total including parking", "цена с парковкой");
+        return names[k];
+      })
+      .join(", ");
+  const lead =
+    choices.length > 1
+      ? t("Ahead of #2: ", "Выше №2: ") +
+        advantage(choices[0], choices[1], language)
+      : "";
   if (view === "compare")
     return [
       t("⚖️ Top three · 7 days", "⚖️ Сравнение · 7 дней"),
@@ -296,48 +401,85 @@ export function rankingText(
           [
             "#" + (j + 1) + " · " + x.score + "/100 · " + title(x),
             cost(x),
-            routes(x),
-            next(x),
-          ].join("\n"),
+            route(x, "office") + " · " + route(x, "beach"),
+            checks(x) && "🔎 " + checks(x),
+          ]
+            .filter(Boolean)
+            .join("\n"),
         ),
-    ].join("\n\n");
+      lead,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
   const x = choices[i];
-  const labels: Record<string, string> = {
-    cost: t("all costs", "расходы"),
-    office: t("office", "офис"),
-    space: t("space", "площадь и спальни"),
-    access: t("transit", "транспорт"),
-    beach: t("beach", "пляж"),
-    parking: t("parking", "парковка"),
-    verification: t("source", "источник"),
-    beds: t("beds", "спальни"),
-    pets: t("pets", "животные"),
-    area: t("area", "площадь"),
-  };
+  const confidence =
+    x.confidence === "high"
+      ? t("🟢 High", "🟢 высокая")
+      : x.confidence === "medium"
+        ? t("🟡 Medium", "🟡 средняя")
+        : t("🔴 Low", "🔴 низкая");
+  const strengths = [
+    x.points.space >= 17 && t("Roomy for this search", "Много места"),
+    x.points.cost >= 14 &&
+      t("Asking price below budget", "Заявленная цена ниже лимита"),
+    x.points.parking === 10 &&
+      t("No parking surcharge", "Парковка без доплаты"),
+    x.points.access > 0 && t("Transit within limits", "Удобно на транспорте"),
+    x.points.office >= 13 && t("Short office trip", "Близко к офису"),
+    x.points.beach >= 7 && t("Close to the beach", "Близко к пляжу"),
+  ]
+    .filter(Boolean)
+    .slice(0, 2);
+  const next =
+    x.action === "contact"
+      ? t(
+          "Confirm availability and arrange a visit",
+          "Уточнить наличие и договориться о просмотре",
+        )
+      : t("Verify before contacting", "Сначала проверить") +
+        " · " +
+        (x.conflict
+          ? names[x.risks.find((k) => k !== "availability")!]
+          : x.partial
+            ? names.cost
+            : names[x.gaps[0] ?? "availability"]);
   return [
-    view === "recommend"
+    (view === "recommend"
       ? t("👉 First pick", "👉 Первый выбор")
-      : "🏆 " + (i + 1) + "/" + choices.length,
-    " · " + x.score + "/100\n" + title(x),
-    "\n💶 " + cost(x),
-    "\n" + routes(x),
-    "\n\n" +
-      t("Fit points", "Баллы") +
+      : "🏆 " + (i + 1) + "/" + choices.length) +
+      " · " +
+      title(x),
+    cost(x) +
       "\n" +
-      Object.entries(x.points)
-        .map(([k, v]) => labels[k] + " " + v)
-        .join(" · "),
-    "\n" + t("Vote adjustment ", "По оценкам ") + (x.feedback + x.learned),
-    "\n\n" +
-      t("Confidence · ", "Уверенность · ") +
-      (language === "en"
-        ? x.confidence
-        : x.confidence === "high"
-          ? "высокая"
-          : x.confidence === "medium"
-            ? "средняя"
-            : "низкая"),
-    x.gaps.length ? "\n🔎 " + x.gaps.map((k) => labels[k]).join(", ") : "",
-    "\n👉 " + next(x),
-  ].join("");
+      t("Fit ", "Оценка ") +
+      x.score +
+      "/100 · " +
+      confidence +
+      t(" confidence", " уверенность"),
+    strengths.length && "✅ " + strengths.join(" · "),
+    !i && lead,
+    route(x, "office") + "\n" + route(x, "beach"),
+    view === "why" &&
+      [
+        t("Fit points", "Баллы"),
+        ...dimensions.map((k) => names[k] + " · " + x.points[k]),
+        t("Normalized fit ", "Базовая оценка ") + x.base,
+        x.rating !== null &&
+          t("Rating adjustment ", "Поправка по оценке ") + x.feedback,
+        x.learned !== 0 &&
+          t("Similarity to rated homes ", "Сходство с оценёнными квартирами ") +
+            x.learned,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    checks(x) &&
+      (x.conflict
+        ? t("⚠️ Risks and checks", "⚠️ Риски и проверки")
+        : t("🔎 Confirm", "🔎 Уточнить")) +
+        "\n" +
+        checks(x),
+    "👉 " + next,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

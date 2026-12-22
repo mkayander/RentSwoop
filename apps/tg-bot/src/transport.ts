@@ -18,30 +18,74 @@ export type Env = {
   VERIFICATION_SOURCE?: string;
   START: string;
 };
+function outbound(
+  body: unknown,
+  headers: Record<string, string>,
+  method: string,
+): RequestInit {
+  return {
+    method,
+    redirect: "manual",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(12000),
+  };
+}
+
+// Exercise the deployed runtime without using a credential or making a request.
+export function checkTransport() {
+  new Request(
+    "https://api.telegram.org/botdummy/getMe",
+    outbound({}, {}, "POST"),
+  );
+  new Request(
+    "https://api.notion.com/v1/pages/example",
+    outbound({}, { Authorization: "Bearer dummy" }, "PATCH"),
+  );
+}
+
+const failures = new WeakMap<Error, string>();
+export function failureCategory(error: unknown) {
+  if (!(error instanceof Error)) return "worker";
+  if (error.message.startsWith("D1_")) return "d1";
+  if (
+    /^(Check group membership|Expected the paired private group|Invalid start date)$/.test(
+      error.message,
+    )
+  )
+    return "configuration";
+  if (/^(Delivery needs review|Telegram )/.test(error.message))
+    return "telegram";
+  return failures.get(error) ?? "worker";
+}
+
 async function api<T>(
   url: string,
   body: unknown,
   headers: Record<string, string>,
   method = "POST",
 ): Promise<T> {
-  const r = await fetch(url, {
-    method,
-    redirect: "manual",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!r.ok) {
-    if (
-      r.status === 400 &&
-      (url.endsWith("/sendPhoto") || url.endsWith("/editMessageMedia"))
-    ) {
-      const error = await r.json<{ ok: boolean; error_code: number }>();
-      if (error.ok === false && error.error_code === 400) return error as T;
+  try {
+    const r = await fetch(url, outbound(body, headers, method));
+    if (!r.ok) {
+      if (
+        r.status === 400 &&
+        (url.endsWith("/sendPhoto") || url.endsWith("/editMessageMedia"))
+      ) {
+        const error = await r.json<{ ok: boolean; error_code: number }>();
+        if (error.ok === false && error.error_code === 400) return error as T;
+      }
+      throw Error("HTTP " + r.status);
     }
-    throw Error("HTTP " + r.status);
+    return await r.json<T>();
+  } catch (error) {
+    if (error instanceof Error)
+      failures.set(
+        error,
+        url.startsWith("https://api.notion.com/") ? "notion" : "telegram",
+      );
+    throw error;
   }
-  return r.json<T>();
 }
 export const notion = <T>(
   e: Pick<Env, "NOTION">,

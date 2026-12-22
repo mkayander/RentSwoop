@@ -1,9 +1,18 @@
+import { saveVote } from "./votes.ts";
+import { version } from "../package.json";
 import { command } from "./commands.ts";
 import { reconcile } from "./verification.ts";
 import { scanCutoff, scanQuery } from "./scan-query.ts";
 import { isScanProperty } from "./notion-schema.ts";
 import { alertFor, type Apartment } from "@rentswoop/housing";
-import { type Env, assertGroup, tg, notion } from "./transport.ts";
+import {
+  type Env,
+  assertGroup,
+  tg,
+  notion,
+  failureCategory,
+  checkTransport,
+} from "./transport.ts";
 export type { Env } from "./transport.ts";
 import { coverPhoto } from "./listing-media.ts";
 export { coverPhoto };
@@ -146,55 +155,53 @@ export async function vote(
     .bind(page, q.message.message_id)
     .first();
   if (!match) return;
-  await e.DB.prepare(
-    "INSERT OR IGNORE INTO votes(update_id,page,who,rating) VALUES(?,?,?,?)",
-  )
-    .bind(u.update_id, page, who, +rating)
-    .run();
-  const latest = await e.DB.prepare(
-    "SELECT update_id,done FROM votes WHERE page=? AND who=? ORDER BY update_id DESC LIMIT 1",
-  )
-    .bind(page, who)
-    .first();
-  if (latest?.done || latest?.update_id !== u.update_id) return;
-  const record = await notion<Apartment>(
-    e,
-    "pages/" + page,
-    { properties: { [who]: { number: +rating } } },
-    "PATCH",
-  );
-  if (record.properties[who]?.number !== +rating)
-    throw Error("Vote not verified");
-  await e.DB.prepare("UPDATE votes SET done=1 WHERE update_id=?")
-    .bind(u.update_id)
-    .run();
-  await tg(e, "answerCallbackQuery", {
-    callback_query_id: q.id,
-    text:
-      who +
-      " · " +
-      rating +
-      (e.SEARCH_POLICY?.language === "ru"
-        ? "/5 сохранено в Notion"
-        : "/5 saved in Notion"),
-  }).catch(() => {});
+  await saveVote(e, u.update_id, q.id, page, +rating);
 }
 export default {
   async scheduled(_c: ScheduledController, e: Env) {
-    if (!e.VERIFICATION_SOURCE) return scan(e);
-    await Promise.all([
-      scan(e),
-      reconcile(e, _c.scheduledTime),
-      e.DB.batch(
-        ["command_updates", "command_messages"].map((table) =>
-          e.DB.prepare("DELETE FROM " + table + " WHERE created < ?").bind(
-            Date.now() - 7 * 86400000,
+    try {
+      if (!e.VERIFICATION_SOURCE) return await scan(e);
+      await Promise.all([
+        scan(e),
+        reconcile(e, _c.scheduledTime),
+        e.DB.batch(
+          ["command_updates", "command_messages"].map((table) =>
+            e.DB.prepare("DELETE FROM " + table + " WHERE created < ?").bind(
+              Date.now() - 7 * 86400000,
+            ),
           ),
         ),
-      ),
-    ]);
+      ]);
+    } catch (error) {
+      throw Error("Scheduled operation failed: " + failureCategory(error));
+    }
   },
   async fetch(req: Request, e: Env) {
+    if (req.method === "GET" && new URL(req.url).pathname === "/health") {
+      try {
+        if (
+          !e.TOKEN ||
+          !e.NOTION ||
+          !e.NOTION_SOURCE ||
+          !e.CHAT ||
+          !(e.OWNER_ID || e.MAX) ||
+          !e.DB ||
+          !e.GROUP_SIZE ||
+          !e.HOOK ||
+          !Number.isFinite(Date.parse(e.START))
+        )
+          throw Error("Invalid configuration");
+        checkTransport();
+        return new Response("v" + version, {
+          headers: { "Cache-Control": "no-store" },
+        });
+      } catch {
+        return new Response(null, {
+          status: 503,
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+    }
     if (
       req.method !== "POST" ||
       new URL(req.url).pathname !== "/telegram" ||
@@ -211,7 +218,8 @@ export default {
         await vote(e, update);
       else await command(e, update);
       return new Response("ok");
-    } catch {
+    } catch (error) {
+      console.error("Webhook failure", failureCategory(error));
       return new Response(null, { status: 503 });
     }
   },

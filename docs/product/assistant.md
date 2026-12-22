@@ -12,7 +12,7 @@ Open a new Codex chat and try “$rentswoop compare the best three this week” 
 
 ## Private profile
 
-The CLI reads the existing ignored Worker target in apps/tg-bot/wrangler.live.json and uses its SEARCH_POLICY, rating key and data source. Keep deployed variables aligned with this target. It uses the encrypted Notion cache or RENTSWOOP_NOTION. Keep the optional local brief in ~/.config/rentswoop/brief.md for search geography, contract requirements and personal context. Mirror those instructions in the remote reviewer when preferences change. The Worker cannot read local files or infer contract restrictions from text.
+The CLI reads the existing ignored Worker target in apps/tg-bot/wrangler.live.json and uses its SEARCH_POLICY, rating key and data source. Keep deployed variables aligned with this target. It uses the encrypted Notion cache or RENTSWOOP_NOTION. Keep the optional local brief in ~/.config/rentswoop/brief.md for search geography, contract requirements and personal context. Mirror those instructions in the remote reviewer when preferences change. The Worker cannot read local files. The CLI uses VERIFICATION_SOURCE from the environment or local vars, otherwise it looks for exactly one accessible data source matching the queue fields. Set it explicitly if more than one matches.
 
 ## Read-only commands
 
@@ -25,11 +25,27 @@ pnpm assistant score --limit 10
 pnpm assistant compare demo:0 demo:2
 pnpm assistant pick --budget 2000
 pnpm assistant recommend
+pnpm assistant today
+pnpm assistant what-if --budget-delta 200
+pnpm assistant what-if --office-minutes 60 --beach-minutes 25
+pnpm assistant doctor --live
 ```
 
-Without --live every example runs offline. Live output defaults to counts. Use --details only in private for structured evidence, never in CI or shared logs. --limit accepts 1–50. --query matches title substrings. IDs must be unique and present. An explicit comparison includes excluded homes. Verify previews unresolved records, including expired ones. The skill investigates evidence through connected tools. No CLI operation sends messages, writes to Notion or queues a job.
+Without --live every example runs offline. Live output defaults to counts. Use --details only in private for structured evidence, never in CI or shared logs. --limit accepts 1–50. --query matches title substrings. IDs must be unique and present. An explicit comparison includes excluded homes. Verify puts eligible candidates without a usable review first, then reviewed candidates with open questions, then remaining unresolved records including expired ones. The skill investigates evidence through connected tools. No CLI operation sends messages, writes to Notion or queues a job.
 
-## Ranking v1
+### Decision workflows
+
+Use **today** for “What should we look at today?” or “Что сегодня появилось интересного?” The private brief groups the top three, eligible leads first seen in the last 24 hours, risks from reviews edited in that window, and picks leaving the seven-day window in the next 24 hours. An edit does not establish when a risk first arose. A shortlist deadline says nothing about rental availability. Check the suggested next action against the latest evidence.
+
+**Recommend** includes the decisive difference from the runner-up. **Compare** includes differences among eligible choices plus per-home gaps, conflicts and blockers. **Status** counts gaps among picks and risk signals and blockers across matching inventory. Verification needs are separate from submitted queue requests.
+
+**What-if** reranks the same snapshot with temporary overrides. Use --budget for an absolute ceiling or --budget-delta for a change in euros. Set --office-minutes or --beach-minutes to a whole number. Check entered, left and previousTop in private details. A better provisional score may leave eligibility unchanged.
+
+### Diagnostics
+
+**Doctor** runs offline with fictional inventory by default. With --live it validates the local profile, queries Notion, reads Telegram getWebhookInfo and uses Wrangler for a single aggregate D1 SELECT. It needs operator access to those services. It reports no tokens, webhook addresses or listing identities. A Telegram error in the past hour can reflect a recovered incident. D1 stalled counts jobs outstanding for at least 24 hours. Access failures from the operator account do not prove a Worker outage. When queue access is unavailable, counts from that source are unknown and decisions fall back to listing fields.
+
+## Ranking v2
 
 The same library powers /pick (five), /compare (three) and /recommend (one) from the owner's Telegram dashboard. Each action refreshes results. Verify on a pick queues that specific lead using the existing identity checks. No database migration or new secrets are required.
 
@@ -44,6 +60,12 @@ Rank active listings first seen within seven days independently of alert deliver
 | Beach          |      10 | Same curve as office                                                                                |
 | Parking        |      10 | Included or free, half for a known extra cost                                                       |
 
+Stored route values take priority over review estimates. Provisional scoring uses the upper end of a plausible range and keeps route uncertainty visible. Review risks can prevent outreach even when the score looks strong. A public copy never confirms availability.
+
 Normalize over enabled factors. A rating adjusts fit by two points per star relative to three. One or two stars remove a home from picks. With at least two liked and two disliked eligible active examples, including older ones, similarity to the two groups adjusts fit by at most four more points. No external model or persistent training state is involved. Scores stay within 0–100. Ties favor fewer gaps, newer homes and then ID.
 
 Only a Verified row with no tracked gaps and at least 75 points enters the contact tier. This tier comes first. Blocked sources or three gaps imply low confidence. Other incomplete cases are medium. Confidence reflects record completeness. Always check actual availability and recent reviews. Stored Score, Rating, alerts and listing fields are unchanged.
+
+The CLI uses VERIFICATION_SOURCE from the environment or local target. Without it, discovery requires exactly one accessible source with the queue fields. The Worker uses only its configured queue. Both skip incomplete pagination and apply the [review format](verification.md#structured-evidence-for-ranking). Estimates earn travel points at the upper bound without adding transit credit or closing route gaps. The shortlist puts contact-ready candidates first, then candidates without material conflicts ahead of those with unresolved restrictions or estimated limit overruns. Within each group, fit and the usual tie breakers apply.
+
+If Wrangler uses a separate XDG config root, set RENTSWOOP_WRANGLER_CONFIG_HOME for the Wrangler subprocess. Keep credential stores private.

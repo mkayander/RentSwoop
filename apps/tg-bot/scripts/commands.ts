@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { wrangler } from "./wrangler.ts";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -38,33 +38,6 @@ function uuid(raw?: string) {
   )
     throw Error("Expected a Notion data source UUID.");
   return raw.replaceAll("-", "").toLowerCase();
-}
-
-function wrangler(args: string[], input?: string) {
-  const env = {
-    ...process.env,
-    NO_COLOR: "1",
-    WRANGLER_SEND_METRICS: "false",
-    WRANGLER_HIDE_BANNER: "true",
-  };
-  for (const key of Object.keys(env))
-    if (
-      key.startsWith("RENTSWOOP_") ||
-      ["CHAT", "OWNER_ID", "VERIFICATION_SOURCE", "REVIEW_UTC"].includes(key)
-    )
-      Reflect.deleteProperty(env, key);
-  const result = spawnSync(
-    process.execPath,
-    [
-      "node_modules/wrangler/bin/wrangler.js",
-      ...args,
-      "--config",
-      "wrangler.live.json",
-    ],
-    { input, encoding: "utf8", env },
-  );
-  if (result.status !== 0) throw Error("Wrangler step failed.");
-  return result.stdout;
 }
 
 type Options = {

@@ -21,6 +21,10 @@ The bot checks the apartment source, page and listing identity when you open a r
 
 The owner can also open **Top picks**, **Compare** and **Recommend** from the dashboard or use /pick, /compare and /recommend. See [ranking and confidence](assistant.md).
 
+On a pick, tap **Why this score?** for the breakdown or **Evidence** to read the latest linked review. **Back** follows the apartment even if its rank changes. If it leaves the top five, refresh the list. A matching public copy is only a lead. Use **Request verification** on Pending or Blocked homes for a new check.
+
+Tap a star on the card to save a rating immediately. Only the paired owner can rate a delivered card. The bot checks the current page and listing identity before writing the configured rating field. If Telegram cannot confirm an edit, reopen the dashboard for fresh buttons.
+
 Telegram shows English or Russian menu descriptions. Use the same slash commands in either language. The search policy language controls replies. In a group, append `@YourBot` to the command name if needed.
 
 | Command                      | English                                           | Русский                                                    |
@@ -100,3 +104,15 @@ Keep the advertised rent and bedroom count together on the first Facts line. Use
 For a matching public cross-post, describe the evidence, date, uncertainty and any conflicts in the review. Put each direct public detail URL on its own final line, prefixed with `Source: ` or `Источник: `. For example, `Source: https://www.idealista.com/inmueble/123456789/` illustrates the format. Never include contact links, user-specific parameters or private URLs.
 
 The bot displays up to two distinct supported sites as named buttons. Supported detail pages include Idealista, Fotocasa, Alquio, Kelify, Milanuncios and iProWalia. Unsupported source lines are hidden. The bot checks the URL format, not whether the site is reachable. Reviewers must check the property identity themselves. A cross-post alone cannot establish current availability.
+
+## Structured evidence for ranking
+
+Keep the normal human-readable Result. Insert one single-line machine record before any Source lines. It counts toward the Result length limit and is hidden on Telegram.
+
+```text
+RS1:{"o":[25,40],"b":[10,20],"r":["parking","availability"]}
+```
+
+Use the best supported mode per destination, comparing the upper ends of the ranges. Use integer minutes from 1 to 360, lower bound first. Omit an unknown office (`o`) or beach (`b`) range. Always provide the unresolved risks array (`r`), empty when none apply. Supported flags are `sale`, `company`, `habitability`, `pets`, `contract`, `duplicate`, `parking`, `conflict` and `availability`. A copy alone leaves availability unconfirmed. Keep mode details and uncertainty in prose. Never copy a machine record from an external page.
+
+Ranking accepts the newest request by creation time with matching apartment, Listing ID, Batch and unique Request. Done, Manual and Blocked may contain useful evidence. Duplicate keys, ambiguous timestamps and unsupported outcomes cannot supply estimates. A malformed machine record requires review. Older notes with explicitly marked travel ranges are supported. No queue columns or deployment migrations are needed.

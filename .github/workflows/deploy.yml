@@ -81,3 +81,26 @@ jobs:
             pnpm exec wrangler "${args[@]}" > "$RUNNER_TEMP/deploy.log"
             grep 'Current Version ID' "$RUNNER_TEMP/deploy.log" || true
           fi
+      - name: Check deployed runtime and release
+        if: github.event_name == 'release' || inputs.publish
+        working-directory: apps/tg-bot
+        run: |
+          set -euo pipefail
+          # Never echo the target, response or raw Wrangler output.
+          if [[ "$TAG" =~ ^v1\.[0-8]\. ]]; then
+            echo "::warning::Legacy bundle without a health route. Verify manually."
+            exit 0
+          fi
+          if ! url=$(grep -Eo 'https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | tail -1); then
+            echo "::error::Cannot identify deployed Worker URL. Verify deployment manually."
+            exit 1
+          fi
+          for attempt in {1..12}; do
+            if version=$(curl -fs --max-time 8 "$url/health") && [[ "$version" == "$TAG" ]]; then
+              echo "Worker runtime verified for $TAG"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Worker unhealthy, unreachable or serving the wrong release. Check deployment and roll back if needed."
+          exit 1

@@ -13,6 +13,7 @@ These instructions apply across the workspace. Read the relevant source, tests a
 
 Use Linux or Ubuntu on WSL 2 with a native Linux checkout. Run commands from the repository root with the pinned pnpm version. Use `pnpm test --project housing`, `--project worker` or `--project setup` during development. Run `pnpm check` before handoff and report any skipped platform tests. Use `pnpm format` for formatting and commit lockfile updates with dependency changes.
 
+- Keep review parsing in housing and queue reads in the Worker. Use the same evidence and rank functions in CLI and Telegram. Never promote estimates to listing facts. Test identity mismatches, malformed records and unavailable queues.
 - Use synthetic listings, mocked network calls and local D1. Never point automated tests at a real Telegram group or Notion workspace.
 - Exercise failure paths. Missing costs must remain unknown. Unknown Telegram delivery outcomes must not cause duplicate messages. A vote must match the webhook secret, paired account, chat, page and delivered message.
 - Add a regression test for behavior changes. For schema changes, explain migration and rollback for an existing D1 database. Editing the bootstrap SQL alone does not migrate installed databases.
