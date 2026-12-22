@@ -1,3 +1,4 @@
+import { loadEvidence } from "./evidence.ts";
 import { saveVote } from "./votes.ts";
 import { version } from "../package.json";
 import { command } from "./commands.ts";
@@ -71,6 +72,7 @@ export async function scan(e: Env) {
   if (!e.START) return;
   const since = scanCutoff(e.START);
   if (!Number.isFinite(since)) throw Error("Invalid start date");
+  let held: ((row: Apartment) => boolean) | undefined;
   let cursor: string | null | undefined,
     sent = 0;
   do {
@@ -89,6 +91,15 @@ export async function scan(e: Env) {
         .bind(a.listing, key)
         .first();
       if (known) continue;
+      if (e.WITHDRAWAL_GUARD === "on") {
+        if (!held) {
+          const snapshot = e.VERIFICATION_SOURCE && (await loadEvidence(e, []));
+          if (!snapshot || snapshot.status !== "ok")
+            throw Error("Withdrawal check unavailable");
+          held = snapshot.held;
+        }
+        if (held(row)) continue;
+      }
       if (!sent) await assertGroup(e);
       const claim = await e.DB.prepare(
         "INSERT OR IGNORE INTO alerts(listing,page,state,created) VALUES(?,?,'sending',?)",

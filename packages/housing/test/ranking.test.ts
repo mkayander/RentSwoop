@@ -349,3 +349,50 @@ test("only explicit fresh original evidence can resolve historical risks", async
     select(current({ resolved: ["company"], rent: 1100 })).risks,
   ).toContain("company");
 });
+
+// Copyable example in docs/product/verification.md.
+test("RS2 reviewer handoff keeps the garage included once and fees unknown", async () => {
+  const { parseReview } = await import("../src/evidence.ts");
+  const fixture = [
+    "Facts: 2026-01-02 · €1,150/month · 2 bedrooms · garage included",
+    "Travel: Office ~15–30 min by car, area estimate",
+    "Next step: Confirm fees, lease and availability.",
+    'RS2:{"o":[15,30],"r":["availability"],"original":{"rent":1150,"parking":0}}',
+    "Source: https://www.alquio.es/es/properties/1234",
+  ].join("\n");
+  const review = parseReview(fixture, now, "Done");
+  expect(review).toMatchObject({
+    format: "rs2",
+    estimates: { office: [15, 30] },
+  });
+  expect(review.body).not.toContain("RS2");
+  const row = flat("a", { Fees: n(null), Garage: s("Unknown") });
+  expect(
+    rank([row], defaultPolicy, now, "Rating", new Map([["a", review]]))[0],
+  ).toMatchObject({
+    cost: 1150,
+    partial: true,
+    available: false,
+    monthly: { parking: 0, fees: null, fromReview: ["parking"] },
+  });
+});
+
+test("a provider safety warning without rent excludes outreach and suppresses drafts", async () => {
+  const { parseReview } = await import("../src/evidence.ts");
+  const { draftQuestions } = await import("../src/ranking.ts");
+  const review = parseReview(
+    'Safety warning: Suspicious listing. Do not contact.\nRS2:{"r":["availability","conflict"]}',
+    now,
+    "Manual",
+  );
+  const [x] = rank(
+    [flat("a")],
+    defaultPolicy,
+    now,
+    "Rating",
+    new Map([["a", review]]),
+  );
+  expect(x.action).toBe("exclude");
+  expect(x.blockers[0]).toBe("safety");
+  expect(draftQuestions(x)).toEqual([]);
+});

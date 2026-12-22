@@ -47,7 +47,7 @@ The Worker reads rows first seen since setup and within the last seven days. It 
 - **Pending** requires at least two bedrooms, the early budget and the early beach limit. The regular limits also apply.
 - Other checks, archived rows, unsafe listing URLs and conflicting parking terms are excluded. When pet compatibility is required, an explicit ban excludes the row. Missing permission still needs confirmation.
 
-For a photo, use an `idealista:` ID with an HTTPS image on an Idealista numbered image host, or a `fotocasa:` ID with an HTTPS ad image on `static.fotocasa.es`. The [cover selector](../apps/tg-bot/src/worker.ts) restricts paths and formats. Omit private or user-specific links. Telegram fetches the image URL directly.
+For a photo, use an `idealista:` ID with an HTTPS image on an Idealista numbered image host, or a `fotocasa:` ID with an HTTPS ad image on `static.fotocasa.es`. The [cover selector](../apps/tg-bot/src/listing-media.ts) restricts paths and formats. Fotocasa supports `/images/ads/<uuid>` and `/images/anuncio/YYYY/MM/DD/<listing>/<image>.jpg` with a real date, positive numeric IDs and an exact match to the full `fotocasa:<listing>` ID for dated paths. Use just `?rule=web_WxH_jpg_Q` (1–4096 pixels per side, quality 1–100) or `?rule=f_640x480_jpg_70`. No ports, credentials, fragments or extra parameters. Omit private or user-specific links. Telegram fetches the image URL directly.
 
 ## Optional verification requests
 

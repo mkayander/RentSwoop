@@ -184,3 +184,96 @@ test("D1 deduplication, webhook and vote isolation", async () => {
       .then((r) => r.results),
   ).toEqual([{ who: "My rating", rating: 4, done: 1 }]);
 });
+
+const dated =
+  "https://static.fotocasa.es/images/anuncio/2026/01/02/123456789/9876543210.jpg?rule=web_504x504_jpg_70";
+function withCover(url: string) {
+  const row = sample();
+  row.properties["Listing ID"] = {
+    rich_text: [{ plain_text: "fotocasa:" }, { plain_text: "123456789" }],
+  };
+  row.properties["Photo URL"] = { url };
+  return row;
+}
+test("dated covers require the exact full identity and canonical path", () => {
+  for (const bad of [
+    dated.replace("123456789", "12345678"),
+    dated.replace("01/02", "02/29"),
+    dated.replace("01/02", "13/01"),
+    dated.replace("https:", "http:"),
+    dated.replace("//", "//user@"),
+    dated.replace(".es/", ".es.evil/"),
+    dated.replace(".es/", ".es:443/"),
+    dated + "&extra=1",
+    dated + "#fragment",
+    dated.replace("/02/", "%2f02/"),
+    dated.replace("/02/", "/../02/"),
+    dated.replace("web", "raw"),
+    dated.replace("504", "5000"),
+    dated + "0",
+    dated.replace("jpg?", "png?"),
+  ])
+    expect(coverPhoto(withCover(bad))).toBeUndefined();
+  const row = withCover(dated);
+  row.properties["Listing ID"].rich_text!.push({ plain_text: ":1" });
+  expect(coverPhoto(row)).toBeUndefined();
+});
+test.each([200, 400, 0])(
+  "dated photo delivery outcome %i keeps one claim",
+  async (status) => {
+    const DB = (bindings as { DB: D1Database }).DB;
+    await DB.exec(
+      schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim(),
+    );
+    const env = {
+      TOKEN: "dummy",
+      NOTION: "dummy",
+      NOTION_SOURCE: "fake",
+      DB,
+      OWNER_ID: "10",
+      GROUP_SIZE: "2",
+      CHAT: "-4",
+      HOOK: "abc",
+      START: "2020-01-01",
+    };
+    const photo =
+      status === 200 ? dated : dated.replace("web_504x504", "f_640x480");
+    const calls: string[] = [];
+    const photos: string[] = [];
+    const row = withCover(photo);
+    row.id = "b".repeat(32);
+    await DB.prepare("DELETE FROM alerts WHERE listing=?")
+      .bind("fotocasa:123456789")
+      .run();
+    vi.stubGlobal("fetch", async (url: string, opts: { body: string }) => {
+      if (url.includes("/query?")) return Response.json({ results: [row] });
+      if (url.endsWith("/getChatMemberCount"))
+        return Response.json({ ok: true, result: 2 });
+      if (url.endsWith("/getChat"))
+        return Response.json({ ok: true, result: { type: "group", id: -4 } });
+      const method = url.split("/").pop()!;
+      calls.push(method);
+      if (method === "sendPhoto") {
+        photos.push(JSON.parse(opts.body).photo);
+        if (!status) throw Error("timeout");
+        if (status === 400)
+          return Response.json({ ok: false, error_code: 400 }, { status });
+      }
+      return Response.json({ ok: true, result: { message_id: 7 } });
+    });
+    const failure = await scan(env).catch((error: Error) => error.message);
+    expect(failure).toBe(status ? undefined : "Delivery needs review");
+    expect(photos).toEqual([photo]);
+    await scan(env);
+    expect(calls).toEqual(
+      status === 400 ? ["sendPhoto", "sendMessage"] : ["sendPhoto"],
+    );
+    expect(
+      (
+        await DB.prepare("SELECT listing FROM alerts WHERE page=?")
+          .bind(row.id)
+          .all()
+      ).results,
+    ).toEqual([{ listing: "fotocasa:123456789" }]);
+  },
+);

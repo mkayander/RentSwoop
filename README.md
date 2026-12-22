@@ -2,6 +2,7 @@
 
 Turn a Notion rental shortlist into photo alerts in a private Telegram group. Rate a listing from Telegram and see the rating on the original Notion page.
 See the [rental assistant](docs/product/assistant.md) for private chat searches, read-only scoring and Telegram recommendations.
+Use the [Verified field preview](docs/product/field-preview.md) to check which independently supported facts could unlock regular alerts before changing any records.
 Open Top picks, Compare or Recommend in Telegram to see estimated journeys, risks and the next check. Use Why this score for details or rate a home directly. The daily brief and budget or commute scenarios are available in the CLI and Codex skill.
 
 A Cloudflare Worker checks the database every five minutes. It filters listings by monthly cost, travel time and verification status. Cloudflare D1 tracks deliveries and votes. One paired account can vote, and everyone in the group can read the cards.

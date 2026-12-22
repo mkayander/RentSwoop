@@ -124,3 +124,36 @@ test("silent follow-ups cannot clear an earlier contract restriction", async () 
     "company",
   ]);
 });
+
+test("counts all valid-key terminal formats privately, distinguishing a missing result from no queue", async () => {
+  const results = [
+    "Summary",
+    'Summary\nRS1:{"r":[]}',
+    'Summary\nRS2:{"r":[]}',
+    "Summary\nRS2:{",
+    "",
+  ].map((body, i) => {
+    const row = record("batch" + i, i + 1);
+    row.properties.Result = rich(body);
+    return row;
+  });
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ results, has_more: false }),
+  );
+  expect((await loadEvidence(e, rows)).formats).toEqual({
+    legacy: 1,
+    rs1: 1,
+    rs2: 1,
+    malformed: 1,
+    missing: 1,
+  });
+  vi.stubGlobal("fetch", async () => Response.json({}, { status: 503 }));
+  expect((await loadEvidence(e, rows)).formats).toBeNull();
+});
+
+test("incomplete projection cannot masquerade as an empty queue", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ results: [{ properties: {} }], has_more: false }),
+  );
+  expect((await loadEvidence(e, rows)).status).toBe("unavailable");
+});

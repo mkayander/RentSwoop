@@ -15,6 +15,8 @@ Run `pnpm assistant status --live` for current counts. The default without `--li
 
 ## Choose operations
 
+- **Verified alerts** answers “Why no alert?” or “Почему нет уведомления?” Use the Verified outcomes and withdrawal shadow in status. Distinguish matches from actual deliveries. For a selected private evidence file use `pnpm assistant preview --live --file PATH` following `docs/product/field-preview.md`. Keep measured routes and external Score separate from estimates, fit and votes. Never write preview values.
+
 - **follow-up** answers “What costs are missing?” or “Что уточнить по договору?” Run `pnpm assistant follow-up --live --details` privately. Distinguish rent, mandatory fees, parking, the price floor and remaining budget. Report review timestamps and unresolved availability or lease restrictions. Use the Spanish draft only as an unsent suggestion.
 - **ratings** answers “Which homes should I rate?” or “Какие квартиры оценить?” Run `pnpm assistant ratings --live` and explain progress. Use Rate homes / Оценить in the paired Telegram dashboard for genuine feedback. Skip uncertain homes. Never simulate owner ratings.
 - **today** answers “What should we look at today?” and “Что сегодня появилось интересного?” Use `pnpm assistant today --live --details` privately. Lead with the next action. Give up to three picks, fresh arrivals and risks recorded within 24 hours, and candidates leaving the seven-day shortlist in the next day. Shortlist expiry never proves a listing will disappear. Omit empty sections. Look up extra IDs with score when needed.

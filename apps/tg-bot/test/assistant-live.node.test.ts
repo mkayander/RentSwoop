@@ -93,6 +93,9 @@ test("CLI and Worker share risk-adjusted scoring and keep review text private", 
     newRisks: [{ id: "demo:1", risks: ["sale"] }],
     next: "resolve_review_risks",
   });
+  const audit = await assistant(["status", "--live"], now);
+  expect(audit.queue?.formats).toMatchObject({ rs1: 1, rs2: 0, missing: 0 });
+  expect(audit.shadow).toMatchObject({ held: 0, deferred: 0 });
   const doctor = await assistant(["doctor", "--live"], now);
   expect(doctor.diagnostics).toMatchObject({
     telegram: { status: "unavailable" },
@@ -108,4 +111,109 @@ test("CLI and Worker share risk-adjusted scoring and keep review text private", 
   await expect(assistant(["doctor", "--live"])).rejects.toThrow(
     "Unable to check Notion inventory.",
   );
+});
+
+test("Verified status is aggregate by default and fails closed on incomplete inventory", async () => {
+  vi.stubEnv("RENTSWOOP_NOTION", "test");
+  const now = Date.parse("2026-03-07");
+  const rows = [
+    {
+      id: "a".repeat(32),
+      url: "https://example.com/",
+      properties: {
+        Apartment: { title: [{ plain_text: "Private example" }] },
+        "Listing ID": { rich_text: [{ plain_text: "demo:42" }] },
+        URL: { url: "https://example.com/" },
+        Check: { select: { name: "Verified" } },
+        Stage: { select: { name: "New" } },
+        "First seen": { date: { start: "2026-03-06" } },
+        Rent: { number: 1200 },
+      },
+    },
+  ];
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json({
+      results: url.includes("/inventory/") ? rows : [],
+      has_more: false,
+    }),
+  );
+  const status = await assistant(["status", "--live"], now);
+  expect(status.verified).toMatchObject({
+    setupKnown: false,
+    current: 1,
+    outcomes: { missing: 1 },
+    picksWithoutMatch: 1,
+  });
+  expect(JSON.stringify(status)).not.toMatch(/demo:42|Private example/);
+  const details = await assistant(["status", "--live", "--details"], now);
+  expect(details.verified?.details?.[0].text).toContain("demo:42");
+  const known = await assistant(
+    ["status", "--live", "--start", "2026-03-07"],
+    now,
+  );
+  expect(known.verified).toMatchObject({
+    setupKnown: true,
+    current: 0,
+    excluded: { beforeSetup: 1 },
+  });
+  await expect(assistant(["status", "--start", "2026-02-30"])).rejects.toThrow(
+    "Invalid setup date",
+  );
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ results: rows, has_more: true, next_cursor: null }),
+  );
+  await expect(assistant(["status", "--live"], now)).rejects.toThrow(
+    "Incomplete report",
+  );
+});
+test("shadow reports a matched withdrawal separately from a missing queue", async () => {
+  vi.stubEnv("RENTSWOOP_NOTION", "test");
+  const page = "c".repeat(32);
+  const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
+  const now = Date.parse("2026-03-07");
+  const row = {
+    id: page,
+    properties: {
+      Apartment: { title: [{ plain_text: "Example" }] },
+      URL: { url: "https://example.test/1" },
+      "Listing ID": rich("demo:1"),
+      "First seen": { date: { start: "2026-03-06" } },
+      Stage: { select: { name: "New" } },
+      Check: { select: { name: "Verified" } },
+      Rent: { number: 1200 },
+      Score: { number: 80 },
+      "Beach car": { number: 15 },
+      "Office transit": { number: 20 },
+    },
+  };
+  const review = {
+    created_time: "2026-03-07",
+    properties: {
+      Apartment: rich(page),
+      Batch: rich("batch"),
+      Request: { title: [{ plain_text: "batch:" + page }] },
+      "Listing ID": rich("demo:1"),
+      State: { select: { name: "Done" } },
+      Result: rich(
+        'Removed\nRS2:{"r":[],"original":{"rent":1200,"available":false}}',
+      ),
+    },
+  };
+  let complete = true;
+  vi.stubGlobal("fetch", async (url: string) =>
+    url.includes("/inventory/")
+      ? Response.json({ results: [row], has_more: false })
+      : Response.json({ results: [review], has_more: !complete }),
+  );
+  const args = ["status", "--live"];
+  expect(await assistant(args, now)).toMatchObject({
+    shadow: { matches: 1, held: 1, deferred: 0 },
+    queue: { formats: { rs2: 1 } },
+    verified: { outcomes: { match: 1 } },
+  });
+  complete = false;
+  expect(await assistant(args, now)).toMatchObject({
+    shadow: { matches: 1, held: null, deferred: 1 },
+    queue: { formats: null, status: "unavailable" },
+  });
 });

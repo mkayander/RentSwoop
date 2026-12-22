@@ -9,6 +9,9 @@
     "./review": "./src/review.ts",
     "./evidence": "./src/evidence.ts",
     "./ranking": "./src/ranking.ts",
+    "./verified": "./src/verified.ts",
+    "./observation": "./src/observation.ts",
+    "./preview": "./src/preview.ts",
     "./dashboard": "./src/dashboard.ts"
   },
   "scripts": {

@@ -45,6 +45,7 @@ async function setup() {
   const state = {
     rows: [row("a"), row("b"), row("c", "Blocked")],
     badCursor: false,
+    badQueue: false,
     failed: false,
     done: false,
     members: 2,
@@ -148,6 +149,12 @@ async function setup() {
         queue.push(props);
         return Response.json({});
       }
+      if (state.badQueue && url.includes("/queue/query?"))
+        return Response.json({
+          results: [],
+          has_more: true,
+          next_cursor: null,
+        });
       if (url.includes("/queue/query?"))
         return Response.json({
           results: queue.map((p) => ({
@@ -829,4 +836,144 @@ test("follow-ups cover lower ranked picks with stable links and no automatic req
   expect(sent.at(-1)?.text).toContain("No picks need follow-up");
   expect((await progress(e)).queued).toBe(0);
   expect(state.patches).toEqual([]);
+});
+
+test("Verified rechecks bind the pair across rank changes and reuse the open D1 claim", async () => {
+  const { state, e, send, sent, click, tick, queue } = await setup();
+  const home = row("a", "Verified");
+  const original = structuredClone(home);
+  state.rows = [home, row("b"), row("c", "Blocked")];
+  await send("/verify");
+  const bulk = sent.at(-1)!;
+  expect(bulk.text).toContain("\n2 · ");
+  await send("/pick");
+  const card = sent.at(-1)!;
+  const request = card.buttons.find((k) =>
+    k.includes("|one:" + home.id + ":"),
+  )!;
+  expect(request).toBeTruthy();
+  state.rows[1].properties.Rent.number = 600;
+  await Promise.all([
+    click(request, card.message),
+    click(request, card.message),
+  ]);
+  await send("/verify test:a");
+  expect((await progress(e)).queued).toBe(1);
+  expect(
+    await e.DB.prepare("SELECT page,listing FROM verification_requests").all(),
+  ).toMatchObject({ results: [{ page: home.id, listing: "test:a" }] });
+  await tick();
+  expect(queue).toHaveLength(1);
+  state.done = true;
+  await tick();
+  expect((await progress(e)).queued).toBe(0);
+  await send("/verify test:a");
+  expect((await progress(e)).queued).toBe(1);
+  const records = await e.DB.prepare(
+    "SELECT terminal FROM verification_requests ORDER BY rowid",
+  ).all();
+  expect(records.results).toEqual([{ terminal: "Done" }, { terminal: null }]);
+  await send("/verify");
+  expect(sent.at(-1)!.buttons[0].split("|")[1]).toBe(
+    bulk.buttons[0].split("|")[1],
+  );
+  expect(state.patches).toEqual([]);
+  expect(home).toEqual(original);
+});
+
+test("reject removed, disputed, changed, ambiguous, expired and complete Verified requests", async () => {
+  const { state, e, send, sent, click } = await setup();
+  for (const change of [
+    "archived",
+    "removed",
+    "changed",
+    "closed",
+    "conflict",
+    "duplicate",
+    "expired",
+    "complete",
+  ]) {
+    const home = row("a", "Verified");
+    state.rows = [home];
+    await send("/pick");
+    const request = sent.at(-1)!.buttons.find((k) => k.includes("|one:"))!;
+    expect(request).toBeTruthy();
+    if (change === "archived") Object.assign(home, { archived: true });
+    if (change === "removed") state.rows = [];
+    if (change === "changed")
+      home.properties["Listing ID"].rich_text[0].plain_text = "test:b";
+    if (change === "closed") home.properties.Stage.select.name = "Closed";
+    if (change === "conflict") home.properties.Check.select.name = "Conflict";
+    if (change === "duplicate") {
+      const other = row("b");
+      other.properties["Listing ID"] = home.properties["Listing ID"];
+      state.rows.push(other);
+    }
+    if (change === "expired")
+      home.properties["First seen"].date.start = "2021-01-01";
+    if (change === "complete")
+      Object.assign(home.properties, {
+        Score: { number: 90 },
+        Fees: { number: 0 },
+        Parking: { number: 0 },
+        Useful: { number: 80 },
+        "Office car": { number: 15 },
+        "Beach car": { number: 10 },
+      });
+    await click(request);
+    expect(sent.at(-1)!.text).toContain("Review unavailable");
+    await send("/verify test:a");
+    expect(sent.at(-1)!.text).toContain("Review unavailable");
+  }
+  e.SEARCH_POLICY = { ...defaultPolicy, language: "ru" };
+  await send("/verify test:a");
+  expect(sent.at(-1)!.text).toContain("Проверка недоступна");
+  expect((await progress(e)).queued).toBe(0);
+});
+
+test("Verified details separate regular matches from earlier deliveries and support targeted follow-up", async () => {
+  const { state, e, send, sent, click, button } = await setup();
+  state.rows = ["a", "b", "c", "d"].map((letter, i) => {
+    const home = row(letter, "Verified");
+    Object.assign(home.properties, {
+      Score: { number: i % 2 ? null : 80 },
+      "Office car": { number: i < 2 ? 20 : null },
+      "Beach transit": { number: i === 3 ? null : 10 },
+    });
+    return home;
+  });
+  await e.DB.prepare(
+    "INSERT INTO alerts(listing,page,state,created,message) VALUES (?,?,?,?,?)",
+  )
+    .bind("test:a", state.rows[0].id, "sent", Date.now(), 1234)
+    .run();
+  await send("/status");
+  const status = sent.at(-1)!.text;
+  for (const line of [
+    "Match · 1",
+    "Evidence missing · 3",
+    "Missing external Score · 2",
+    "Office route missing · 2",
+    "Beach route missing · 1",
+    "Verified picks without a match · 3",
+  ])
+    expect(status).toContain(line);
+  await click(button("verified"));
+  expect(sent.at(-1)!.text).toContain("Check delivery history");
+  await click(button("verified:1"));
+  expect(sent.at(-1)!.text).toContain("Missing external Score");
+  expect((await progress(e)).queued).toBe(0);
+  await click(sent.at(-1)!.buttons.find((k) => k.includes("|one:"))!);
+  expect(
+    await e.DB.prepare("SELECT listing FROM verification_requests").first(),
+  ).toEqual({ listing: "test:b" });
+  e.SEARCH_POLICY = { ...defaultPolicy, language: "ru" };
+  await send("/status");
+  expect(sent.at(-1)!.text).toContain("Мало данных · 3");
+  state.badQueue = true;
+  await send("/status");
+  expect(sent.at(-1)!.text).toContain("История проверок неполная");
+  state.badCursor = true;
+  await send("/status");
+  expect(sent.at(-1)!.text).toContain("Неполный отчёт");
 });

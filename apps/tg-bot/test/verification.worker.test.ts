@@ -275,3 +275,20 @@ test("bold headings use Telegram UTF-16 offsets after emoji and untrusted text",
     "👉 Next step",
   ]);
 });
+
+test("RS2 and repeated machine markers remain hidden on Telegram results", async () => {
+  const { rows, flags, summaries } = mock();
+  await enqueue(e, [a], "marker");
+  await reconcile(e);
+  rows[0].state = "Done";
+  flags.result =
+    'Facts: Example evidence\nRS2:{"r":[],"original":{"rent":1150,"parking":0}}';
+  await reconcile(e);
+  const detail = await results(e, "marker", 0);
+  expect(detail.text).toContain("Example evidence");
+  expect(detail.text).not.toContain("RS2");
+  expect(detail.text).not.toContain("1150");
+  flags.result += '\nRS2:{"r":["availability"]}';
+  expect(await results(e, "marker", 0)).toEqual(detail);
+  expect(summaries).toHaveLength(1);
+});

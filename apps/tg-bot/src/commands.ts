@@ -1,4 +1,4 @@
-import { rankedInventory } from "./evidence.ts";
+import { rankedInventory, loadEvidence } from "./evidence.ts";
 import { saveVote } from "./votes.ts";
 import {
   shortlist,
@@ -12,13 +12,15 @@ import { defaultPolicy } from "@rentswoop/housing";
 import {
   dashboard,
   renderDashboard,
+  renderVerified,
   reviewLeads,
   type Lead,
 } from "@rentswoop/housing/dashboard";
 import { emphasis, assertGroup, tg, type Env } from "./transport.ts";
 import type { vote } from "./worker.ts";
 import { enqueue, progress, results, isSummary } from "./verification.ts";
-import { apartments } from "./scan-query.ts";
+import { singleReview, verifiedReport } from "@rentswoop/housing/verified";
+import { apartments, scanCutoff, IncompleteInventory } from "./scan-query.ts";
 
 type Update = Parameters<typeof vote>[1] & {
   message?: {
@@ -82,7 +84,10 @@ async function screen(
       btn(t("Verify all", "Проверить все"), "verify"),
       btn(t("Results", "Результаты"), "results"),
     ],
-    [btn(t("📩 Email leads", "📩 По письмам"), "email")],
+    [
+      btn(t("📩 Email leads", "📩 По письмам"), "email"),
+      btn(t("Verified alerts", "Проверенные"), "verified"),
+    ],
     rankingButtons,
     decisionButtons,
     [history, btn(t("Help", "Помощь"), "help")],
@@ -207,7 +212,19 @@ async function screen(
     "checks",
     "deck",
   ].includes(view);
-  const active = await apartments(e, view === "email", ranking);
+  const single = view === "one" || (view === "verify" && !!arg);
+  const diagnostics = view === "status" || view === "verified";
+  const active = await apartments(
+    e,
+    view === "email",
+    ranking || diagnostics || single,
+  );
+  const since = scanCutoff(e.START, now);
+  const reviewButton = (page: string, token: string) =>
+    btn(
+      t("Request verification", "Запросить проверку"),
+      "one:" + page + ":" + token.slice(0, 12),
+    );
   const d = dashboard(active, e.START, now, policy);
   if (ranking) {
     const ranked = await rankedInventory(e, active, policy, now);
@@ -334,16 +351,11 @@ async function screen(
       if (view !== "evidence" && review.body)
         tools.push(btn(t("Evidence", "Проверка"), "evidence" + target));
       if (tools.length) keys.push(tools);
-      const lead = d.leads.find(
-        (l) => l.page === page && l.listing === item.id,
-      );
-      if (lead && !deck)
-        keys.push([
-          btn(
-            t("Request verification", "Запросить проверку"),
-            "one:" + page + ":" + token.slice(0, 12),
-          ),
-        ]);
+      if (
+        !deck &&
+        singleReview(active, { page }, shortlist(ranked), since, now)
+      )
+        keys.push([reviewButton(page, token)]);
       keys.push(
         [1, 2, 3, 4, 5].map((n) =>
           btn(
@@ -389,7 +401,32 @@ async function screen(
       keys,
     };
   }
-  if (action === "status") {
+  if (diagnostics) {
+    const snapshot = await loadEvidence(e, active, now);
+    const picks = shortlist(
+      await rankedInventory(e, active, policy, now, snapshot),
+    );
+    const warning =
+      snapshot.status === "ok"
+        ? ""
+        : t(
+            "\nIncomplete review history. Picks use listing fields only.",
+            "\nИстория проверок неполная. Подборка учитывает только поля объявлений.",
+          );
+    const report = verifiedReport(active, picks, policy, now, since);
+    if (view === "verified") {
+      const i = Math.min(
+        Number(at ?? 0),
+        Math.max(0, report.details.length - 1),
+      );
+      const item = report.details[i];
+      const keys: Button[][] = [];
+      const lead =
+        item && singleReview(active, { page: item.page }, picks, since, now);
+      if (lead) keys.push([reviewButton(lead.page, await fingerprint([lead]))]);
+      keys.push(navigation("verified:", i, report.details.length, label));
+      return { text: renderVerified(report, policy, i) + warning, keys };
+    }
     const p = await progress(e);
     return {
       text: [
@@ -410,6 +447,8 @@ async function screen(
                 .replace("T", " ") + " UTC"
             : "—"),
         eta,
+        "",
+        renderVerified(report, policy) + warning,
       ].join("\n"),
       keys: menu,
     };
@@ -435,7 +474,7 @@ async function screen(
           links.push({ text, url });
       }
       if (links.length) keys.push(links);
-      if (lead.listing && lead.listing.length <= 2000)
+      if (singleReview(active, { page: lead.page }, [], since, now))
         keys.push([
           btn(
             t("Verify", "Проверить"),
@@ -452,21 +491,28 @@ async function screen(
       "Данные изменились или неоднозначны. Обновите список.",
     ),
   );
-  let selected: Lead[];
-  if (view === "one" || arg) {
-    selected = d.leads.filter((l) => (arg ? l.listing === arg : l.page === at));
-    if (
-      !arg &&
-      selected.length === 1 &&
-      (await fingerprint(selected)).slice(0, 12) !== action.split(":")[2]
+  let selected: Pick<Lead, "page" | "listing">[];
+  if (single) {
+    const picks = active.some(
+      (r) => r.properties.Check?.select?.name === "Verified",
     )
-      return stale;
-    if (
-      selected.length !== 1 ||
-      !selected[0].listing ||
-      d.leads.filter((l) => l.listing === selected[0].listing).length !== 1
-    )
-      return stale;
+      ? shortlist(await rankedInventory(e, active, policy, now))
+      : [];
+    const lead = singleReview(
+      active,
+      arg ? { listing: arg } : { page: at },
+      picks,
+      since,
+      now,
+    );
+    if (!lead || (!arg && (await fingerprint([lead])).slice(0, 12) !== origin))
+      return info(
+        t(
+          "Review unavailable. The listing changed, is ambiguous, or has no current reviewable gap. Refresh the dashboard.",
+          "Проверка недоступна. Данные изменились, неоднозначны или нет актуальных вопросов. Обновите меню.",
+        ),
+      );
+    selected = [lead];
   } else {
     selected = d.leads.filter((l) => l.bulk).slice(0, 50);
     if (!selected.length)
@@ -657,12 +703,17 @@ export async function command(e: Env, u: Update) {
   let page: Screen;
   try {
     page = await screen(e, action, arg, id);
-  } catch {
+  } catch (error) {
     page = {
       text:
-        e.SEARCH_POLICY?.language === "ru"
+        (error instanceof IncompleteInventory
+          ? e.SEARCH_POLICY?.language === "ru"
+            ? "Неполный отчёт. "
+            : "Incomplete report. "
+          : "") +
+        (e.SEARCH_POLICY?.language === "ru"
           ? "Не удалось обновить данные. Откройте меню."
-          : "Could not refresh data. Open the menu to retry.",
+          : "Could not refresh data. Open the menu to retry."),
       keys: [
         [
           btn(

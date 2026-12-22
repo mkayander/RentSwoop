@@ -26,6 +26,7 @@ export type Terms = {
   resolved?: string[];
 };
 export type Review = {
+  format?: "legacy" | "rs1" | "rs2" | "malformed";
   includedParking?: boolean;
   original?: Terms;
   prior?: string[];
@@ -70,16 +71,22 @@ function legacy(text: string) {
 export function cleanReview(text: string) {
   return text
     .split("\n")
-    .filter((l) => !/^\s*RS\d+:/i.test(l))
+    .filter((l) => !/^\s*RS\d+\s*:/i.test(l))
     .join("\n")
     .trim();
 }
 export function parseReview(text: string, at: number, state: string): Review {
   const body = cleanReview(text);
-  const markers = text.split("\n").filter((l) => /^\s*RS\d+:/i.test(l));
+  const markers = text.split("\n").filter((l) => /^\s*RS\d+\s*:/i.test(l));
   const risks = Object.entries(signals)
     .filter(([, re]) => re.test(body))
     .map(([k]) => k);
+  if (
+    /^(?:Safety warning|Предупреждение об опасности|Alerta de seguridad):/imu.test(
+      body,
+    )
+  )
+    risks.unshift("safety");
   if (state !== "Done") risks.push("availability");
   let original: Terms | undefined;
   let malformed = false;
@@ -107,12 +114,22 @@ export function parseReview(text: string, at: number, state: string): Review {
       }
       risks.push(...data.r);
       if (v2) {
-        if (!body) throw Error();
+        const [summary, sources] = text.split(markers[0]);
+        if (
+          !summary.trim() ||
+          /^\s*(?:Source|Источник):/imu.test(summary) ||
+          sources
+            .split("\n")
+            .some(
+              (line) => line.trim() && !/^\s*(?:Source|Источник):/iu.test(line),
+            )
+        )
+          throw Error();
         if (data.original !== undefined) {
           if (
             state !== "Done" ||
             !validTerms(data.original) ||
-            /public copy|публичная копия|только копия|email evidence|по письму/i.test(
+            /public copy|copy.only|public cross-post|публичная копия|только копия|email evidence|email.only|по письму|propertyNotFound|search redirect|access denied/i.test(
               body,
             )
           )
@@ -143,6 +160,13 @@ export function parseReview(text: string, at: number, state: string): Review {
     body,
     at,
     malformed,
+    format: malformed
+      ? "malformed"
+      : !markers.length
+        ? "legacy"
+        : markers[0].startsWith("RS2:")
+          ? "rs2"
+          : "rs1",
     estimates,
     original,
     includedParking,
@@ -188,4 +212,33 @@ export function inheritRisks(latest: Review, previous: Review) {
       !latest.risks.includes(k),
   );
   return { ...latest, prior: [...new Set(past)] };
+}
+
+// A withdrawal outlives price evidence. Only a fresh, uncontested primary
+// observation at the stored rent can re-establish availability.
+export function reviewTerms(
+  review: Review | undefined,
+  rent: number | null,
+  now: number,
+) {
+  const fresh = !!review && review.at <= now && now - review.at <= 86400000;
+  const risks = [...(review?.risks ?? [])];
+  const original = fresh ? review.original : undefined;
+  const matching =
+    original?.rent === rent &&
+    !risks.some((k) => ["duplicate", "sale", "conflict", "safety"].includes(k))
+      ? original
+      : undefined;
+  if (original && original.rent !== rent) risks.push("price_changed");
+  if (review?.original && !fresh) risks.push("stale_terms");
+  const resolved = matching?.resolved ?? [];
+  for (const k of review?.prior ?? []) {
+    if (
+      k === "unavailable"
+        ? matching?.available !== true || risks.includes("availability")
+        : !resolved.includes(k)
+    )
+      risks.push(k);
+  }
+  return { fresh, risks, matching };
 }
