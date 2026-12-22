@@ -48,3 +48,18 @@ Day 2 had distinct unit numbers and floors despite shared marketing images. Day 
 Assume baseline coverage from day 1 through day 14 plus 48 hours of intake follow-up. Neither weekly check found the two extra units. The digest arrived 18 hours after the daily observation. For the only paired suitable unit with a reliable publication time, daily lag was two hours versus 20 for intake, an 18-hour lead. The other two suitable units lacked publication times. No weekly lead could be measured.
 
 **Adjust.** Both weekly checks completed. A completed 6/6 and B completed 5/6. Only 10/12 extra slots had both search and inventory coverage (83%). Yield was 2 × 60 / 112 = 1.07 incremental suitable homes per extra active hour, alongside 60 baseline weekly minutes and zero overdue requests. Resolve the inventory gap and review the failing source before considering another approved comparison.
+
+## Local pilot ledger
+
+The local CLI creates a blank plan and reads reconciled outcomes offline. Approval and execution remain separate. Use the actual observed baseline even if it already includes daily searches. Schedule the extra search separately and skip the weekly expansion day. Record its completion after the usual check runs. For a fixed-offset fortnight, provide the first local slot including its UTC offset and the weekly weekday number (Sunday 0 through Saturday 6). Avoid crossing a clock change with this template.
+
+```bash
+umask 077
+ledger=$(mktemp)
+pnpm pilot plan 2026-01-07T18:00:00+01:00 3 > "$ledger"
+pnpm pilot report "$ledger"
+```
+
+Store the private source rotation separately. Use the scheduled slot as the unique key. Mark each slot pending, missed, partial or complete. Record a reason for misses and partial coverage. Include pages, requests, searchMinutes (at most eight), total active minutes including reconciliation, and overdue verification counts before and after each slot. Document the detailed observations above in private notes. Only mark an extra complete when the search and inventory reconciliation both finished within the agreed limits. A skipped day still advances the rotation.
+
+After reconciling delayed intake, enter only confirmed incremental unit aliases in each completed extra slot's incremental array. Reuse an alias across repeats. The report counts it once. Mark baselineComplete true only with full baseline coverage through the agreed follow-up. Set incident or displacedVerification immediately if applicable. These override the wait for final results. The report uses the thresholds above and a 48-hour closeout delay. Continue is a recommendation requiring new approval. Keep only the anonymous report after closeout.

@@ -207,13 +207,56 @@ test("shadow reports a matched withdrawal separately from a missing queue", asyn
   );
   const args = ["status", "--live"];
   expect(await assistant(args, now)).toMatchObject({
-    shadow: { matches: 1, held: 1, deferred: 0 },
+    shadow: {
+      matches: 1,
+      held: 1,
+      deferred: 0,
+      activeRS2: 1,
+      freshRS2: 1,
+      activeWithdrawals: 1,
+      assessment: "verify_cutoff",
+    },
     queue: { formats: { rs2: 1 } },
     verified: { outcomes: { match: 1 } },
   });
+  const known = [...args, "--start", "2026-03-01"];
+  expect((await assistant(known, now)).shadow?.assessment).toBe("inspect_hold");
+  expect((await assistant(known, now + 86400001)).shadow?.assessment).toBe(
+    "await_fresh_rs2",
+  );
+  review.properties.Result = rich(
+    'Published\nRS2:{"o":[15,20],"r":["availability"]}',
+  );
+  delete (row.properties as Partial<typeof row.properties>).Score;
+  expect(
+    (await assistant(["prepare", "--live", "--details"], now)).preparation,
+  ).toMatchObject({
+    records: [
+      {
+        routes: {},
+        score: null,
+        context: { estimatedMinutes: { office: [15, 20] } },
+      },
+    ],
+  });
+  expect((await assistant(known, now)).shadow?.assessment).toBe(
+    "await_matched_withdrawal",
+  );
+  review.properties.Result = rich("Legacy");
+  expect((await assistant(known, now)).shadow?.assessment).toBe("await_rs2");
   complete = false;
+  await expect(assistant(["prepare", "--live"], now)).rejects.toThrow(
+    "queue gaps",
+  );
+  Object.assign(row.properties, { Score: { number: 80 } });
   expect(await assistant(args, now)).toMatchObject({
-    shadow: { matches: 1, held: null, deferred: 1 },
+    shadow: {
+      matches: 1,
+      held: null,
+      deferred: 1,
+      assessment: "queue_unavailable",
+      activeRS2: null,
+    },
     queue: { formats: null, status: "unavailable" },
   });
 });

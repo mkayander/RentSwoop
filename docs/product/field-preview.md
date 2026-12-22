@@ -39,3 +39,19 @@ pnpm assistant preview --file "$work/fields.json" --details
 4. Only use an independent assessor's documented external-v1 assessment. Each dimension scores 0–25 whole points from unsuitable to fully suitable for physical condition, usable layout, building accessibility and lease terms respectively. Supply a nonempty supporting basis per dimension. The stated total must equal their sum. Leave incompatible assessments out. The preview validates completeness and arithmetic and cannot verify the assessor's observations.
 5. For private inventory add `--live` and supply the actual deployment `--start YYYY-MM-DD` if absent locally. This reads active Notion inventory only. An unknown setup date uses the rolling seven-day window. Check the detailed blockers, cost floors and manual disagreements. A possible new match can trigger a real scheduled delivery. D1 history and any optional withdrawal hold are unchecked.
 6. Delete private working files after review. There is no write mode or routing service. Any future change requires separate authorization and a fresh identity and field comparison immediately beforehand.
+
+## Prepare a private assessment file
+
+`pnpm assistant prepare --live` counts up to five current Verified picks whose regular blockers are limited to missing Score or routes. Use `--limit 1` through `--limit 20`, exact listing IDs or the deployment `--start YYYY-MM-DD` if known. The selection skips conflicting picks and stops on unavailable or invalid queue data. Without the setup date it uses the rolling seven-day window.
+
+For private use only, create a new file without overwriting prior work.
+
+```bash
+umask 077
+mkdir -p "$HOME/.config/rentswoop/evidence"
+file=$(mktemp "$HOME/.config/rentswoop/evidence/verified-XXXXXX.json")
+pnpm assistant prepare --live --details > "$file"
+pnpm assistant preview --live --file "$file"
+```
+
+Check for an empty selection before previewing. The file contains private page and listing keys, a snapshot time and empty fields to complete against independent evidence. The context records missing fields, risks and the original review time for any route ranges. Preview ignores this context. Never copy a range into a measured field or convert ranking into Score. Recheck the underlying observations and regenerate stale snapshots. Remove the private file after use.
