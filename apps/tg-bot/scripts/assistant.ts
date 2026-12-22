@@ -21,6 +21,7 @@ import {
 import { loadEvidence } from "../src/evidence.ts";
 import { telegramHealth, databaseHealth } from "./doctor.ts";
 import { listingMedia } from "../src/listing-media.ts";
+import { preparation, shadowReport } from "./preparation.ts";
 import { preview } from "@rentswoop/housing/preview";
 import { verifiedReport } from "@rentswoop/housing/verified";
 import { renderVerified } from "@rentswoop/housing/dashboard";
@@ -140,6 +141,7 @@ export async function assistant(args: string[], now = Date.now()) {
       "compare",
       "recommend",
       "analyze",
+      "prepare",
       "preview",
       "status",
       "doctor",
@@ -154,6 +156,14 @@ export async function assistant(args: string[], now = Date.now()) {
     throw Error("Invalid request");
   if (values.budget !== undefined && values["budget-delta"] !== undefined)
     throw Error("Invalid budget combination");
+  if (
+    mode === "prepare" &&
+    (limit > 20 ||
+      Object.keys(values).some(
+        (key) => !["live", "limit", "details", "start"].includes(key),
+      ))
+  )
+    throw Error("Invalid preparation options");
   let stage = "configuration";
   try {
     const profile: Profile = values.live
@@ -161,7 +171,7 @@ export async function assistant(args: string[], now = Date.now()) {
       : { NOTION_SOURCE: "fixture" };
     if (
       values.start !== undefined &&
-      (!["status", "preview"].includes(mode) ||
+      (!["status", "prepare", "preview"].includes(mode) ||
         !/^\d{4}-\d{2}-\d{2}$/.test(values.start) ||
         !Number.isFinite(Date.parse(values.start)) ||
         new Date(values.start).toISOString().slice(0, 10) !== values.start)
@@ -227,6 +237,14 @@ export async function assistant(args: string[], now = Date.now()) {
       source && mode !== "preview"
         ? await loadEvidence(source, rows, now)
         : undefined;
+    if (
+      mode === "prepare" &&
+      evidence &&
+      (evidence.status !== "ok" || evidence.invalid)
+    )
+      throw new DiagnosticFailure(
+        "Resolve queue gaps before preparing evidence.",
+      );
     stage = "ranking";
     const ranked = rank(rows, policy, now, rating, evidence?.reviews);
     if (ids.some((id) => ranked.filter((x) => x.id === id).length !== 1))
@@ -332,18 +350,13 @@ export async function assistant(args: string[], now = Date.now()) {
         mode === "preview"
           ? preview(rows, snapshot, policy, now, cutoff, values.details)
           : undefined,
+      preparation:
+        mode === "prepare"
+          ? preparation(picks, policy, now, since, limit, !!values.details)
+          : undefined,
       shadow:
         candidates && evidence
-          ? {
-              setupKnown: cutoff !== undefined,
-              matches: candidates.length,
-              held:
-                evidence.status === "ok"
-                  ? candidates.filter((row) => evidence.withdrawals.has(row.id))
-                      .length
-                  : null,
-              deferred: evidence.status === "ok" ? 0 : candidates.length,
-            }
+          ? shadowReport(candidates, evidence, cutoff !== undefined, now)
           : undefined,
       queue: evidence
         ? {
@@ -435,7 +448,7 @@ if (
 ) {
   try {
     const result = await assistant(process.argv.slice(2));
-    console.log(JSON.stringify(result.preview ?? result));
+    console.log(JSON.stringify(result.preparation ?? result.preview ?? result));
     if (
       result.diagnostics &&
       (result.diagnostics.telegram.status !== "ok" ||

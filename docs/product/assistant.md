@@ -16,6 +16,8 @@ The CLI reads the existing ignored Worker target in apps/tg-bot/wrangler.live.js
 
 ## Read-only commands
 
+Use [prepare and preview](field-preview.md) for private evidence collection. Read the [withdrawal guard diagnostics](../operations.md#withdrawal-guard) before considering activation. For an approved time-limited comparison follow the [local pilot ledger](discovery-pilot.md#local-pilot-ledger).
+
 ```bash
 pnpm assistant status --live
 pnpm assistant search --query Riverside

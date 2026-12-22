@@ -51,3 +51,37 @@ test("preview requires an explicit bounded local file, defaults to counts and ma
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("preparation selects Verified gaps in a preview-compatible private file", async () => {
+  const now = Date.now();
+  expect((await assistant(["prepare"], now)).preparation).toEqual({
+    selected: 1,
+    withEstimates: 0,
+  });
+  const template = (await assistant(["prepare", "--details"], now)).preparation;
+  expect(template).toMatchObject({
+    version: 1,
+    records: [
+      {
+        page: "0",
+        listing: "demo:0",
+        score: null,
+        routes: {},
+        context: { missing: ["score_missing"] },
+      },
+    ],
+  });
+  await expect(assistant(["prepare", "--limit", "21"])).rejects.toThrow(
+    "Invalid preparation",
+  );
+  const dir = mkdtempSync(join(tmpdir(), "prepare-"));
+  try {
+    const file = join(dir, "input.json");
+    writeFileSync(file, JSON.stringify(template));
+    expect(
+      (await assistant(["preview", "--file", file], now)).preview,
+    ).toMatchObject({ records: 1, possibleNewMatches: 0 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

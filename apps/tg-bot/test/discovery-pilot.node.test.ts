@@ -110,3 +110,64 @@ test("a read-only fortnight distinguishes missing checks from empty results and 
   expect(fortnight()).toEqual(results);
   expect(simulate).not.toHaveBeenCalled();
 });
+
+import { plan, report } from "../scripts/pilot.ts";
+test("closeout waits for delayed intake and counts each eligible unit once", () => {
+  const data = plan("2026-01-07T18:00:00+03:00", 3);
+  const now = Date.parse("2026-01-22T15:00:00Z");
+  expect(report(data, now - 1)).toMatchObject({
+    pending: 14,
+    decision: "pending",
+    perHour: null,
+  });
+  expect(data.slots.map((x) => x.source)).toEqual(
+    Array(2).fill(["weekly", "A", "B", "A", "B", "A", "B"]).flat(),
+  );
+  for (const slot of data.slots)
+    Object.assign(slot, {
+      status: "complete",
+      minutes: 10,
+      searchMinutes: 8,
+      pages: 1,
+      requests: 2,
+    });
+  expect(report(data, now).decision).toBe("adjust");
+  data.baselineComplete = true;
+  expect(report(data, now).decision).toBe("stop");
+  data.slots[1].incremental = ["unit1"];
+  data.slots[2].incremental = ["unit1", "unit2"];
+  expect(report(data, now - 1).decision).toBe("pending");
+  expect(report(data, now)).toMatchObject({
+    decision: "continue",
+    incremental: 2,
+    minutes: 120,
+    perHour: 1,
+  });
+  data.slots[1].backlogAfter = 1;
+  expect(report(data, now).decision).toBe("adjust");
+  for (const i of [3, 4])
+    Object.assign(data.slots[i], { status: "partial", reason: "incomplete" });
+  data.slots[1].backlogAfter = 0;
+  expect(report(data, now)).toMatchObject({
+    decision: "adjust",
+    completed: 10,
+    missed: 2,
+  });
+  data.incident = true;
+  expect(report(data, now - 1).decision).toBe("stop");
+});
+test("rejects swapped dates, excess requests and unsupported yield", () => {
+  const data = plan("2026-01-07T18:00:00+03:00", 3);
+  const now = Date.parse("2026-01-22");
+  for (const patch of [
+    { scheduled: data.slots[0].scheduled },
+    { requests: 9 },
+    { searchMinutes: 9, minutes: 10 },
+    { incremental: ["unknown"] },
+    { status: "complete" },
+  ]) {
+    const bad = structuredClone(data);
+    Object.assign(bad.slots[1], patch);
+    expect(() => report(bad, now)).toThrow("Invalid pilot ledger");
+  }
+});
