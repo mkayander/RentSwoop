@@ -223,3 +223,129 @@ test("material risks block outreach even on a high scoring complete listing", as
     expect(result.action).toBe("verify");
   }
 });
+
+test("original fees and parking complete a lower bound only when fresh and consistent", async () => {
+  const { parseReview } = await import("../src/evidence.ts");
+  const {
+    questions,
+    followUps,
+    draftQuestions,
+    feedbackProgress,
+    followUpList,
+  } = await import("../src/ranking.ts");
+  const home = flat("a", { Fees: n(null), Garage: s("Unknown") });
+  const before = structuredClone(home);
+  const apply = (original: object, at = now, row = home) =>
+    rank(
+      [row],
+      defaultPolicy,
+      now,
+      "Rating",
+      new Map([
+        [
+          "a",
+          parseReview(
+            "Facts: confirmed\nRS2:" +
+              JSON.stringify({ r: [], original: { rent: 1150, ...original } }),
+            at,
+            "Done",
+          ),
+        ],
+      ]),
+    )[0];
+  const complete = {
+    parking: 0,
+    fees: 30.5,
+    available: true,
+    residential: true,
+  };
+  const all = apply(complete);
+  expect(all).toMatchObject({
+    partial: false,
+    cost: 1180.5,
+    action: "contact",
+    monthly: { fromReview: ["fees", "parking"], remaining: 619.5 },
+  });
+  expect(home).toEqual(before);
+  expect(followUps([all])).toEqual([]);
+  expect(feedbackProgress([all])).toEqual({
+    liked: 0,
+    disliked: 0,
+    ready: false,
+  });
+  const pending = apply({ parking: 0 });
+  expect(questions(pending)).toEqual(["availability", "lease_unknown", "fees"]);
+  expect(pending.monthly.fees).toBeNull();
+  expect(draftQuestions(pending).join(" ")).not.toContain("plaza");
+  const restricted = apply({ residential: false, fees: 80 });
+  expect(restricted.risks).toContain("contract");
+  expect(restricted.action).toBe("verify");
+  expect(apply({ available: false }).blockers).toContain("unavailable");
+  expect(apply({ fees: 651 }).blockers).toContain("over_budget");
+  expect(apply(complete, now - 86400001)).toMatchObject({
+    cost: 1150,
+    partial: true,
+    available: false,
+    action: "verify",
+  });
+  expect(apply({ ...complete, rent: 1400 })).toMatchObject({
+    cost: 1150,
+    partial: true,
+    conflict: true,
+  });
+  const different = apply({ fees: 60, parking: 10 }, now, flat("a"));
+  expect(different.cost).toBe(1190);
+  expect(different.risks).toEqual([
+    "availability",
+    "lease_unknown",
+    "parking",
+    "fee_conflict",
+  ]);
+  for (const lang of ["en", "ru"] as const) {
+    expect(followUpList([pending], 0, lang)).toContain("Sample a");
+    expect(rankingText([pending], "check", 0, lang)).toContain("€650");
+    expect(rankingText([pending], "check", 0, lang)).toContain(
+      "¿Sigue disponible",
+    );
+    expect(rankingText([all], "why", 0, lang)).toContain("€30.5");
+  }
+});
+
+test("only explicit fresh original evidence can resolve historical risks", async () => {
+  const { parseReview, inheritRisks } = await import("../src/evidence.ts");
+  const previous = parseReview("Company only", now - 1000, "Manual");
+  const current = (data: object, at = now) =>
+    inheritRisks(
+      parseReview(
+        "Facts: current terms\nRS2:" +
+          JSON.stringify({
+            r: [],
+            original: {
+              rent: 1150,
+              available: true,
+              residential: true,
+              ...data,
+            },
+          }),
+        at,
+        "Done",
+      ),
+      previous,
+    );
+  const select = (review: typeof previous) =>
+    rank(
+      [flat("a")],
+      defaultPolicy,
+      now,
+      "Rating",
+      new Map([["a", review]]),
+    )[0];
+  expect(select(current({})).risks).toContain("company");
+  expect(select(current({ resolved: ["company"] })).action).toBe("contact");
+  expect(select(current({ resolved: ["company"] }, now + 1000)).action).toBe(
+    "verify",
+  );
+  expect(
+    select(current({ resolved: ["company"], rent: 1100 })).risks,
+  ).toContain("company");
+});

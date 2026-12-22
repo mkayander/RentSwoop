@@ -746,3 +746,87 @@ test("an uncertain edit retires both old and unconfirmed rating buttons", async 
     );
   expect(state.patches).toEqual([]);
 });
+
+test("owner can skip unrated picks, view progress and vote only on the current delivered identity", async () => {
+  const { send, sent, state, click, button, e } = await setup();
+  state.allowRating = true;
+  const rate = () =>
+    sent.at(-1)!.buttons.find((k) => k.includes("|rate:") && k.endsWith(":5"))!;
+  await send("/status");
+  await click(button("deck"));
+  expect(sent.at(-1)?.text).toContain("3 unrated");
+  expect(sent.at(-1)?.buttons.some((k) => k.includes("|one:"))).toBe(false);
+  const first = rate();
+  expect(first).toBeTruthy();
+  await click(sent.at(-1)!.buttons.find((k) => k.includes("|deck:1:deck:"))!);
+  const second = rate();
+  expect(second).toBeTruthy();
+  expect(first).not.toBe(second);
+  await click(first);
+  await click(second, 999);
+  expect(state.patches).toEqual([]);
+  await click(second);
+  expect(state.patches).toEqual([
+    { page: "b".repeat(32), properties: { Rating: { number: 5 } } },
+  ]);
+  Object.assign(state.rows[1].properties, { Rating: { number: 5 } });
+  await click(button("deck"));
+  expect(sent.at(-1)?.text).toContain("2 unrated");
+  expect(sent.at(-1)?.text).toContain("👍 1");
+  expect(rate()).not.toBe(second);
+  await click(sent.at(-1)!.buttons.find((k) => k.includes("|why:"))!);
+  await click(sent.at(-1)!.buttons.find((k) => k.includes("|deck:0:deck:"))!);
+  expect(sent.at(-1)?.text).toContain("2 unrated");
+  e.SEARCH_POLICY = { ...defaultPolicy, language: "ru" };
+  state.rows = [state.rows[1]];
+  await click(button("deck"));
+  expect(sent.at(-1)?.text).toContain("Нет вариантов без оценки");
+  expect(rate()).toBeUndefined();
+  expect((await progress(e)).queued).toBe(0);
+});
+
+test("rating deck reports learning readiness and skips previously rated picks", async () => {
+  const { send, sent, state, click, button } = await setup();
+  state.rows = Array.from("abcde", (c) => row(c));
+  for (const [index, number] of [1, 2, 4, 5].entries())
+    Object.assign(state.rows[index].properties, { Rating: { number } });
+  await send("/status");
+  await click(button("deck"));
+  expect(sent.at(-1)?.text).toContain("Personalization active");
+  expect(sent.at(-1)?.text).toContain("1 unrated");
+  expect(sent.at(-1)?.buttons.some((k) => k.includes("|deck:"))).toBe(false);
+});
+
+test("follow-ups cover lower ranked picks with stable links and no automatic requests", async () => {
+  const { send, sent, state, click, button, e } = await setup();
+  state.rows = Array.from("abcdef", (c) => row(c));
+  state.rows.forEach(
+    (r, i) =>
+      (r.properties.Apartment.title[0].plain_text = "Choice " + (i + 1)),
+  );
+  const tap = async (prefix: string) => {
+    const data = sent.at(-1)!.buttons.find((k) => k.includes("|" + prefix));
+    expect(data).toBeTruthy();
+    await click(data!);
+  };
+  await send("/status");
+  await click(button("checks"));
+  expect(
+    sent.at(-1)?.buttons.filter((k) => k.includes("|check:")),
+  ).toHaveLength(5);
+  await click(button("checks:1"));
+  expect(sent.at(-1)?.text).toContain("Choice 6");
+  await tap("check:5:check:");
+  expect(sent.at(-1)?.text).toContain("Choice 6");
+  await tap("why:5:check:");
+  await tap("check:5:check:");
+  await click(button("checks:1"));
+  state.rows.pop();
+  await tap("check:5:check:");
+  expect(sent.at(-1)?.text).toContain("Picks changed");
+  state.rows = [];
+  await click(button("checks"));
+  expect(sent.at(-1)?.text).toContain("No picks need follow-up");
+  expect((await progress(e)).queued).toBe(0);
+  expect(state.patches).toEqual([]);
+});

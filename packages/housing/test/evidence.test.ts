@@ -61,3 +61,49 @@ test.each([
     risks: ["conflict"],
   });
 });
+
+test("accepts only explicit legacy parking facts and distinguishes a question from a ban", () => {
+  expect(
+    parseReview(
+      "Факты: гараж включён, есть лифт. Допуск кошки подтвердить нельзя.",
+      0,
+      "Done",
+    ),
+  ).toMatchObject({ includedParking: true, risks: [] });
+  expect(parseReview("Факты: гараж включён?", 0, "Done").includedParking).toBe(
+    false,
+  );
+  expect(parseReview("Кошки запрещены", 0, "Done").risks).toContain("pets");
+});
+test.each([
+  { fees: -10 },
+  { fees: null },
+  { parking: 1.123 },
+  { rent: 0 },
+  { available: "yes" },
+  { resolved: ["invented"] },
+  { extra: 1 },
+])("refuses invalid original terms %j", (extra) => {
+  expect(
+    parseReview(
+      "Facts: rent\nRS2:" +
+        JSON.stringify({ r: [], original: { rent: 1000, ...extra } }),
+      0,
+      "Done",
+    ).malformed,
+  ).toBe(true);
+});
+test("copies and blocked sources cannot certify new facts", () => {
+  const marker = '\nRS2:{"original":{"rent":1000,"available":true},"r":[]}';
+  for (const review of [
+    parseReview("Public copy" + marker, 0, "Done"),
+    parseReview("Unknown" + marker, 0, "Blocked"),
+  ]) {
+    expect(review.malformed).toBe(true);
+    expect(review.original).toBeUndefined();
+  }
+  expect(parseReview('Unknown\nRS2:{"r":[]}', 0, "Done").risks).toEqual([
+    "availability",
+    "lease_unknown",
+  ]);
+});

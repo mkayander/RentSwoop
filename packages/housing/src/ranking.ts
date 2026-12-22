@@ -5,7 +5,7 @@ import {
   type SearchPolicy,
 } from "./index.ts";
 
-export const modelVersion = 2;
+export const modelVersion = 3;
 const day = 86400000;
 const ratio = (n: number) => Math.max(0, Math.min(1, n));
 const key = (r: Apartment) =>
@@ -17,6 +17,7 @@ function traits(
   row: Apartment,
   policy: SearchPolicy,
   ratingKey: string,
+  now: number,
   review?: Review,
 ) {
   const p = row.properties;
@@ -33,11 +34,78 @@ function traits(
         ? car
         : Math.min(car, transit);
   };
-  const rent = number("Rent"),
-    fees = number("Fees"),
-    parking = p.Garage?.select?.name === "Included" ? 0 : number("Parking");
-  const cost = rent === null ? null : rent + (fees ?? 0) + (parking ?? 0);
-  const partial = fees === null || parking === null;
+  const rent = number("Rent");
+  const storedFees = number("Fees");
+  const garage = p.Garage?.select?.name;
+  const storedParking = garage === "Included" ? 0 : number("Parking");
+  const fresh = review && review.at <= now && now - review.at <= day;
+  const risks = [...(review?.risks ?? [])];
+  const original = fresh ? review.original : undefined;
+  const matching =
+    original?.rent === rent &&
+    !risks.some((k) => ["duplicate", "sale", "conflict"].includes(k))
+      ? original
+      : undefined;
+  if (original && original.rent !== rent) risks.push("price_changed");
+  if (review?.original && !fresh) risks.push("stale_terms");
+  const resolved = matching?.resolved ?? [];
+  for (const k of review?.prior ?? []) {
+    if (
+      k === "unavailable" ? matching?.available !== true : !resolved.includes(k)
+    )
+      risks.push(k);
+  }
+  const offeredParking =
+    matching?.parking ?? (fresh && review.includedParking ? 0 : undefined);
+  if (
+    offeredParking !== undefined &&
+    ((storedParking !== null && storedParking !== offeredParking) ||
+      (garage === "Extra" && offeredParking === 0))
+  )
+    risks.push("parking");
+  if (
+    matching?.fees !== undefined &&
+    storedFees !== null &&
+    matching.fees !== storedFees
+  )
+    risks.push("fee_conflict");
+  const contested = risks.some((k) =>
+    ["duplicate", "sale", "conflict"].includes(k),
+  );
+  const fees = storedFees ?? (contested ? null : (matching?.fees ?? null));
+  const parking =
+    storedParking ??
+    (contested || risks.includes("parking") ? null : (offeredParking ?? null));
+  const cost =
+    rent === null
+      ? null
+      : Math.round((rent + (fees ?? 0) + (parking ?? 0)) * 100) / 100;
+  const partial =
+    fees === null ||
+    parking === null ||
+    rent === null ||
+    risks.some((k) => ["parking", "fee_conflict", "price_changed"].includes(k));
+  const monthly = {
+    rent,
+    fees,
+    parking,
+    remaining:
+      cost === null ? null : Math.round((policy.budget - cost) * 100) / 100,
+    fromReview: [
+      ...(fees !== null && storedFees === null ? ["fees"] : []),
+      ...(parking !== null && storedParking === null ? ["parking"] : []),
+    ],
+  };
+  const available =
+    matching?.available === true &&
+    !risks.some((k) =>
+      ["availability", "unavailable", "sale", "duplicate", "conflict"].includes(
+        k,
+      ),
+    );
+  const residential =
+    matching?.residential === true &&
+    !risks.some((k) => ["contract", "company", "sale", "conflict"].includes(k));
   const beds = number("Beds"),
     area = number("Useful"),
     knownOffice = route("Office"),
@@ -49,7 +117,7 @@ function traits(
     estimates.beach = review.estimates.beach;
   const office = knownOffice ?? estimates.office?.[1] ?? null;
   const beach = knownBeach ?? estimates.beach?.[1] ?? null;
-  const risks = [...(review?.risks ?? [])];
+
   if (
     estimates.office &&
     policy.officeMinutes !== null &&
@@ -62,7 +130,9 @@ function traits(
     estimates.beach[1] > policy.beachMinutes
   )
     risks.push("beach_limit");
-  const conflict = risks.some((k) => k !== "availability");
+  const conflict = risks.some(
+    (k) => !["availability", "lease_unknown", "stale_terms"].includes(k),
+  );
 
   const rating = number(ratingKey);
   const pets = p.Pets?.select?.name;
@@ -129,7 +199,10 @@ function traits(
     id: key(row),
     review,
     estimates,
-    risks,
+    risks: [...new Set(risks)],
+    monthly,
+    available,
+    residential,
     conflict,
     row,
     first,
@@ -191,7 +264,7 @@ export function rank(
   reviews?: ReadonlyMap<string, Review>,
 ) {
   const facts = rows.map((r) =>
-    traits(r, policy, ratingKey, reviews?.get(r.id)),
+    traits(r, policy, ratingKey, now, reviews?.get(r.id)),
   );
   const pages = new Map<string, number>();
   for (const x of facts) pages.set(x.row.id, (pages.get(x.row.id) ?? 0) + 1);
@@ -234,6 +307,13 @@ export function rank(
       (new URL(url).username || new URL(url).password)
     )
       blockers.push("invalid_identity");
+    if (
+      x.cost !== null &&
+      x.cost > policy.budget &&
+      !blockers.includes("over_budget")
+    )
+      blockers.push("over_budget");
+    if (x.risks.includes("unavailable")) blockers.push("unavailable");
     if (x.beds !== null && x.beds < 2) blockers.push("beds");
     if (
       [
@@ -313,6 +393,12 @@ function labels(language: Language): Record<string, string> {
     contract: t("lease restrictions", "условия договора"),
     duplicate: t("possible duplicate", "возможный дубль"),
     conflict: t("conflicting evidence", "противоречия"),
+    lease_unknown: t("residential lease", "договор для проживания"),
+    stale_terms: t("refresh terms", "обновить условия"),
+    price_changed: t("rent mismatch", "изменилась аренда"),
+    fee_conflict: t("fees disagree", "разные доплаты"),
+    unavailable: t("unavailable", "недоступно"),
+    fees: t("mandatory fees", "обязательные доплаты"),
     availability: t("availability", "наличие"),
     office_limit: t("office may exceed limit", "офис вне лимита по оценке"),
     beach_limit: t("beach may exceed limit", "пляж вне лимита по оценке"),
@@ -378,11 +464,7 @@ export function rankingText(
           return t("pet restriction", "ограничения на животных");
         if (k === "parking")
           return t("parking conflict", "противоречия по парковке");
-        if (
-          k === "cost" &&
-          x.row.properties.Garage?.select?.name !== "Included" &&
-          x.row.properties.Parking?.number == null
-        )
+        if (k === "cost" && x.monthly.parking === null)
           return t("total including parking", "цена с парковкой");
         return names[k];
       })
@@ -412,6 +494,7 @@ export function rankingText(
       .filter(Boolean)
       .join("\n\n");
   const x = choices[i];
+  if (view === "check") return checkText(x, title(x), language);
   const confidence =
     x.confidence === "high"
       ? t("🟢 High", "🟢 высокая")
@@ -439,7 +522,12 @@ export function rankingText(
       : t("Verify before contacting", "Сначала проверить") +
         " · " +
         (x.conflict
-          ? names[x.risks.find((k) => k !== "availability")!]
+          ? names[
+              x.risks.find(
+                (k) =>
+                  !["availability", "lease_unknown", "stale_terms"].includes(k),
+              )!
+            ]
           : x.partial
             ? names.cost
             : names[x.gaps[0] ?? "availability"]);
@@ -457,8 +545,10 @@ export function rankingText(
       confidence +
       t(" confidence", " уверенность"),
     strengths.length && "✅ " + strengths.join(" · "),
-    !i && lead,
+    !i && view !== "deck" && lead,
     route(x, "office") + "\n" + route(x, "beach"),
+    (view === "why" || x.monthly.fromReview.length > 0) &&
+      monthlyText(x, language),
     view === "why" &&
       [
         t("Fit points", "Баллы"),
@@ -479,6 +569,158 @@ export function rankingText(
         "\n" +
         checks(x),
     "👉 " + next,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export function feedbackProgress(rows: Ranked[]) {
+  const examples = rows.filter((x) => x.blockers.every((b) => b === "too_old"));
+  const liked = examples.filter(
+    (x) => x.rating !== null && x.rating >= 4,
+  ).length;
+  const disliked = examples.filter(
+    (x) => x.rating !== null && x.rating <= 2,
+  ).length;
+  return { liked, disliked, ready: liked >= 2 && disliked >= 2 };
+}
+
+export function followUps(rows: Ranked[]) {
+  return shortlist(rows).filter((x) => questions(x).length > 0);
+}
+
+export function followUpList(
+  rows: Ranked[],
+  offset: number,
+  language: Language,
+) {
+  const names = labels(language);
+  return [
+    language === "ru" ? "🔎 Что уточнить" : "🔎 Follow-ups",
+    ...rows.slice(offset, offset + 5).map((x, i) => {
+      const title = x.row.properties.Apartment.title!.map((v) => v.plain_text)
+        .join("")
+        .replace(/[\p{C}\s]+/gu, " ")
+        .slice(0, 55);
+      return (
+        "#" +
+        (offset + i + 1) +
+        " · " +
+        title +
+        "\n" +
+        x.score +
+        "/100 · " +
+        questions(x)
+          .slice(0, 3)
+          .map((k) => names[k])
+          .join(" · ")
+      );
+    }),
+  ].join("\n\n");
+}
+
+export function questions(x: Ranked) {
+  return [
+    ...new Set([
+      ...x.risks.filter(
+        (k) => !["availability", "lease_unknown", "stale_terms"].includes(k),
+      ),
+      ...(!x.available ? ["availability"] : []),
+      ...(!x.residential && !x.risks.includes("contract")
+        ? ["lease_unknown"]
+        : []),
+      ...(x.monthly.fees === null ? ["fees"] : []),
+      ...(x.monthly.parking === null ? ["parking"] : []),
+      ...(x.gaps.includes("pets") ? ["pets"] : []),
+    ]),
+  ];
+}
+
+export function draftQuestions(x: Ranked) {
+  const prompts: Record<string, string> = {
+    availability: "¿Sigue disponible para alquilar?",
+    lease_unknown:
+      "¿Se admite un contrato de vivienda habitual para particulares?",
+    fees: "¿Qué gastos mensuales obligatorios hay además de la renta, incluida la comunidad?",
+    parking: "¿La plaza está incluida o cuánto cuesta al mes?",
+    pets: "¿Se admiten mascotas?",
+    sale: "¿Se ofrece en alquiler o solo en venta?",
+    company: "¿Puede firmar una persona física?",
+    habitability: "¿Tiene cédula de habitabilidad vigente?",
+    contract: "¿Qué duración y restricciones tiene el contrato?",
+    duplicate: "¿Cuál es el anuncio vigente de esta vivienda?",
+    conflict: "¿Podrían confirmar las condiciones vigentes por escrito?",
+    price_changed: "¿Cuál es la renta actual?",
+    fee_conflict: "¿Podrían desglosar todos los gastos mensuales?",
+  };
+  return questions(x)
+    .map((k) => prompts[k])
+    .filter(Boolean);
+}
+
+function monthlyText(x: Ranked, language: Language) {
+  const t = (en: string, ru: string) => (language === "ru" ? ru : en);
+  const money = (n: number | null) => (n === null ? "?" : "€" + n);
+  const m = x.monthly;
+  return [
+    t("Rent ", "Аренда ") +
+      money(m.rent) +
+      " · " +
+      t("Fees ", "Доплаты ") +
+      money(m.fees) +
+      " · " +
+      t("Parking ", "Парковка ") +
+      money(m.parking),
+    m.fromReview.length &&
+      t("From review · ", "Из проверки · ") +
+        m.fromReview.map((k) => labels(language)[k]).join(", "),
+    x.partial &&
+      m.remaining !== null &&
+      !x.risks.some((k) =>
+        ["parking", "fee_conflict", "price_changed"].includes(k),
+      ) &&
+      t(
+        "Max. extra monthly charges within budget ",
+        "До лимита на все доплаты ",
+      ) + money(m.remaining),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+function checkText(x: Ranked, title: string, language: Language) {
+  const t = (en: string, ru: string) => (language === "ru" ? ru : en);
+  const names = labels(language);
+  const draft = draftQuestions(x);
+  return [
+    "🔎 " + title + " · " + x.score + "/100",
+    "💶 €" +
+      x.cost +
+      (x.partial ? "+" : "") +
+      t(" / month", " / мес.") +
+      "\n" +
+      monthlyText(x, language),
+    x.review &&
+      t("Reviewed ", "Проверка ") +
+        new Date(x.review.at).toISOString().slice(0, 10),
+    x.available &&
+      t(
+        "✓ Availability confirmed at review",
+        "✓ Наличие подтверждено на момент проверки",
+      ),
+    x.residential &&
+      t(
+        "✓ Residential lease confirmed",
+        "✓ Договор для проживания подтверждён",
+      ),
+    (x.conflict ? "⚠️ " : t("Confirm · ", "Уточнить · ")) +
+      questions(x)
+        .map((k) => names[k])
+        .join(" · "),
+    draft.length &&
+      [
+        t("Spanish draft · unsent", "Черновик на испанском · не отправлен"),
+        ...draft,
+      ].join("\n"),
   ]
     .filter(Boolean)
     .join("\n\n");

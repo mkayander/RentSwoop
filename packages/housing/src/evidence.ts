@@ -6,7 +6,7 @@ const signals = {
     /compan(?:y|ies)[ -]only|only (?:for )?companies|только (?:для )?(?:компани|юрлиц|юридическ)/i,
   habitability:
     /(?:no|missing|нет|без) (?:c[eé]dula|habitability|сертификата пригодности)|(?:c[eé]dula|habitability).{0,30}(?:missing|отсутствует)/i,
-  pets: /no (?:pets|cats)|(?:pets|cats) (?:not allowed|forbidden)|без (?:животных|кошек)|(?:животн|кошк|кот[ао]).{0,18}(?:нельзя|запрещ|не разреш)|запрет (?:животных|кошек)/i,
+  pets: /no (?:pets|cats)|(?:pets|cats) (?:not allowed|forbidden)|без (?:животных|кошек)|(?:животн|кошк|кот[ао])[а-яё]* (?:нельзя|запрещ|не разреш)|запрет (?:животных|кошек)/i,
   contract:
     /seasonal only|temporary only|short.term only|contract restriction|solo temporada|только (?:сезон|временн|краткосроч)|договор с НДС/i,
   duplicate:
@@ -17,7 +17,18 @@ const signals = {
   availability:
     /public copy|public cross-post|публичная копия|availability unconfirmed|unconfirmed availability|наличие не подтвержден|снят[аоы]? с публикации|помечена снятой/i,
 };
+export type Terms = {
+  rent: number;
+  fees?: number;
+  parking?: number;
+  available?: boolean;
+  residential?: boolean;
+  resolved?: string[];
+};
 export type Review = {
+  includedParking?: boolean;
+  original?: Terms;
+  prior?: string[];
   body: string;
   at: number;
   malformed: boolean;
@@ -70,16 +81,19 @@ export function parseReview(text: string, at: number, state: string): Review {
     .filter(([, re]) => re.test(body))
     .map(([k]) => k);
   if (state !== "Done") risks.push("availability");
+  let original: Terms | undefined;
   let malformed = false;
   let estimates: Routes = {};
   if (!markers.length) estimates = legacy(body);
   else {
     try {
-      if (markers.length !== 1 || !markers[0].startsWith("RS1:")) throw Error();
+      if (markers.length !== 1 || !/^RS[12]:/.test(markers[0])) throw Error();
       const data = JSON.parse(markers[0].slice(4));
+      const v2 = markers[0].startsWith("RS2:");
+      const keys = v2 ? ["o", "b", "r", "original"] : ["o", "b", "r"];
       if (
         !data ||
-        Object.keys(data).some((k) => !["o", "b", "r"].includes(k)) ||
+        Object.keys(data).some((k) => !keys.includes(k)) ||
         !Array.isArray(data.r) ||
         !data.r.every(
           (v: unknown) => typeof v === "string" && Object.hasOwn(signals, v),
@@ -92,11 +106,86 @@ export function parseReview(text: string, at: number, state: string): Review {
         estimates[k === "o" ? "office" : "beach"] = data[k];
       }
       risks.push(...data.r);
+      if (v2) {
+        if (!body) throw Error();
+        if (data.original !== undefined) {
+          if (
+            state !== "Done" ||
+            !validTerms(data.original) ||
+            /public copy|публичная копия|только копия|email evidence|по письму/i.test(
+              body,
+            )
+          )
+            throw Error();
+          original = data.original;
+          if (original?.available === false) risks.push("unavailable");
+          if (original?.residential === false) risks.push("contract");
+        }
+        if (!original?.available) risks.push("availability");
+        if (original?.residential === undefined) risks.push("lease_unknown");
+      }
     } catch {
       estimates = {};
       malformed = true;
       risks.push("conflict");
     }
   }
-  return { body, at, malformed, estimates, risks: [...new Set(risks)] };
+  const includedParking =
+    !markers.length &&
+    state === "Done" &&
+    /^(?:Факты|Facts): (?:[^\n?]*[·;] )?(?:гараж включ[её]н|parking included)(?:$|[.,;·] | · )/imu.test(
+      body,
+    ) &&
+    !/(?:parking extra|гараж отдельно|парковка за доплату|копия|public copy)/i.test(
+      body,
+    );
+  return {
+    body,
+    at,
+    malformed,
+    estimates,
+    original,
+    includedParking,
+    risks: [...new Set(risks)],
+  };
+}
+
+function validTerms(terms: Terms) {
+  const amount = (x: number) =>
+    Number.isFinite(x) && x >= 0 && x <= 100000 && Number(x.toFixed(2)) === x;
+  return (
+    terms &&
+    Object.keys(terms).every((k) =>
+      [
+        "rent",
+        "fees",
+        "parking",
+        "available",
+        "residential",
+        "resolved",
+      ].includes(k),
+    ) &&
+    amount(terms.rent) &&
+    terms.rent > 0 &&
+    [terms.fees, terms.parking].every((v) => v === undefined || amount(v)) &&
+    [terms.available, terms.residential].every(
+      (v) => v === undefined || typeof v === "boolean",
+    ) &&
+    (terms.resolved === undefined ||
+      (Array.isArray(terms.resolved) &&
+        terms.resolved.every(
+          (k) => typeof k === "string" && Object.hasOwn(signals, k),
+        )))
+  );
+}
+
+// A later note can be shorter than the original. Silence cannot resolve a risk.
+export function inheritRisks(latest: Review, previous: Review) {
+  const past = [...previous.risks, ...(previous.prior ?? [])].filter(
+    (k) =>
+      k !== "availability" &&
+      k !== "lease_unknown" &&
+      !latest.risks.includes(k),
+  );
+  return { ...latest, prior: [...new Set(past)] };
 }

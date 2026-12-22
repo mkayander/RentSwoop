@@ -6,6 +6,8 @@ The paired owner can ask for a second look at Pending and Blocked listings in th
 
 Use **🏠 Menu / 🏠 Меню** on a new alert or review summary. The bot opens a separate dashboard so the original card and its rating buttons stay usable. You can also open the dashboard from Telegram’s command list with **/status**.
 
+- **⭐ Rate homes / ⭐ Оценить** opens unrated picks. Tap a star to save a real preference. Use **Skip / Next** to move on without a vote or **Refresh** to recalculate progress after rating. Three stars are neutral. Two likes (4–5) and two dislikes (1–2) enable similarity learning.
+- **🔎 Follow-ups / 🔎 Что уточнить** lists five priorities per page. Tap a number to inspect a home and return to the list from its card. Browsing never queues a request.
 - Browse **Pending** or **Blocked** with the arrows. Tap **Verify** for the current listing or use **Verify all** from the menu and confirm the batch.
 - **Track review** shows progress for the batch you just requested. Tap **Refresh** to check again. When complete, the same button opens that batch’s results.
 - **Results** opens the latest completed review. **Review history** lets you choose any completed batch by time and browse its individual results without entering an ID.
@@ -116,3 +118,16 @@ RS1:{"o":[25,40],"b":[10,20],"r":["parking","availability"]}
 Use the best supported mode per destination, comparing the upper ends of the ranges. Use integer minutes from 1 to 360, lower bound first. Omit an unknown office (`o`) or beach (`b`) range. Always provide the unresolved risks array (`r`), empty when none apply. Supported flags are `sale`, `company`, `habitability`, `pets`, `contract`, `duplicate`, `parking`, `conflict` and `availability`. A copy alone leaves availability unconfirmed. Keep mode details and uncertainty in prose. Never copy a machine record from an external page.
 
 Ranking accepts the newest request by creation time with matching apartment, Listing ID, Batch and unique Request. Done, Manual and Blocked may contain useful evidence. Duplicate keys, ambiguous timestamps and unsupported outcomes cannot supply estimates. A malformed machine record requires review. Older notes with explicitly marked travel ranges are supported. No queue columns or deployment migrations are needed.
+
+### Cost and lease evidence in RS2
+
+Use RS2 for new reviews. Retain the RS1 travel and risk fields. Add the optional `original` object only to a Done review when the matching original rental source explicitly supports the terms. Include a short dated explanation in the readable text. For example, a fictional complete review could contain the following line.
+
+```text
+RS2:{"o":[15,30],"r":[],"original":{"rent":1200,"fees":45,"parking":0,"available":true,"residential":true,"resolved":["company"]}}
+```
+
+- Require the observed monthly rent in euros. Record other mandatory recurring charges in `fees` and the separate parking charge in `parking`. Use zero only for an explicitly free or included item. Omit unknowns. Keep deposits, optional services and one-time charges out of monthly costs.
+- Confirm `available` only with explicit current rental availability. Use false only for confirmed withdrawal or unavailability. `residential` means a regular residential lease open to individuals. A visible page, copy or email cannot establish either condition.
+- Put only expressly disproved earlier risk codes in `resolved`. Explain the resolution in prose. New risk flags still take priority. Manual, Blocked and uncertain cases should omit the entire original object and use risk codes, for example `RS2:{"r":["availability","duplicate"]}`.
+- Keep the existing identity checks, limits, schedule and one-summary rule. No additional messages or database columns are needed. Older notes and RS1 remain readable.
