@@ -1,6 +1,6 @@
 # Can an alert supply enough information for a match?
 
-**Hold live integration.** This offline experiment starts after a fictional email template has been converted into fields. It tests the handoff into the housing rules. It cannot establish how reliably a provider email can be parsed or how much time a renter saves. No provider format has been validated.
+**Hold live integration.** See the [import decision](import-decision.md) for alternatives and the evidence required to revisit this hold. This offline experiment starts after a fictional email template has been converted into fields. It tests the handoff into the housing rules. It cannot establish how reliably a provider email can be parsed or how much time a renter saves. No provider format has been validated.
 
 ## Run locally
 
