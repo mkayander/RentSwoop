@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/mkayander/RentSwoop/compare/v1.9.0...v1.10.0) (2026-12-22)
+
+
+### Features
+
+* clarify rental costs and lease risks and guide owner ratings ([dbda773](https://github.com/mkayander/RentSwoop/commit/dbda773a39de26d59d465db6701c0a134e46cec2))
+
 ## [1.9.0](https://github.com/mkayander/RentSwoop/compare/v1.8.1...v1.9.0) (2026-12-22)
 
 
