@@ -1,5 +1,63 @@
 # Set up a bot
 
+## Guided quickstart
+
+Use an authorized clone of `mkayander/RentSwoop` on Linux or Ubuntu WSL. Check out the chosen release tag, select the Node version from `.nvmrc` and install the pnpm version pinned in `package.json`.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm rentswoop setup plan --demo
+pnpm rentswoop setup
+pnpm rentswoop setup plan
+pnpm rentswoop setup doctor
+```
+
+The first preview uses fictional data and no accounts. The [setup skill](../skills/rentswoop-setup/SKILL.md) includes a copyable prompt. Keep one dedicated checkout per installation. Choose **base** for a Telegram bot and Notion inventory or **automated** for a separate queue, owner menus and a scheduler handoff. BotFather, group membership and service consent remain manual. Never paste secrets into chat. Follow the service checklist below, skipping manual table creation if using a new empty parent.
+
+The wizard writes only after a local save confirmation. To configure noninteractively, use the example object from the demo as the shape of `apps/tg-bot/.rentswoop/profile.json`. Protect that directory with mode 0700 and each file with 0600. Keep it outside backups shared with other operators.
+
+- Set a distinct lowercase installation slug, Cloudflare account ID, bot numeric ID as a string, IANA zone, local HH:mm schedule, mail filter, reviewer role, areas, operators and policy overrides from the table below. The profile uses fixed environment credential references. No token fields are accepted.
+- Supply compact lowercase Notion data source UUIDs in `inventory`, `queue` and optionally `contacts`, or supply a dedicated shared page UUID in `parent` for creation. Omit unused keys. Select `monitor` for a separate contacts table and `photos` for optional repair. Confirm scoped read, update and required insert rights before setting `rights` true. The CLI checks read access. Write rights rely on operator confirmation until the first approved write.
+- Inject `CLOUDFLARE_API_TOKEN` and matching `CLOUDFLARE_ACCOUNT_ID` through a secure session. Limit the token to the selected account's Workers, scripts, schedules and D1 operations. Use the Telegram and Notion environment variables or encrypted cache described below. An existing bot needs its original private live config and paired `CHAT` and `OWNER_ID` environment values. Preserve the existing start date and rating column. Stop on any unknown resource, menu or webhook.
+- Check Free plan capacity for a database, Worker, trigger, requests and daily rows read and written before approval. Allow headroom for 288 scheduled ticks a day plus command traffic and retries. Inspect the provider usage dashboard. Stop at a limit and reduce scope. No billing change is part of setup.
+
+### Plan and resume
+
+The CLI emits a single version 1 JSON object on stdout. Prompts go to stderr. Exit 0 means the selected checks passed, 2 means more work or missing evidence, and 1 means invalid input or an unsuccessful operation. A plan includes ordered action IDs, dependencies, effects, decisions, statuses, the next action and an approval digest when applicable. Later resources appear after prerequisites resolve. Plan and doctor use read-only observations. The D1 query API uses POST even for SELECT. Demo stays offline.
+
+Review the next effect. Replace DIGEST with its current approval value. Each call performs **one** approved action. Read the resulting plan and use its new digest for the next action.
+
+```bash
+pnpm rentswoop setup apply --approve DIGEST
+pnpm rentswoop setup resume --approve DIGEST
+```
+
+The operator runs the pairing step in a private interactive terminal. Only the operator sends the pairing command and confirms the destination. A fresh deployment starts without cron. For the activation step alone, explicitly add `--activate` to enable real alerts. Confirm the local schedule sync afterward. The Worker owns Telegram delivery. The optional command upgrade uses the existing webhook path. For a pre-existing review deployment, confirm the queue ID against the deployment record before setting `queueConfirmed` true. Secret values cannot be read back.
+
+The private checkpoint records target identity, pending work, resource IDs, paired destination, start date and verified steps. It contains no credentials. Keep a secure backup alongside the ignored live config. Use one operator at a time. After interruption run plan again. Remove a stale lock directory only after checking no installer is running. A lost create response must be reconciled in the provider console. Bind a confirmed Notion source ID in the profile. For D1, confirm the exact UUID, account and creation audit against the pending action before restoring the `db` field in the private checkpoint. Never adopt by name. If an attempted create definitely had no effect, back up the checkpoint and clear only the corresponding pending marker before replanning. Preserve pending Telegram updates. Never retry by running legacy pairing.
+
+Review any schema conflicts before applying additive changes. Notion remains authoritative. No imports, invitations or backfills occur. Automated mode uses the existing unfiltered table and [Recovery and Missing dates views](product/recovery.md). Inspect or create the views manually in Notion, check the filters against the unfiltered table and record `{"inventory":"COMPACT_SOURCE_ID","unfiltered":true,"Recovery":true,"Missing dates":true}` in private `views.json`. The CLI checks the confirmation against the current source on resume. This is operator evidence, not an API inspection of view filters.
+
+### Scheduler handoff
+
+The templates action writes private `templates.json`. It never schedules a second importer or reviewer. In the operator's own scheduler, enumerate all tasks, event rules and recent runs with an authorized connector or the scheduler UI. Match the installation and role, check stable IDs and review overlapping filters even when names differ. Preview differences and retain unrelated customizations. For each authorized change, bind the template to its explicitly approved connections.
+
+1. Subscribe to the selected portals' saved-search emails, confirm subscription and route one matching message through the configured filter. Use a new-mail event. If the client lacks that event, leave mail unsupported. Do not substitute polling or enable the conditional Gmail adapter.
+2. Assign one queue owner and schedule review and public search in the selected zone. Confirm private source access and the [RS2 contract](product/verification.md) first. Check pagination and terminal state against actual run history. Do not trigger a batch as a test.
+3. Enable optional repair only with the [photo contract](product/photo-contract.md). Confirm the selected account can read the original and update only authorized fields.
+
+Record authorized observations in private `tasks.json`, an array with one entry per discovered task. Each record contains `id`, `installation`, `role`, `digest` and boolean `observed`. Use an empty installation for an uncertain match. Use the plan's task digest only after verifying all template bindings, including event filter and schedule. Mark observed only for a matching successful execution after that configuration. Refresh the inventory on every audit. No inventory means unsupported. An empty array requires verified absence. Doctor distinguishes these manual attestations from recent successful Worker scan history. Run `pnpm assistant doctor --live` separately to check external connectivity.
+
+### Rehearsal, distribution and updates
+
+Run `pnpm test --project setup install.node commands.node` and `pnpm test --project worker journey.worker`. The first checks provisioning, interruption, replay and upgrade. The second traces synthetic intake, deduplication, verification, delivery and voting. If a stage fails, inspect the failing assertion and repair the corresponding binding, claim or authorization before continuing. Never replay a real delivery to diagnose it.
+
+An isolated Ubuntu WSL rehearsal with a warm package store took 0.61 seconds for frozen installation and 0.18 seconds to the offline preview. It required zero credentials or manual steps. Mocked setup required owner pairing and explicit activation. Replay made zero changes. This measures installer friction only. Track real operator time, corrections and successful decisions separately. Ubuntu CI runs the same tests. No production setup or independent live installation is implied.
+
+Back up D1 and local state before upgrades. Disable scans by removing the trigger in Cloudflare and pause only owned tasks. Preserve the webhook and delivery ledger. Use [operations](operations.md) for verified updates and rollback. Self-hosters can use their own checked-out release and Wrangler deployment with their private config. GitHub Actions is optional. Restore the prior Worker and schedule if necessary, leaving additive tables in place. Never rerun initial setup to upgrade.
+
+For future distribution without source access, propose a versioned bundle containing the CLI, Worker, pinned dependency manifest, migrations and templates. Publish only after authorization, with signed checksums and a separately distributed verification key. Verify signature and archive digest before extraction. No public binary is provided.
+
 Running the bot requires access to the private source repository. You can read the [schema](notion.md) without signing in. The website demo uses fictional listings in your browser and sends no messages.
 
 This guide creates a live deployment. For an existing installation, use [operations](operations.md).
