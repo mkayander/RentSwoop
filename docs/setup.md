@@ -58,7 +58,9 @@ Back up D1 and local state before upgrades. Disable scans by removing the trigge
 
 For future distribution without source access, propose a versioned bundle containing the CLI, Worker, pinned dependency manifest, migrations and templates. Publish only after authorization, with signed checksums and a separately distributed verification key. Verify signature and archive digest before extraction. No public binary is provided.
 
-Running the bot requires access to the private source repository. You can read the [schema](notion.md) without signing in. The website demo uses fictional listings in your browser and sends no messages.
+## Legacy Bash setup
+
+Use this alternative for a first deployment only. Skip it after guided setup. Running the bot requires access to the private source repository. You can read the [schema](notion.md) without signing in. The website demo uses fictional listings in your browser and sends no messages.
 
 This guide creates a live deployment. For an existing installation, use [operations](operations.md).
 

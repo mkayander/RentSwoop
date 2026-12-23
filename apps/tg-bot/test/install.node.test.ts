@@ -294,3 +294,40 @@ test("clean installation verifies each side effect, resumes without repeats and 
   await expect(inspect()).rejects.toThrow("identity");
   db.close();
 });
+test("adoption preserves custom owner fields and reports missing permissions", async () => {
+  const p = { ...base, inventory };
+  const fields = Object.fromEntries(
+    Object.entries(schemas.inventory).map(([k, type]) => [k, { type }]),
+  );
+  delete fields.Rating;
+  const api = (async () => ({
+    id: inventory,
+    properties: { ...fields, Private: { type: "number" } },
+  })) as Api;
+  const plan = planner(p, fresh());
+  await workspace(p, fresh(), plan.step, api, "Private");
+  expect(plan.result().exit).toBe(0);
+  expect(JSON.stringify(plan.result())).not.toContain("Private");
+  const missing = planner(p, fresh());
+  await workspace(p, fresh(), missing.step, api, "Absent");
+  expect(missing.result().approval).toBeUndefined();
+  expect(missing.result().exit).toBe(2);
+  await expect(
+    workspace(p, fresh(), missing.step, async () => {
+      throw Error("permission denied");
+    }),
+  ).rejects.toThrow("permission denied");
+});
+test("interrupted creation cannot be repeated without observing the original result", () => {
+  const state = { ...fresh(), pending: "database" };
+  const plan = planner(base, state);
+  plan.step("database", "create", "New database", async () => {
+    throw Error("capacity");
+  });
+  expect(plan.result().installation).toBe("interrupted");
+  expect(plan.result().approval).toBeUndefined();
+  const resumed = planner(base, state);
+  resumed.step("database", "reuse", "Verified database ID");
+  resumed.step("bindings", "create", "Local config", async () => {});
+  expect(resumed.result().approval).toBeTruthy();
+});

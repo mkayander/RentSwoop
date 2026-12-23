@@ -7,6 +7,21 @@ import {
   type Role,
 } from "./installation.ts";
 
+const options: Record<string, string[]> = {
+  Stage: ["New", "Review", "Shortlist"],
+  Check: ["Pending", "Verified", "Blocked"],
+  Garage: ["Included", "Conflict", "Extra", "Unknown"],
+  Pets: ["Allowed", "Ask", "No"],
+  State: [
+    "Queued",
+    "Working",
+    "Done",
+    "Failed",
+    "Manual",
+    "Blocked",
+    "Expired",
+  ],
+};
 type Source = { id: string; properties: Record<string, { type: string }> };
 export type Api = <T>(
   path: string,
@@ -41,6 +56,7 @@ export async function workspace(
   state: State,
   step: ReturnType<typeof planner>["step"],
   api: Api,
+  rating = "Rating",
 ) {
   const roles: Role[] = ["inventory"];
   if (p.mode === "automated") roles.push("queue");
@@ -61,10 +77,32 @@ export async function workspace(
       (bound.has(id) || (state.sources[role] && state.sources[role] !== id))
     )
       throw Error("source drift");
+    const current = id ? await api<Source>("data_sources/" + id) : undefined;
     const required: Record<string, string> = { ...schemas[role] };
+    if (role === "inventory" && rating !== "Rating") {
+      if (
+        !rating ||
+        Object.hasOwn(required, rating) ||
+        ["Housing facts", "Notes", "__proto__"].includes(rating) ||
+        !id
+      )
+        throw Error("rating");
+      delete required.Rating;
+      if (current?.properties[rating]?.type !== "number") {
+        step(
+          role,
+          "skip",
+          "Check the installed custom rating column. Restore the original Number field before resuming.",
+          undefined,
+          undefined,
+          "failed",
+        );
+        continue;
+      }
+    }
     if (role === "inventory" && p.mode === "automated")
       required.Notes = "rich_text";
-    const current = id ? await api<Source>("data_sources/" + id) : undefined;
+
     if (current && current.id.replaceAll("-", "") !== id)
       throw Error("source identity");
     if (id) {
@@ -75,7 +113,12 @@ export async function workspace(
     const properties = Object.fromEntries(
       Object.entries(add).map(([field, type]) => [
         field,
-        { [type]: type === "select" ? { options: [] } : {} },
+        {
+          [type]:
+            type === "select"
+              ? { options: options[field].map((name) => ({ name })) }
+              : {},
+        },
       ]),
     );
     if (conflicts.length) {

@@ -182,6 +182,37 @@ function build(p: Profile, state: State) {
   async function inspect() {
     let area = "notion";
     try {
+      if (
+        process.env.CLOUDFLARE_ACCOUNT_ID &&
+        process.env.CLOUDFLARE_ACCOUNT_ID !== p.account
+      ) {
+        step(
+          "account",
+          "skip",
+          "The selected account does not match CLOUDFLARE_ACCOUNT_ID.",
+          undefined,
+          undefined,
+          "failed",
+        );
+        return;
+      }
+      const config = existsSync(live) ? read(live) : undefined;
+      if (
+        config &&
+        (config.name !== "rentswoop-" + p.bot ||
+          config.vars.NOTION_SOURCE.replaceAll("-", "").toLowerCase() !==
+            (p.inventory ?? state.sources.inventory))
+      ) {
+        step(
+          "identity",
+          "skip",
+          "The live config does not match the selected bot and inventory.",
+          undefined,
+          undefined,
+          "failed",
+        );
+        return;
+      }
       const cache = credentialStore();
       const notion =
         process.env.RENTSWOOP_NOTION?.replace(/^Bearer\s+/i, "") ||
@@ -191,6 +222,7 @@ function build(p: Profile, state: State) {
         state,
         step,
         service("https://api.notion.com/v1/", notion),
+        config?.vars.RATING_PROPERTY,
       );
       if (result().exit) return;
       if (p.mode === "automated") {
@@ -233,7 +265,7 @@ function build(p: Profile, state: State) {
         telegram: telegramClient(token, { log: () => {} }),
         template: read("wrangler.json"),
         schema: readFileSync("schema.sql", "utf8"),
-        live: existsSync(live) ? read(live) : undefined,
+        live: config,
         write: (data: unknown) => save(live, data),
         run: wrangler,
         ask,
