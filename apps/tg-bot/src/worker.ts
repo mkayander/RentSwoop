@@ -25,7 +25,7 @@ import { scanPromising, claimRegular, suppressRegular } from "./promising.ts";
 export async function scan(e: Env, metrics = newMetrics()) {
   if (!e.START) throw Error("Invalid start date");
   await regularScan(e, metrics);
-  if (e.AVAILABILITY) await openings(e);
+  if (e.AVAILABILITY) await openings(e, Date.now(), metrics.availability);
   if (e.PROMISING === "on") await scanPromising(e, metrics);
 }
 

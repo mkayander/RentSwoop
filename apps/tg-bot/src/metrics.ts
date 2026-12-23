@@ -17,6 +17,7 @@ export function newMetrics() {
   return {
     regular: counts(),
     promising: counts(),
+    availability: counts(),
     summary: counts(),
     inventory: "unused" as ReadState,
     queue: "unused" as ReadState,
@@ -139,7 +140,12 @@ export async function scanHealth(db: D1Database, now: number) {
           : time,
       null,
     );
-  const totals = { regular: counts(), promising: counts(), summary: counts() };
+  const totals = {
+    availability: counts(),
+    regular: counts(),
+    promising: counts(),
+    summary: counts(),
+  };
   for (const row of results) {
     if (!row.counts) continue;
     const saved = JSON.parse(row.counts);
@@ -217,9 +223,12 @@ export async function healthText(db: D1Database, now: number, ru: boolean) {
       "Eligible / suppressed / deferred / claimed / accepted / rejected / unknown",
       "Подходят / пропущены / отложены / заняты / приняты / отклонены / неизвестно",
     ),
-    ...Object.entries(h.totals).map(
-      ([channel, c]) => channel + " · " + Object.values(c).join(" / "),
-    ),
+    ...Object.entries(h.totals)
+      .filter(
+        ([channel, c]) =>
+          channel !== "availability" || Object.values(c).some(Boolean),
+      )
+      .map(([channel, c]) => channel + " · " + Object.values(c).join(" / ")),
     label(
       "Telegram acceptance does not confirm a view.",
       "Приём Telegram не подтверждает просмотр.",

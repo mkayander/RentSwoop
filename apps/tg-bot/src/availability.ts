@@ -1,3 +1,4 @@
+import { newMetrics, trackSend } from "./metrics.ts";
 import {
   availabilityCard,
   validOpening,
@@ -81,7 +82,11 @@ type Watch = {
   home: string | null;
   observed: number;
 };
-export async function openings(e: Env, now = Date.now()) {
+export async function openings(
+  e: Env,
+  now = Date.now(),
+  channel = newMetrics().availability,
+) {
   const workspace = e.WATCH_WORKSPACE;
   const counts = { eligible: 0, sent: 0, deferred: 0, review: 0 };
   if (
@@ -150,9 +155,11 @@ export async function openings(e: Env, now = Date.now()) {
       (o.rent ?? 0) + (o.fees ?? 0) + (o.parking ?? 0) > policy.budget
     ) {
       counts.deferred++;
+      channel.deferred++;
       continue;
     }
     counts.eligible++;
+    channel.eligible++;
     if (e.AVAILABILITY !== "on") continue;
     if (!counts.sent && !counts.review) await assertGroup(e);
     const key = [workspace, e.CHAT, w.watch, w.period];
@@ -167,20 +174,21 @@ export async function openings(e: Env, now = Date.now()) {
     )
       .bind(...key, e.CHAT, w.epoch, workspace, w.watch, w.observed)
       .first<string>("state");
-    if (claim !== "sending") continue;
+    if (claim !== "sending") {
+      channel.suppressed++;
+      continue;
+    }
+    channel.claimed++;
     let message: number | null = null;
     try {
-      const sent = await tg(e, "sendMessage", {
-        chat_id: e.CHAT,
-        text: availabilityCard(o, policy.language === "ru", now),
-        link_preview_options: { is_disabled: true },
-      });
-      if (
-        sent.ok &&
-        Number.isSafeInteger(sent.result.message_id) &&
-        sent.result.message_id > 0
-      )
-        message = sent.result.message_id;
+      const sent = await trackSend(channel, () =>
+        tg(e, "sendMessage", {
+          chat_id: e.CHAT,
+          text: availabilityCard(o, policy.language === "ru", now),
+          link_preview_options: { is_disabled: true },
+        }),
+      );
+      if (sent.ok) message = sent.result.message_id;
     } catch {
       /* Unknown outcome is terminal until inspected. */
     }
