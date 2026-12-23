@@ -9,9 +9,11 @@ import {
   type SourcePage,
 } from "./catalog.ts";
 import { parseReview } from "@rentswoop/housing/evidence";
+import { isReviewState, type ReviewState } from "@rentswoop/housing/review";
 type Action =
-  | { op: "claim" | "recover" }
-  | { op: "complete"; result: string }
+  | { op: "claim" }
+  | { op: "recover"; owner: string | null }
+  | { op: "complete"; result: string; state?: ReviewState }
   | { op: "rate"; rating: number }
   | { op: "stage"; stage: string }
   | { op: "notes"; notes: string }
@@ -44,7 +46,7 @@ export async function catalogCall(
   if (
     !grant ||
     !grant.actor ||
-    grant.actor === "shadow" ||
+    ["shadow", "telegram", "enqueue"].includes(grant.actor) ||
     JSON.stringify(input).length > 32000 ||
     grant.workspace !== c.workspace ||
     input.workspace !== c.workspace ||
@@ -59,16 +61,23 @@ export async function catalogCall(
   )
     throw Error("Fenced");
   if (input.op === "read" || input.op === "queue") {
+    const mayRecover = input.op === "queue" && grant.operations.has("recover");
     const table = input.op === "queue" ? "catalog_reviews" : "catalog_listings";
     const { results } = await c.db
       .prepare(
-        `SELECT page,version,payload FROM ${table} WHERE workspace=? AND page>? ORDER BY page LIMIT 21`,
+        `SELECT page,version,payload${mayRecover ? ",owner" : ""} FROM ${table} WHERE workspace=? AND page>? ORDER BY page LIMIT 21`,
       )
       .bind(c.workspace, input.after)
-      .all<{ page: string; version: number; payload: string }>();
+      .all<{
+        page: string;
+        version: number;
+        payload: string;
+        owner?: string | null;
+      }>();
     return {
       items: results.slice(0, 20).map((x) => ({
         version: x.version,
+        ...(mayRecover ? { owner: x.owner } : {}),
         row: JSON.parse(x.payload) as SourcePage,
       })),
       after: results.length > 20 ? results[19].page : null,
@@ -77,6 +86,7 @@ export async function catalogCall(
   if (
     !("page" in input) ||
     typeof input.replay !== "string" ||
+    !input.replay.trim() ||
     input.replay.length > 120
   )
     throw Error("Invalid operation");
@@ -105,6 +115,12 @@ export async function catalogCall(
     home = old?.home;
   const p = row.properties;
   const state = p.State?.select?.name;
+  if (
+    queue &&
+    p.Result?.rich_text?.some((t) => t.plain_text.trim()) &&
+    ["Working", "Queued"].includes(state ?? "")
+  )
+    throw Error("Unsettled evidence");
   switch (input.op) {
     case "claim":
       if (state !== "Queued" || owner) throw Error("Claimed");
@@ -112,24 +128,30 @@ export async function catalogCall(
       p.State = { select: { name: "Working" } };
       break;
     case "recover":
-      if (state !== "Working") throw Error("Terminal");
+      if (state !== "Working" || (owner ?? null) !== input.owner)
+        throw Error("Recovery conflict");
       owner = undefined;
       p.State = { select: { name: "Queued" } };
       break;
-    case "complete":
+    case "complete": {
+      const terminal = input.state === undefined ? "Done" : input.state;
       if (
         state !== "Working" ||
         owner !== actor ||
+        !isReviewState(terminal) ||
         typeof input.result !== "string" ||
         !input.result.trim() ||
-        input.result.length > 4000 ||
-        parseReview(input.result, Date.parse(row.created_time), "Done")
+        input.result.length > 2000 ||
+        (["Failed", "Expired"].includes(terminal) &&
+          /^\s*RS\d+:/im.test(input.result)) ||
+        parseReview(input.result, Date.parse(row.created_time), terminal)
           .malformed
       )
         throw Error("Invalid completion");
       p.Result = rich(input.result);
-      p.State = { select: { name: "Done" } };
+      p.State = { select: { name: terminal } };
       break;
+    }
     case "photo":
       if (p["Photo URL"]?.url || !input.url) throw Error("Photo conflict");
       p["Photo URL"] = { url: input.url };
@@ -175,6 +197,7 @@ export async function catalogCall(
       )
         throw Error("Stale source");
       if (!old) {
+        if (row.archived || row.in_trash) throw Error("Inactive source");
         row.properties = {
           "Listing ID": rich(listing),
           "First seen": p["First seen"],
@@ -191,7 +214,18 @@ export async function catalogCall(
         "Useful",
       ]) {
         const prop = input.source.properties[field];
-        if (prop) row.properties[field] = prop;
+        if (!prop) continue;
+        if (!["URL", "Apartment"].includes(field)) {
+          if (prop.number == null) continue;
+          if (
+            !Number.isFinite(prop.number) ||
+            prop.number < 0 ||
+            (field === "Beds" && !Number.isSafeInteger(prop.number)) ||
+            (field === "Rent" && prop.number === 0)
+          )
+            throw Error("Invalid amount");
+          row.properties[field] = { number: prop.number };
+        } else row.properties[field] = prop;
       }
       row.last_edited_time = input.source.last_edited_time;
       break;
