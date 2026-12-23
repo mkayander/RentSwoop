@@ -67,6 +67,7 @@ async function setup() {
     mid = 100;
   const sent: { text: string; buttons: string[]; message: number }[] = [];
   const calls: string[] = [];
+  const requestCreated = new Date().toISOString();
   const queue: Record<string, unknown>[] = [];
   vi.stubGlobal(
     "fetch",
@@ -163,7 +164,7 @@ async function setup() {
       if (url.includes("/queue/query?"))
         return Response.json({
           results: queue.map((p) => ({
-            created_time: new Date().toISOString(),
+            created_time: requestCreated,
             last_edited_time: new Date().toISOString(),
             properties: {
               ...p,
