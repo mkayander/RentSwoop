@@ -74,3 +74,9 @@ Run this tabletop exercise using the same synthetic identity for each independen
 For a synthetic run with one copy of each nonempty scenario and distinct IDs between scenarios, expect seven unique cases, one undated, one urgent, at most one retry and zero writes or sends. Compare the eligibility cases with `pnpm preview --audit` and the Worker recovery tests. These fixtures cannot verify a scheduled run.
 
 Begin in **draft**. After explicit approval, append only the reviewed section to the existing task. Mark **activated** after reading it back and comparing the original instructions, schedule and notification settings. Mark **verified** only after comparing the next authorized report to a same-time query and checking for unintended effects. To roll back, remove only the appended section, preserve intervening edits and check the settings again.
+
+## Verify a report-only activation
+
+When the operator confirms one scheduled reviewer, leave imports with intake and photo repair with its existing owner. Do not introduce a second reader as a substitute for missing handoff evidence. After approval, compare the full original task with the updated task after removing the approved addition. Check that the schedule, time zone and notification settings are preserved. Record activation separately from a successful run.
+
+At the next ordinary daily report, compare the two saved views against an independent, fully paginated active-stage query at the same time. Match exact page and provider keys, count undated homes once and check any late arrivals against the observation boundary. Record discrepancies, responsible role and earliest deadline privately. Confirm no writes, duplicate imports, requests or additional messages from the reconciliation. With no run receipt, leave operational verification pending. Roll back only the added paragraph.

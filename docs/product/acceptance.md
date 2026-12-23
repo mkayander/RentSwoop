@@ -19,3 +19,17 @@ Run `pnpm test --project worker`. The integration case in commands.worker.test.t
 ## Repeat the synthetic trace
 
 Run `pnpm test --project worker journey.worker withdrawals.worker bot.worker availability.worker`. The journey starts with a simulated discovery and later digest at the inventory boundary. A fixed clock, mocked Notion queue and Telegram responses exercise real Worker handlers and local D1. The test checks a separate unit, duplicate requests, one terminal summary, estimates without listing edits, independent field confirmation, one property card and an isolated vote. Companion suites cover withdrawal, queue outages, delivery ambiguity and watch transitions. No scheduled client, live provider, deployed D1 or human engagement is exercised.
+
+## Reconcile a naturally completed batch
+
+Before observing, run `pnpm assistant status --live` and retain the aggregate queue, shadow and UTC observation time privately. Add the actual setup date with `--start` when needed. After the usual reviewer runs, repeat status and use the earlier observation as the exclusive lower bound. For example, with a producer limit of 1,200 characters run
+
+```bash
+pnpm acceptance --live --since 2026-01-03T08:00:00.000Z --cap 1200
+```
+
+This command reads active inventory, the complete queue and two existing D1 ledgers. It sends nothing. The default cap is 2,000 characters. The D1 credential and access requirements match doctor. The report stops on unreadable or oversized ledgers (over 2,000 rows per ledger). Repeat after a quiet interval if sources changed between reads. Treat any missing identity, terminal mismatch, untracked request, malformed record, overlong body or absent summary receipt as a reconciliation gap. Inactive homes may require historical inspection. Never create a request to fill a gap.
+
+Count the interval by D1 completion, including batches requested earlier. Longest duration measures creation to the summary claim, including waiting. The reader check covers RS2 syntax, state, marker order, original terms and exact association. Compare original claims to primary evidence privately. Inspect any later apartment edit in version history, including any edit in the same timestamp bucket. The CLI cannot attribute edits. Confirm that the group summary receipt is unique. A sent regular card is counted separately and cannot prove review or engagement.
+
+For a single-reviewer installation, verify the sole active consumer against the operator's actor inventory. Mark a separate personal read inapplicable only when the operator confirms there is no such actor. If installed, observe the actual second read independently. Never infer it from the reader result. The ordinary Worker remains the sole summary sender.

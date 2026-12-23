@@ -166,30 +166,25 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
     invalid,
   };
 }
+export async function reviewRecords(e: Source) {
+  const source = e.VERIFICATION_SOURCE ?? (await discover(e));
+  if (
+    !/^[a-zA-Z0-9-]+$/.test(source) ||
+    normalize(source) === normalize(e.NOTION_SOURCE)
+  )
+    throw Error("Invalid queue");
+  const query = fields
+    .map((k) => "filter_properties=" + encodeURIComponent(k))
+    .join("&");
+  return pages<RecordPage>(e, "data_sources/" + source + "/query?" + query, {});
+}
 export async function loadEvidence(
   e: Source,
   rows: Apartment[],
   now = Date.now(),
 ) {
   try {
-    const source = e.VERIFICATION_SOURCE ?? (await discover(e));
-    if (
-      !/^[a-zA-Z0-9-]+$/.test(source) ||
-      normalize(source) === normalize(e.NOTION_SOURCE)
-    )
-      throw Error("Invalid queue");
-    const query = fields
-      .map((k) => "filter_properties=" + encodeURIComponent(k))
-      .join("&");
-    return collect(
-      rows,
-      await pages<RecordPage>(
-        e,
-        "data_sources/" + source + "/query?" + query,
-        {},
-      ),
-      now,
-    );
+    return collect(rows, await reviewRecords(e), now);
   } catch {
     return {
       status: "unavailable" as const,
