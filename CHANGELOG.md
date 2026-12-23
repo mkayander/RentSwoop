@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/mkayander/RentSwoop/compare/v1.15.0...v1.16.0) (2026-12-23)
+
+
+### Features
+
+* audit recovery deadlines and trace regular delivery receipts ([#125](https://github.com/mkayander/RentSwoop/issues/125)) ([95ac7e8](https://github.com/mkayander/RentSwoop/commit/95ac7e8e2da7ebb86c7c1e17a3e999af9b04db71))
+
 ## [1.15.0](https://github.com/mkayander/RentSwoop/compare/v1.14.0...v1.15.0) (2026-12-23)
 
 
