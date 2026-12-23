@@ -234,6 +234,19 @@ test("clean installation verifies each side effect, resumes without repeats and 
     await provision(base, state, p.step, service);
     return p;
   }
+  {
+    const cloud = service.cloud;
+    service.cloud = (async (path: string, method?: string, body?: unknown) => {
+      if (method === "POST") throw Error("free tier exhausted");
+      return cloud(path, method, body);
+    }) as Api;
+    const noCapacity = await inspect();
+    await expect(noCapacity.runs.get("database")!()).rejects.toThrow(
+      "free tier exhausted",
+    );
+    expect(writes).toEqual([]);
+    service.cloud = cloud;
+  }
   for (const id of [
     "database",
     "bindings",
@@ -244,23 +257,6 @@ test("clean installation verifies each side effect, resumes without repeats and 
     "activation",
     "sync",
   ]) {
-    if (id === "database") {
-      const cloud = service.cloud;
-      service.cloud = (async (
-        path: string,
-        method?: string,
-        body?: unknown,
-      ) => {
-        if (method === "POST") throw Error("free tier exhausted");
-        return cloud(path, method, body);
-      }) as Api;
-      const noCapacity = await inspect();
-      await expect(noCapacity.runs.get(id)!()).rejects.toThrow(
-        "free tier exhausted",
-      );
-      expect(writes).toEqual([]);
-      service.cloud = cloud;
-    }
     const p = await inspect();
     expect(p.result().next).toBe(id);
     expect(p.result().approval).toBeTruthy();
@@ -308,6 +304,7 @@ test("clean installation verifies each side effect, resumes without repeats and 
   expect(upgraded.runs.size).toBe(0);
   service.telegram = telegram;
   schedules = [];
+  service.live!.triggers.crons = [];
   webhook = "";
   delete state.pair;
   await expect(inspect()).rejects.toThrow("existing credentials");
