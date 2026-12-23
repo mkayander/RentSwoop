@@ -244,6 +244,23 @@ test("clean installation verifies each side effect, resumes without repeats and 
     "activation",
     "sync",
   ]) {
+    if (id === "database") {
+      const cloud = service.cloud;
+      service.cloud = (async (
+        path: string,
+        method?: string,
+        body?: unknown,
+      ) => {
+        if (method === "POST") throw Error("free tier exhausted");
+        return cloud(path, method, body);
+      }) as Api;
+      const noCapacity = await inspect();
+      await expect(noCapacity.runs.get(id)!()).rejects.toThrow(
+        "free tier exhausted",
+      );
+      expect(writes).toEqual([]);
+      service.cloud = cloud;
+    }
     const p = await inspect();
     expect(p.result().next).toBe(id);
     expect(p.result().approval).toBeTruthy();
@@ -290,6 +307,11 @@ test("clean installation verifies each side effect, resumes without repeats and 
   expect(upgraded.result().exit).toBe(0);
   expect(upgraded.runs.size).toBe(0);
   service.telegram = telegram;
+  schedules = [];
+  webhook = "";
+  delete state.pair;
+  await expect(inspect()).rejects.toThrow("existing credentials");
+  expect(writes).toHaveLength(8);
   webhook = "https://unrelated.example/";
   await expect(inspect()).rejects.toThrow("identity");
   db.close();

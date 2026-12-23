@@ -202,6 +202,12 @@ export async function provision(
       schedules.schedules[0].cron !== s.template.triggers.crons[0])
   )
     throw Error("schedule");
+  if (
+    !info.url &&
+    bindings.some((b) => b.type === "secret_text") &&
+    (!state.pair || state.pending !== "webhook")
+  )
+    throw Error("existing credentials");
   if (!state.pair && !info.url) {
     step(
       "pair",
@@ -356,7 +362,7 @@ export async function provision(
         current = false;
     }
     if (
-      current &&
+      secret("VERIFICATION_SOURCE") &&
       !state.verified?.includes("commands") &&
       state.pending !== "commands" &&
       !p.queueConfirmed
