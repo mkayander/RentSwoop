@@ -22,7 +22,7 @@ export function menu(language: string) {
     description: labels[language === "ru" ? 1 : 0],
   }));
 }
-const fields = {
+export const fields = {
   Request: "title",
   Apartment: "rich_text",
   "Listing ID": "rich_text",

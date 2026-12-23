@@ -12,6 +12,8 @@ Use the current default branch for operational guidance. For work on a specific 
 - **Trace missing listings or alerts.** Check the [Notion schema](docs/notion.md) and [operations guide](docs/operations.md). Trace the relevant stages from the configured importer through Notion, matching and delivery. Check existing automations before adding jobs or replaying events.
 - **Prepare evidence and measure intake.** Use the [read-only field preview](docs/product/field-preview.md), [reconciliation runbook](docs/product/reconciliation.md) and [discovery pilot](docs/product/discovery-pilot.md). Keep rehearsal data synthetic. A live cadence change requires separate approval.
 - **Evaluate alerts and handoffs.** Follow the [private acceptance checklist](docs/product/acceptance.md), [Promising trial](docs/product/promising.md), [import decision](docs/product/import-decision.md), [intake decisions](docs/product/intake-decisions.md) and [photo contract](docs/product/photo-contract.md). Keep new delivery and evidence writes disabled without separate authorization.
+- **Install a new system.** Follow the [setup skill](skills/rentswoop-setup/SKILL.md) and [operator runbook](docs/setup.md). Start with an offline plan.
+- **Rehearse storage migration.** Read the [catalog runbook](docs/product/catalog.md) before touching shadow storage. Keep Notion authoritative until the access and parity gates pass.
 - **Change the product.** Follow the engineering instructions below. Consult the [setup guide](docs/setup.md) for new installations and the operations guide for existing deployments.
 
 ### Working with live data
