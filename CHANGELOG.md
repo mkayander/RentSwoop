@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/mkayander/RentSwoop/compare/v1.14.0...v1.15.0) (2026-12-23)
+
+
+### Features
+
+* verify review batches and rehearse a reversible D1 handoff ([#123](https://github.com/mkayander/RentSwoop/issues/123)) ([cdfbab5](https://github.com/mkayander/RentSwoop/commit/cdfbab5a2c1387b19b7043b0a59c41eb3623ea6c))
+
 ## [1.14.0](https://github.com/mkayander/RentSwoop/compare/v1.13.0...v1.14.0) (2026-12-23)
 
 
