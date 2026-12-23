@@ -14,6 +14,8 @@ type RequestRow = {
   page: string;
   listing: string;
   terminal: string | null;
+  submitted: number | null;
+  checked: number | null;
   created: number;
   completed: number | null;
   message: number | null;
@@ -31,6 +33,79 @@ const text = (r: Apartment, key: string) =>
   r.properties[key]?.rich_text?.map((p) => p.plain_text).join("") ?? "";
 const identity = (r: Apartment) => text(r, "Listing ID").trim();
 const unique = <T>(items: T[]) => (items.length === 1 ? items[0] : undefined);
+
+const timestamp = (n: number | null): n is number =>
+  n !== null && Number.isSafeInteger(n) && n >= 0;
+const sent = (a: Receipt) =>
+  a.state === "sent" && timestamp(a.message) && a.message > 0;
+
+// Count one current review per home. A regular claim does not reference a batch,
+// so this establishes order and identity only, never causation or a group read.
+function trace(
+  reviewed: RequestRow[],
+  requests: RequestRow[],
+  summaries: Set<number>,
+  receipts: Receipt[],
+  now: number,
+) {
+  const wait: number[] = [];
+  const delay: number[] = [];
+  let unknown = 0;
+  for (const r of reviewed) {
+    const { message, completed, submitted, checked } = r;
+    if (
+      !timestamp(completed) ||
+      !timestamp(submitted) ||
+      !timestamp(checked) ||
+      !timestamp(r.created) ||
+      r.created > submitted ||
+      submitted > checked ||
+      checked > completed ||
+      !message ||
+      !summaries.has(message)
+    )
+      continue;
+    wait.push((checked - submitted) / 60000);
+    const matches = receipts.filter(
+      (a) => a.page === r.page || a.listing === r.listing,
+    );
+    if (!matches.length) continue;
+    const a = unique(matches);
+    if (
+      !a ||
+      a.page !== r.page ||
+      a.listing !== r.listing ||
+      !timestamp(a.created) ||
+      a.created <= completed ||
+      a.created > now ||
+      !sent(a) ||
+      requests.some((x) => x.message === a.message) ||
+      receipts.some((x) => x !== a && x.message === a.message)
+    ) {
+      unknown++;
+      continue;
+    }
+    delay.push((a.created - completed) / 60000);
+  }
+  return {
+    reviewed: reviewed.length,
+    summarized: wait.length,
+    acknowledged: delay.length,
+    unknown,
+    noClaim: wait.length - delay.length - unknown,
+    longestSubmitToTerminalMinutes: wait.length ? Math.max(...wait) : null,
+    longestSummaryToClaimMinutes: delay.length ? Math.max(...delay) : null,
+    firstMissing: !reviewed.length
+      ? "review"
+      : !wait.length
+        ? "summary_or_timing"
+        : !delay.length
+          ? "regular_receipt"
+          : "group_observation",
+    intake: "not_measured",
+    engagement: "not_measured",
+  };
+}
 
 // Inputs are read separately. Never fill gaps from another page, request or delivery.
 export function audit(
@@ -57,6 +132,7 @@ export function audit(
   );
   const batches = new Set(recent.map((x) => x.batch));
   const messages = new Set<number>();
+  const reviewed: RequestRow[] = [];
   const minutes: number[] = [];
   const orphaned = records.filter(
     (r) =>
@@ -142,8 +218,21 @@ export function audit(
     }
     rs2++;
     if (review.original) original++;
-    if (text(result, "Result").length > cap) overLimit++;
-    if (evidence.reviews.get(row.id)?.at === review.at) latest++;
+    const tooLong = text(result, "Result").length > cap;
+    if (tooLong) overLimit++;
+    if (evidence.reviews.get(row.id)?.at === review.at) {
+      latest++;
+      if (
+        !tooLong &&
+        timestamp(r.submitted) &&
+        timestamp(r.checked) &&
+        // Notion creation times may be rounded down to the minute.
+        review.at >= Math.floor(r.submitted / 60000) * 60000 &&
+        review.at <= r.checked &&
+        rows.filter((x) => identity(x) === listing).length === 1
+      )
+        reviewed.push(r);
+    }
     const edited = Date.parse(row.last_edited_time ?? "");
     if (edited < review.at) unedited++;
   }
@@ -151,13 +240,7 @@ export function audit(
     if (a.created <= since || a.created > now) continue;
     const row = unique(rows.filter((x) => compact(x.id) === a.page));
     if (!row || identity(row) !== a.listing) alerts.unmatched++;
-    else if (
-      a.state === "sent" &&
-      Number.isSafeInteger(a.message) &&
-      a.message !== null &&
-      a.message > 0
-    )
-      alerts.confirmed++;
+    else if (sent(a)) alerts.confirmed++;
     else alerts.unknown++;
   }
   const gaps =
@@ -191,6 +274,7 @@ export function audit(
     summaryReceipts: messages.size,
     unknownSummary,
     alerts,
+    trace: trace(reviewed, requests, messages, receipts, now),
     reader: gaps ? "inspect" : rs2 ? "observed" : "await_batch",
     monitorRead: "not_measured",
   };
@@ -251,7 +335,7 @@ async function run() {
   const rows = await apartments(e);
   const records = await reviewRecords(e);
   const requests = ledger<RequestRow>(
-    "SELECT batch,page,listing,terminal,created,completed,message FROM verification_requests JOIN verification_batches USING(batch)",
+    "SELECT batch,page,listing,terminal,submitted,checked,created,completed,message FROM verification_requests JOIN verification_batches USING(batch)",
   );
   const receipts = ledger<Receipt>(
     "SELECT page,listing,state,message,created FROM alerts",

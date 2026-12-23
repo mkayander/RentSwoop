@@ -20,6 +20,7 @@ Use [prepare and preview](field-preview.md) for private evidence collection. Rea
 
 ```bash
 pnpm assistant status --live
+pnpm assistant status --live --next-review 2030-01-02T06:00:00.000Z
 pnpm assistant search --query Riverside
 pnpm assistant analyze demo:0
 pnpm assistant verify
@@ -44,6 +45,8 @@ Use **today** for “What should we look at today?” or “Что сегодн�
 **What-if** reranks the same snapshot with temporary overrides. Use --budget for an absolute ceiling or --budget-delta for a change in euros. Set --office-minutes or --beach-minutes to a whole number. Check entered, left and previousTop in private details. A better provisional score may leave eligibility unchanged.
 
 ### Verified alert eligibility
+
+Unfiltered status also includes the [daily recovery check](recovery.md#independent-status-check). Replace the example timestamp with the next scheduled review in UTC.
 
 Run `pnpm assistant status --live` for aggregate counts or open **Verified alerts / Проверенные** in the [owner dashboard](verification.md#button-navigation). The `verified` report timestamps the observation and applies the regular matcher to active Verified homes in the last seven days, including the exact deadline. Telegram also uses the deployed start date. The CLI cannot retrieve that secret. If the private profile lacks START, supply `--start YYYY-MM-DD` to match setup. Otherwise `setupKnown: false` marks the rolling-window estimate. Missing, invalid, future, expired and recent pre-setup dates are reported separately.
 

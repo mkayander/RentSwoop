@@ -2,6 +2,8 @@
 
 Turn a Notion rental shortlist into photo alerts in a private Telegram group. Rate a listing from Telegram and see the rating on the original Notion page.
 See the [rental assistant](docs/product/assistant.md) for private chat searches, read-only scoring and Telegram recommendations.
+Check [daily recovery](docs/product/recovery.md#independent-status-check) with `pnpm assistant status --live` and [trace a regular alert](docs/product/acceptance.md) separately from a verification summary.
+
 Use the [Verified field preview](docs/product/field-preview.md) to check which independently supported facts could unlock regular alerts before changing any records.
 See the [Promising trial](docs/product/promising.md) for optional early recommendations and the [acceptance checklist](docs/product/acceptance.md) for delivery verification.
 Open Top picks, Compare or Recommend in Telegram to see estimated journeys, risks and the next check. Use Why this score for details or rate a home directly. The daily brief and budget or commute scenarios are available in the CLI and Codex skill.

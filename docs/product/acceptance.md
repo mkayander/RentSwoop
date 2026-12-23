@@ -33,3 +33,11 @@ This command reads active inventory, the complete queue and two existing D1 ledg
 Count the interval by D1 completion, including batches requested earlier. Longest duration measures creation to the summary claim, including waiting. The reader check covers RS2 syntax, state, marker order, original terms and exact association. Compare original claims to primary evidence privately. Inspect any later apartment edit in version history, including any edit in the same timestamp bucket. The CLI cannot attribute edits. Confirm that the group summary receipt is unique. A sent regular card is counted separately and cannot prove review or engagement.
 
 For a single-reviewer installation, verify the sole active consumer against the operator's actor inventory. Mark a separate personal read inapplicable only when the operator confirms there is no such actor. If installed, observe the actual second read independently. Never infer it from the reader result. The ordinary Worker remains the sole summary sender.
+
+### Follow one home through the ledgers
+
+Keep the same lower bound from before the relevant batch completed. The `trace` section counts only the latest applicable RS2 review per unique active identity within the producer limit. A queue record must fall between the submission minute and terminal observation. The audit checks batch creation, submission, terminal observation and summary claim in order. It then requires a unique summary receipt and a strictly later regular claim with a distinct acknowledgment for the same page and full listing ID.
+
+- `firstMissing` identifies the next observation needed for the furthest case. Even a complete ledger sequence needs an independent group check. Intake, original eligibility, actual delivery times and engagement require separate evidence.
+- `noClaim` counts summarized homes without a matching claim. `unknown` includes ambiguous identities, older or simultaneous claims, reused messages and uncertain deliveries. Record deferral, suppression and failure only from separate supporting evidence. Never replay a send to resolve uncertainty.
+- Durations are maxima in minutes between Worker observations. A zero is a measured interval. A null means there was no qualifying pair of timestamps. Chronology alone cannot establish that the review triggered delivery.

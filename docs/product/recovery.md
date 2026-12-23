@@ -80,3 +80,11 @@ Begin in **draft**. After explicit approval, append only the reviewed section to
 When the operator confirms one scheduled reviewer, leave imports with intake and photo repair with its existing owner. Do not introduce a second reader as a substitute for missing handoff evidence. After approval, compare the full original task with the updated task after removing the approved addition. Check that the schedule, time zone and notification settings are preserved. Record activation separately from a successful run.
 
 At the next ordinary daily report, compare the two saved views against an independent, fully paginated active-stage query at the same time. Match exact page and provider keys, count undated homes once and check any late arrivals against the observation boundary. Record discrepancies, responsible role and earliest deadline privately. Confirm no writes, duplicate imports, requests or additional messages from the reconciliation. With no run receipt, leave operational verification pending. Roll back only the added paragraph.
+
+## Independent status check
+
+Run `pnpm assistant status --live` without a search filter. To measure urgency against a specific review, pass a future UTC timestamp such as `--next-review 2030-01-02T06:00:00.000Z`. The default horizon is 24 hours. Supply the actual `--start YYYY-MM-DD` if setup is absent from the profile.
+
+Compare `recovery.pages` with Recovery and `recovery.excluded.missingDate` with Missing dates. The latter is a subset. Page counts preserve duplicate provider IDs so that mismatches are visible. Investigate `identityGaps` (missing or repeated keys), `missingChecks` and `otherChecks` (values outside Pending, Blocked, Verified and Conflict) in the source. Never infer view membership from the delivery scan. The CLI reads active records independently and cannot attest to the saved filters or the task run.
+
+Only current pages contribute to actions. Each has one primary action. The `due` counts and each action's `expiring` count include the exact deadline. A missing setup date leaves the seven-day estimate provisional. Compare exact keys privately before treating matching counts as verified.
