@@ -9,6 +9,10 @@ import {
 import { history } from "./catalog-view.ts";
 
 export async function preflight(c: Catalog, checks: Checks) {
+  const state = await control(c);
+  const owners = await c.db
+    .prepare("SELECT COUNT(*) AS n FROM catalog_control")
+    .first<number>("n");
   const schema = await c.db
     .prepare("SELECT MAX(version) AS version FROM catalog_versions")
     .first<number>("version");
@@ -21,14 +25,18 @@ export async function preflight(c: Catalog, checks: Checks) {
     .first<number>("n");
   const pending = await c.db
     .prepare(
-      "SELECT COUNT(*) AS n FROM verification_requests WHERE terminal IS NULL",
+      `SELECT (SELECT COUNT(*) FROM verification_requests WHERE terminal IS NULL)
+        + (SELECT COUNT(*) FROM votes WHERE done<>1 OR done IS NULL)
+        + (SELECT COUNT(*) FROM verification_batches b WHERE b.completed IS NULL AND EXISTS (
+             SELECT 1 FROM verification_requests r WHERE r.batch=b.batch)) AS n`,
     )
     .first<number>("n");
   return blockers({
     ...checks,
+    fenced: owners === 1 && state?.epoch === c.epoch && checks.fenced,
     schema: schema === 1 && checks.schema,
     mapping: !mapping.unresolved && checks.mapping,
-    drained: !active && !pending && checks.drained,
+    drained: active === 0 && pending === 0 && checks.drained,
   });
 }
 
@@ -63,18 +71,15 @@ export async function restore(
   checks: Checks,
   adapter: Reconcile,
 ) {
-  const paused = async () => {
-    const state = await control(c);
-    if (state?.mode !== "paused" || state.epoch !== c.epoch)
-      throw Error("Fenced");
-  };
-  await paused();
+  await requirePause(c);
   if (
     !Number.isSafeInteger(checkpoint) ||
     checkpoint < 0 ||
-    blockers(checks).some((k) => k !== "drained" && k !== "reconciled")
+    blockers(checks).length
   )
     throw Error("Hold");
+  if (checkpoint !== (await rollbackPosition(c)))
+    throw Error("Invalid checkpoint");
   const { results } = await c.db
     .prepare(
       "SELECT seq,page,home,version,snapshot FROM catalog_events WHERE workspace=? AND seq>? AND actor!='shadow' ORDER BY seq LIMIT 21",
@@ -83,7 +88,7 @@ export async function restore(
     .all<Omit<Delta, "row"> & { snapshot: string }>();
   let last = checkpoint;
   for (const { snapshot, ...event } of results.slice(0, 20)) {
-    await paused();
+    await requirePause(c);
     if (
       !(await adapter.apply({
         ...event,
@@ -93,7 +98,34 @@ export async function restore(
       throw Error("Unconfirmed rollback");
     last = event.seq;
   }
-  if (results.length > 20) return { status: "more" as const, last };
+  if (results.length > 20 || (await drainHeld(c, adapter.drain))) {
+    await saveCheckpoint(c, last, c.epoch - 1);
+    return { status: "more" as const, last };
+  }
+  // Final comparison and stop-the-world proof are external operator attestations.
+  return {
+    status: "restored" as const,
+    last,
+    store: await transition(c, "paused", "notion", checks),
+  };
+}
+
+async function requirePause(c: Catalog) {
+  const state = await control(c);
+  if (state?.mode !== "paused" || state.epoch !== c.epoch)
+    throw Error("Fenced");
+}
+
+async function saveCheckpoint(c: Catalog, last: number, epoch: number) {
+  const result = await c.db
+    .prepare(
+      "INSERT OR REPLACE INTO catalog_cursor(workspace,stream,position,detail) SELECT workspace,'handoff',?,? FROM catalog_control WHERE workspace=? AND epoch=? AND mode='paused'",
+    )
+    .bind(String(last), String(epoch), c.workspace, c.epoch)
+    .run();
+  if (!result.meta.changes) throw Error("Fenced");
+}
+async function drainHeld(c: Catalog, drain: Reconcile["drain"]) {
   const held = await c.db
     .prepare(
       "SELECT stream FROM catalog_cursor WHERE workspace=? AND stream LIKE 'hold:%' LIMIT 20",
@@ -101,9 +133,8 @@ export async function restore(
     .bind(c.workspace)
     .all<{ stream: string }>();
   for (const { stream } of held.results) {
-    await paused();
-    if (!(await adapter.drain(stream.slice(5))))
-      throw Error("Unconfirmed intake");
+    await requirePause(c);
+    if (!(await drain(stream.slice(5)))) throw Error("Unconfirmed intake");
     await c.db
       .prepare(
         "DELETE FROM catalog_cursor WHERE workspace=? AND stream=? AND EXISTS(SELECT 1 FROM catalog_control WHERE workspace=? AND mode='paused' AND epoch=?)",
@@ -111,11 +142,63 @@ export async function restore(
       .bind(c.workspace, stream, c.workspace, c.epoch)
       .run();
   }
-  if (held.results.length === 20) return { status: "more" as const, last };
-  // Final comparison and stop-the-world proof are external operator attestations.
+  return held.results.length === 20;
+}
+
+// The final overlap read must be from this handoff. No new writer until every
+// paused source reference has a durable, idempotent downstream receipt.
+export async function activate(
+  c: Catalog,
+  checks: Checks,
+  drain: Reconcile["drain"],
+) {
+  await requirePause(c);
+  if ((await preflight(c, checks)).length) throw Error("Hold");
+  const receipt = await c.db
+    .prepare(
+      `SELECT position,detail,
+ (SELECT COALESCE(MAX(seq),0) FROM catalog_events WHERE workspace=?) AS checkpoint,
+ (SELECT COUNT(*) FROM catalog_listings WHERE workspace=?) AS listings,
+ (SELECT COUNT(*) FROM catalog_reviews WHERE workspace=?) AS reviews
+ FROM catalog_cursor WHERE workspace=? AND stream='backfill'`,
+    )
+    .bind(c.workspace, c.workspace, c.workspace, c.workspace)
+    .first<{
+      position: string;
+      detail: string;
+      checkpoint: number;
+      listings: number;
+      reviews: number;
+    }>();
+  if (!receipt) throw Error("Missing reconciliation");
+  const report = JSON.parse(receipt.detail);
+  const age = Date.now() - Number(receipt.position);
+  if (
+    report.ready !== true ||
+    report.epoch !== c.epoch - 1 ||
+    report.watermark !== receipt.checkpoint ||
+    report.inventory?.unchanged !== receipt.listings ||
+    report.reviews?.unchanged !== receipt.reviews ||
+    !Number.isSafeInteger(age) ||
+    age < 0 ||
+    age > 900000
+  )
+    throw Error("Incomplete reconciliation");
+  if (await drainHeld(c, drain)) return { status: "more" as const };
+  await saveCheckpoint(c, receipt.checkpoint, c.epoch + 1);
   return {
-    status: "restored" as const,
-    last,
-    store: await transition(c, "paused", "notion", checks),
+    status: "active" as const,
+    checkpoint: receipt.checkpoint,
+    store: await transition(c, "paused", "d1", checks),
   };
+}
+export async function rollbackPosition(c: Catalog) {
+  await requirePause(c);
+  const value = await c.db
+    .prepare(
+      "SELECT position FROM catalog_cursor WHERE workspace=? AND stream='handoff' AND detail=?",
+    )
+    .bind(c.workspace, String(c.epoch - 1))
+    .first<string>("position");
+  return Number(value ?? 0);
 }

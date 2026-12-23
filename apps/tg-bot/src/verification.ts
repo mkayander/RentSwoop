@@ -253,7 +253,11 @@ async function synchronize(e: Env, m: ScanMetrics) {
   );
 }
 
-async function summarize(e: Env, m: ScanMetrics) {
+export async function summarize(
+  e: Env,
+  m: ScanMetrics,
+  fence?: { workspace: string; epoch: number },
+) {
   const ready = await e.DB.prepare(
     "SELECT batch FROM verification_requests JOIN verification_batches USING(batch) WHERE completed IS NULL GROUP BY batch HAVING COUNT(*)=COUNT(terminal) ORDER BY created LIMIT 1",
   ).first<{ batch: string }>();
@@ -269,9 +273,12 @@ async function summarize(e: Env, m: ScanMetrics) {
   await assertGroup(e);
   // Leave a completed batch accessible via results even if Telegram times out.
   const claim = await e.DB.prepare(
-    "UPDATE verification_batches SET completed=? WHERE batch=? AND completed IS NULL",
+    "UPDATE verification_batches SET completed=? WHERE batch=? AND completed IS NULL" +
+      (fence
+        ? " AND EXISTS (SELECT 1 FROM catalog_control WHERE workspace=? AND epoch=? AND mode='d1')"
+        : ""),
   )
-    .bind(Date.now(), batch)
+    .bind(Date.now(), batch, ...(fence ? [fence.workspace, fence.epoch] : []))
     .run();
   if (!claim.meta.changes) {
     m.summary.suppressed++;
