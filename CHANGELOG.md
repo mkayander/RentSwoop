@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/mkayander/RentSwoop/compare/v1.13.0...v1.14.0) (2026-12-23)
+
+
+### Features
+
+* add guided setup, safer alerts, portal reconciliation and a D1 migration rehearsal ([#121](https://github.com/mkayander/RentSwoop/issues/121)) ([a92ac4b](https://github.com/mkayander/RentSwoop/commit/a92ac4be3e4860840810b62c28b16f531b1fe214))
+
 ## [1.13.0](https://github.com/mkayander/RentSwoop/compare/v1.12.0...v1.13.0) (2026-12-22)
 
 
