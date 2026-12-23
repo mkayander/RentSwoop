@@ -87,6 +87,11 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
       request(row) !== batch + ":" + page ||
       counts.get(request(row)) !== 1 ||
       !Number.isFinite(time) ||
+      !/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z)?$/.test(
+        row.created_time,
+      ) ||
+      new Date(time).toISOString().slice(0, 10) !==
+        row.created_time.slice(0, 10) ||
       time > now ||
       time < 0 ||
       (target &&

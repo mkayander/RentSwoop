@@ -225,6 +225,23 @@ test("shadow reports a matched withdrawal separately from a missing queue", asyn
     "await_fresh_rs2",
   );
   review.properties.Result = rich(
+    'Safety warning: removed\nRS2:{"r":["conflict"],"original":{"rent":1200,"available":false}}',
+  );
+  expect((await assistant(known, now)).shadow).toMatchObject({
+    held: 1,
+    holdReasons: { safety: 0, withdrawal: 0, both: 1 },
+  });
+  review.properties.State.select.name = "Manual";
+  review.properties.Result = rich(
+    'Safety warning: do not contact\nRS2:{"r":["conflict","availability"]}',
+  );
+  expect((await assistant(known, now)).shadow).toMatchObject({
+    held: 1,
+    activeWithdrawals: 0,
+    holdReasons: { safety: 1, withdrawal: 0, both: 0 },
+  });
+  review.properties.State.select.name = "Done";
+  review.properties.Result = rich(
     'Published\nRS2:{"o":[15,20],"r":["availability"]}',
   );
   delete (row.properties as Partial<typeof row.properties>).Score;

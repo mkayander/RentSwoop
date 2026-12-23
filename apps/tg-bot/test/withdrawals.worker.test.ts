@@ -46,7 +46,12 @@ function record(
 }
 async function setup(
   records: ReturnType<typeof record>[],
-  options: { more?: boolean; broken?: boolean; overlap?: boolean } = {},
+  options: {
+    more?: boolean;
+    broken?: boolean;
+    overlap?: boolean;
+    control?: boolean;
+  } = {},
 ) {
   const DB = (bindings as { DB: D1Database }).DB;
   await DB.exec(schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim());
@@ -77,7 +82,11 @@ async function setup(
       if (url.includes("/homes/query?")) {
         calls.push("homes");
         return Response.json({
-          results: cursor ? ["b", "c", "d", "e", "f"].map(home) : [home("a")],
+          results: cursor
+            ? ["b", "c", "d", "e", "f"].map(home)
+            : options.control
+              ? [home("a"), home("b")]
+              : [home("a")],
           next_cursor: options.more && !cursor ? "next" : null,
         });
       }
@@ -238,4 +247,19 @@ test("no retry or queue lookup on uncertain prior delivery", async () => {
   await scan(env);
   expect(calls).toEqual(["homes"]);
   expect(await claims()).toEqual([{ listing: "demo:a", state: "review" }]);
+});
+test("overlap skips an unpriced provider warning and sends only the control", async () => {
+  const { env, calls, claims } = await setup(
+    [
+      record(
+        "1",
+        'Safety warning: Do not contact. No rent.\nRS2:{"r":["conflict","availability"]}',
+        "Manual",
+      ),
+    ],
+    { overlap: true, control: true },
+  );
+  await Promise.all([scan(env), scan(env)]);
+  expect(calls.filter((c) => c === "sendMessage")).toHaveLength(1);
+  expect(await claims()).toEqual([{ listing: "demo:b", state: "sent" }]);
 });
