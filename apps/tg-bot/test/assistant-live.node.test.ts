@@ -304,3 +304,71 @@ test("trial inventory distinguishes empty, interrupted, and unhealthy safety sna
     assessment: "hold",
   });
 });
+
+test("daily recovery covers all pages and keeps unknown dates inside the view", async () => {
+  vi.stubEnv("RENTSWOOP_NOTION", "test");
+  const now = Date.parse("2026-03-08T00:00:00Z");
+  const next = "2026-03-08T06:00:00.000Z";
+  const args = ["status", "--live", "--next-review", next];
+  const home = (
+    id: string,
+    check: string,
+    date?: string,
+    stage = "Review",
+  ) => ({
+    id,
+    url: "private",
+    properties: {
+      Stage: { select: { name: stage } },
+      Check: { select: { name: check } },
+      "Listing ID": { rich_text: [{ plain_text: "private:" + id }] },
+      "First seen": { date: date ? { start: date } : null },
+    },
+  });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const more =
+      url.includes("/inventory/") &&
+      !JSON.parse(init.body as string).start_cursor;
+    return Response.json({
+      results: !url.includes("/inventory/")
+        ? []
+        : more
+          ? [
+              home("1", "Pending", "2026-03-01"),
+              home("2", "Blocked", next.replace("08T", "01T"), "Shortlist"),
+              home("3", "Pending", "2026-03-01T06:00:01Z"),
+            ]
+          : [
+              home("4", "Blocked"),
+              home("5", "Pending", "2026-02-28"),
+              home("6", "New"),
+              home("7", "Verified"),
+              home("8", "Blocked", undefined, "Archived"),
+              home("1", "Pending", "2026-03-09"),
+            ],
+      has_more: more,
+      next_cursor: more ? "second" : null,
+    });
+  });
+  const result = await assistant(args, now);
+  expect(result.recovery).toMatchObject({
+    deadline: next,
+    setupKnown: false,
+    pages: 6,
+    pending: 4,
+    blocked: 2,
+    identityGaps: 1,
+    otherChecks: 1,
+    current: 3,
+    excluded: { missingDate: 1, stale: 1, future: 1 },
+    due: { pending: 1, blocked: 1 },
+  });
+  expect(JSON.stringify(result.recovery)).not.toContain("private");
+  for (const invalid of ["bad", "2026-03-08T00:00:00.000Z", "2026-03-09"])
+    await expect(
+      assistant([...args.slice(0, -1), invalid], now),
+    ).rejects.toThrow("UTC");
+  await expect(assistant([...args, "demo:1"], now)).rejects.toThrow(
+    "unfiltered",
+  );
+});

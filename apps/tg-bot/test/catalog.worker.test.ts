@@ -776,3 +776,75 @@ test("shadow comparison rejects stale inputs, malformed reviews and unsafe chang
     ).reviews.unresolved,
   ).toBe(1);
 });
+
+test("scheduled and event grants page through intake and reauthorize lost responses", async () => {
+  const workspace = "trial";
+  const c = await transition(
+    await transition(await setup(workspace), "shadow", "paused"),
+    "paused",
+    "d1",
+    checks,
+  );
+  const target = { workspace, epoch: c.epoch };
+  const grants = new Map<string, Grant>([
+    [
+      "mail",
+      { workspace, actor: "mail", operations: new Set(["read", "intake"]) },
+    ],
+    [
+      "photo",
+      { workspace, actor: "photo", operations: new Set(["read", "photo"]) },
+    ],
+    [
+      "review",
+      {
+        workspace,
+        actor: "review",
+        operations: new Set(["read", "queue", "claim", "complete"]),
+      },
+    ],
+  ]);
+  const call = (credential: string, input: Parameters<typeof catalogCall>[3]) =>
+    catalogCall(c, async (key) => grants.get(key) ?? null, credential, input);
+  const intake = (id: number) => ({
+    ...target,
+    page: id.toString(16).padStart(32, "0"),
+    listing: "idealista:" + id,
+    expected: 0,
+    op: "intake" as const,
+    replay: "mail-" + id,
+    source: {
+      ...flat,
+      id: id.toString(16).padStart(32, "0"),
+      properties: {
+        ...flat.properties,
+        URL: { url: "https://www.idealista.com/inmueble/" + id + "/" },
+        "Listing ID": text("idealista:" + id),
+      },
+    },
+  });
+  const commands = Array.from({ length: 21 }, (_, i) => intake(100 + i));
+  for (const command of commands) await call("mail", command);
+  const last = commands[20];
+  const read = { ...target, op: "read" as const, after: "" };
+  const first = await call("photo", read);
+  if (typeof first === "number" || !first.after) throw Error("Missing cursor");
+  expect(first.items.map((x) => x.row.id)).toEqual(
+    commands.slice(0, 20).map((x) => x.page),
+  );
+  expect(await call("photo", { ...read, after: first.after })).toMatchObject({
+    after: null,
+    items: [{ version: 1, row: { id: last.page } }],
+  });
+  const queue = { ...read, op: "queue" as const };
+  expect(await call("review", queue)).toEqual({ items: [], after: null });
+  await expect(call("photo", queue)).rejects.toThrow("Denied");
+  await expect(call("review", last)).rejects.toThrow("Denied");
+  await expect(call("mail", { ...last, workspace: "other" })).rejects.toThrow(
+    "Denied",
+  );
+  expect(await call("mail", structuredClone(last))).toBe(1);
+  grants.delete("mail");
+  await expect(call("mail", last)).rejects.toThrow("Denied");
+  await expect(call("mail", read)).rejects.toThrow("Denied");
+});

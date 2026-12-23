@@ -1,3 +1,4 @@
+import { recoveryReport } from "./preview-metrics.ts";
 import { recheck } from "./recheck.ts";
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -128,6 +129,7 @@ export async function assistant(args: string[], now = Date.now()) {
       query: { type: "string" },
       file: { type: "string" },
       start: { type: "string" },
+      "next-review": { type: "string" },
     },
   });
   const limit = Number(
@@ -171,6 +173,18 @@ export async function assistant(args: string[], now = Date.now()) {
       ))
   )
     throw Error("Invalid preparation options");
+  const next = values["next-review"];
+  const deadline = next === undefined ? now + day : Date.parse(next);
+  if (
+    next !== undefined &&
+    (mode !== "status" ||
+      ids.length ||
+      values.query ||
+      !Number.isFinite(deadline) ||
+      deadline <= now ||
+      new Date(deadline).toISOString() !== next)
+  )
+    throw Error("Use unfiltered status and a future UTC ISO timestamp");
   let stage = "configuration";
   try {
     const profile: Profile = values.live
@@ -487,6 +501,10 @@ export async function assistant(args: string[], now = Date.now()) {
       preparation:
         mode === "prepare"
           ? preparation(picks, policy, now, since, limit, !!values.details)
+          : undefined,
+      recovery:
+        mode === "status" && !ids.length && !values.query
+          ? recoveryReport(rows, policy, now, cutoff, deadline)
           : undefined,
       shadow:
         candidates && evidence

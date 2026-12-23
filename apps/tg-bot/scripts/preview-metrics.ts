@@ -118,6 +118,7 @@ export function previewMetrics(
   policy: SearchPolicy,
   since: number,
   now: number,
+  deadline = now + day,
 ): PreviewMetrics {
   const excluded = {
     inactive: 0,
@@ -157,7 +158,7 @@ export function previewMetrics(
     else if (first < now - 7 * day) excluded.stale++;
     else if (first < since) excluded.beforeSetup++;
     else {
-      const expiring = first + 7 * day - now <= day;
+      const expiring = first + 7 * day <= deadline;
       const action = nextAction(row, since, policy);
       record(active, row, policy, expiring, action);
       const check = p.Check?.select?.name;
@@ -166,4 +167,72 @@ export function previewMetrics(
     }
   }
   return { sampled: rows.length, excluded, active, pending, blocked };
+}
+
+// Saved views include undated and stale pages. Only current rows have actions.
+export function recoveryReport(
+  rows: readonly Apartment[],
+  policy: SearchPolicy,
+  now: number,
+  cutoff: number | undefined,
+  deadline: number,
+) {
+  const active = rows.filter(
+    (r) =>
+      !r.archived &&
+      !r.in_trash &&
+      ["New", "Review", "Shortlist"].includes(
+        r.properties.Stage?.select?.name ?? "",
+      ),
+  );
+  const check = (r: Apartment) => r.properties.Check?.select?.name ?? "";
+  const unresolved = active.filter((r) =>
+    ["Pending", "Blocked"].includes(check(r)),
+  );
+  const pages = new Set<string>();
+  const listings = new Set<string>();
+  let identityGaps = 0;
+  for (const row of unresolved) {
+    const page = row.id.replaceAll("-", "").toLowerCase();
+    const listing = row.properties["Listing ID"]?.rich_text
+      ?.map((t) => t.plain_text)
+      .join("")
+      .trim();
+    if (!page || !listing || pages.has(page) || listings.has(listing))
+      identityGaps++;
+    pages.add(page);
+    if (listing) listings.add(listing);
+  }
+  const {
+    active: current,
+    excluded,
+    pending,
+    blocked,
+  } = previewMetrics(
+    unresolved,
+    policy,
+    cutoff ?? now - 7 * day,
+    now,
+    deadline,
+  );
+  const pendingPages = unresolved.filter((r) => check(r) === "Pending").length;
+  return {
+    observedAt: new Date(now).toISOString(),
+    deadline: new Date(deadline).toISOString(),
+    setupKnown: cutoff !== undefined,
+    pages: unresolved.length,
+    pending: pendingPages,
+    blocked: unresolved.length - pendingPages,
+    identityGaps,
+    missingChecks: active.filter((r) => !check(r)).length,
+    otherChecks: active.filter(
+      (r) =>
+        check(r) &&
+        !["Verified", "Conflict", "Pending", "Blocked"].includes(check(r)),
+    ).length,
+    excluded,
+    current: current.total,
+    due: { pending: pending.expiring, blocked: blocked.expiring },
+    actions: current.actions,
+  };
 }
