@@ -101,3 +101,21 @@ Use [preflight, hold and restore](../../apps/tg-bot/scripts/catalog-handoff.ts) 
 2. Pause writers, preserve an event checkpoint, drain requests and retain upstream events with stable hold references. Never lose unconfirmed sends. Recheck parity, authority and versions before changing the epoch. Delayed writers must fail. Use one store for scans, commands, reviews, votes and diagnostics.
 3. For rollback pause D1, fence all writers, and run restore from the saved checkpoint. Apply at most 20 ordered deltas at a time including ratings and review results. Require idempotent read-back and drain retained references. Resume from the returned sequence only on success. Stop on any uncertainty. Reconcile the final snapshot before restoring Notion. Never roll back delivery claims or silently fall back.
 4. Monitor queue ownership, summary claims, unknown sends, stale epochs, projection lag and quota. Record decision, date, blocked gates, fallback owner and next evidence. Current decision remains **hold** pending actual actor permissions, end-to-end Worker routing, exclusive Notion projection and hosted measurements.
+
+## Scheduled access decision record
+
+Copy this table into a private operator record. Keep a separate row for each enabled trigger, including multiple triggers owned by one actor. Use one of observed, simulated, unavailable or not installed. Confirm absence with the operator. Keep only the role and anonymous receipt reference. Never put credentials or production IDs into a prompt.
+
+| Role             | Trigger                               | Required operations                            | Trial result and receipt | Fallback                 |
+| ---------------- | ------------------------------------- | ---------------------------------------------- | ------------------------ | ------------------------ |
+| Search           | Scheduled                             | Read and deduplicated intake                   | Unavailable              | Existing search          |
+| Import           | Mail event                            | Read and deduplicated intake                   | Unavailable              | External importer        |
+| Photo            | Scheduled or event                    | Read and empty-only fill                       | Unavailable              | Existing photo task      |
+| Review           | Scheduled                             | Read inventory and queue, claim, complete      | Unavailable              | Existing single reviewer |
+| Operator         | Interactive                           | Inspect, recover, edit authorized fields       | Simulated                | Notion                   |
+| Optional monitor | Installed trigger                     | Read status, retain Contacts access separately | Unavailable              | Existing private view    |
+| Worker           | Scheduled and authenticated callbacks | Read, claim, settle, vote                      | Simulated                | Production Notion path   |
+
+For each row verify the operation list, denied operations, pagination, read-after-write, response loss, replay after restart, stale versions, competing owners, another workspace and revoked grants. Capture the execution time, test revision and pass or gap for each check in the private record. Independent schedules must use their own actual grants. One chat session cannot validate a scheduled job. The isolated exercise uses an injected authenticator and local D1. No public catalog endpoint exists.
+
+**Decision** — Hold until every required trigger has an observed receipt for every check, with no overlapping writer. Record the decision date, operator, failing checks, fallback and next evidence. An absent optional actor is inapplicable only when no workflow depends on it. A pass here satisfies only the actor gate. Still require independent parity, capacity, backup and rollback checks.
