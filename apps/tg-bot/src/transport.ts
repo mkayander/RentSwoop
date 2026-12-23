@@ -16,6 +16,9 @@ export type Env = {
   EMAIL_REVIEW_UTC?: string;
   REVIEW_UTC?: string;
   VERIFICATION_SOURCE?: string;
+  AVAILABILITY?: "off" | "dry" | "on";
+  WATCH_WORKSPACE?: string;
+  WATCH_RECONCILED?: string;
   WITHDRAWAL_GUARD?: string;
   PROMISING?: "on" | "off";
   PROMISING_FLOOR?: string;

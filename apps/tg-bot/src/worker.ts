@@ -1,3 +1,4 @@
+import { openings } from "./availability.ts";
 import { loadEvidence } from "./evidence.ts";
 import { saveVote } from "./votes.ts";
 import { version } from "../package.json";
@@ -24,6 +25,7 @@ import { scanPromising, claimRegular, suppressRegular } from "./promising.ts";
 export async function scan(e: Env, metrics = newMetrics()) {
   if (!e.START) throw Error("Invalid start date");
   await regularScan(e, metrics);
+  if (e.AVAILABILITY) await openings(e);
   if (e.PROMISING === "on") await scanPromising(e, metrics);
 }
 

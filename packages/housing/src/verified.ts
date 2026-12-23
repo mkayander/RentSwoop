@@ -165,3 +165,8 @@ export function verifiedReport(
 }
 
 export type VerifiedReport = ReturnType<typeof verifiedReport>;
+export {
+  availabilityCard,
+  validOpening,
+  type Opening,
+} from "./availability.ts";
