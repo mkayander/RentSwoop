@@ -22,6 +22,7 @@ Running the bot or tests requires access to the private source repository. Use a
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm rentswoop setup plan --demo
 pnpm preview
 pnpm preview --audit
 pnpm assistant today
