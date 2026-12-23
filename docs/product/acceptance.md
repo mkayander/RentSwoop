@@ -15,3 +15,7 @@ Keep the observation file outside Git with owner-only permissions. Record UTC ti
 ## Offline proof
 
 Run `pnpm test --project worker`. The integration case in commands.worker.test.ts simulates discovery, digest deduplication, reviewer completion and approved blank-field changes at the inventory boundary. Real handlers, ranking, matching and local D1 handle repeat requests, concurrent scans, summary, rating and suppression. The verification, withdrawals, metrics and promising suites cover delayed sync, ambiguous requests, stale work, failures, deadlines, quota and upgrade behavior. These tests use no mailbox, routing provider, live Notion or Telegram.
+
+## Repeat the synthetic trace
+
+Run `pnpm test --project worker journey.worker withdrawals.worker bot.worker availability.worker`. The journey starts with a simulated discovery and later digest at the inventory boundary. A fixed clock, mocked Notion queue and Telegram responses exercise real Worker handlers and local D1. The test checks a separate unit, duplicate requests, one terminal summary, estimates without listing edits, independent field confirmation, one property card and an isolated vote. Companion suites cover withdrawal, queue outages, delivery ambiguity and watch transitions. No scheduled client, live provider, deployed D1 or human engagement is exercised.

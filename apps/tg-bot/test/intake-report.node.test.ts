@@ -113,3 +113,72 @@ test("incomplete coverage never proves absence or an import", () => {
   data.events[0].cards[0].id = "https://private.example";
   expect(() => intakeReport(data)).toThrow("Invalid intake ledger");
 });
+
+test("counts distinct portals, late enrichment, ties and gaps without leaking aliases", () => {
+  const ledger = fixture();
+  ledger.comparison = {
+    end: date(15 * 1440),
+    coverage: { habitaclia: "complete", yaencontre: "partial" },
+    undated: { idealista: ["lost", "lost"] },
+  };
+  const first = {
+    ...ledger.events[0],
+    provider: "habitaclia",
+    received: date(1500),
+    processed: date(1800),
+    cards: [
+      {
+        ...ledger.events[0].cards[0],
+        pets: "yes" as const,
+        lease: "residential" as const,
+      },
+      { ...ledger.events[0].cards[0], position: 1, id: "2", unit: "uniqueB" },
+    ],
+  };
+  const second = {
+    ...first,
+    key: "other",
+    provider: "yaencontre",
+    processed: date(1550),
+    cards: [first.cards[1]],
+  };
+  const late = {
+    ...second,
+    key: "late",
+    received: date(1600),
+    processed: date(1650),
+    cards: [
+      {
+        ...first.cards[0],
+        pets: "no" as const,
+        lease: "seasonal" as const,
+        eligible: true,
+      },
+      { ...first.cards[1], unit: undefined, id: "3" },
+    ],
+  };
+  ledger.events = [late, second, first, first];
+  const result = intakeReport(ledger).comparison!;
+  expect(result).toMatchObject({ days: 14, complete: false, homes: 2 });
+  expect(result.portals[0]).toMatchObject({ coverage: "unknown", undated: 1 });
+  expect(result.portals[2]).toMatchObject({
+    first: 1,
+    ties: 1,
+    shared: 2,
+    messages: 1,
+    mentions: 2,
+  });
+  expect(result.portals[3]).toMatchObject({
+    ties: 1,
+    enriched: 1,
+    eligible: 1,
+    leaseConflicts: 1,
+    petConflicts: 1,
+    uncertain: 1,
+  });
+  expect(JSON.stringify(result)).not.toContain("unique");
+  ledger.comparison.days = 1;
+  expect(intakeReport(ledger).comparison!.homes).toBe(0);
+  ledger.comparison.days = -1;
+  expect(() => intakeReport(ledger)).toThrow("Invalid window");
+});

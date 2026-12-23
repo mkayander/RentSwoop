@@ -1,5 +1,6 @@
 import type { Apartment, SearchPolicy } from "@rentswoop/housing";
 import {
+  alertHold,
   inheritRisks,
   parseReview,
   reviewTerms,
@@ -11,7 +12,6 @@ import { notion, type Env } from "./transport.ts";
 type Source = Pick<Env, "NOTION" | "NOTION_SOURCE" | "VERIFICATION_SOURCE">;
 type RecordPage = Apartment & {
   created_time: string;
-  last_edited_time: string;
 };
 const normalize = (id: string) => id.replaceAll("-", "").toLowerCase();
 const fields = [
@@ -54,7 +54,7 @@ async function discover(e: Source) {
 }
 const plain = (parts?: { plain_text: string }[]) =>
   parts?.map((p) => p.plain_text).join("") ?? "";
-function collect(rows: Apartment[], records: RecordPage[], now: number) {
+export function collect(rows: Apartment[], records: RecordPage[], now: number) {
   const formats = { legacy: 0, rs1: 0, rs2: 0, malformed: 0, missing: 0 };
   const reviews = new Map<string, Review>();
   // Index once for the scan, including inventory pages not yet fetched.
@@ -63,6 +63,7 @@ function collect(rows: Apartment[], records: RecordPage[], now: number) {
   const request = (row: Apartment) => plain(row.properties.Request?.title);
   for (const row of records)
     counts.set(request(row), (counts.get(request(row)) ?? 0) + 1);
+  const busy = new Set<string>();
   let pending = 0,
     invalid = 0;
   const inventory = new Map(rows.map((row) => [normalize(row.id), row]));
@@ -86,6 +87,13 @@ function collect(rows: Apartment[], records: RecordPage[], now: number) {
       request(row) !== batch + ":" + page ||
       counts.get(request(row)) !== 1 ||
       !Number.isFinite(time) ||
+      !/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z)?$/.test(
+        row.created_time,
+      ) ||
+      new Date(time).toISOString().slice(0, 10) !==
+        row.created_time.slice(0, 10) ||
+      time > now ||
+      time < 0 ||
       (target &&
         plain(target.properties["Listing ID"]?.rich_text).trim() !== id)
     ) {
@@ -93,6 +101,7 @@ function collect(rows: Apartment[], records: RecordPage[], now: number) {
       continue;
     }
     if (state === "Queued" || state === "Working") {
+      busy.add(page);
       pending++;
       continue;
     }
@@ -107,11 +116,7 @@ function collect(rows: Apartment[], records: RecordPage[], now: number) {
       invalid++;
       continue;
     }
-    const review = parseReview(
-      body,
-      Date.parse(row.last_edited_time) || time,
-      state,
-    );
+    const review = parseReview(body, time, state);
     formats[review.format ?? "legacy"]++;
     if (review.malformed) invalid++;
     const key = page + ":" + id;
@@ -136,23 +141,25 @@ function collect(rows: Apartment[], records: RecordPage[], now: number) {
         ":" +
         plain(row.properties["Listing ID"]?.rich_text).trim(),
     );
-  const held = (row: Apartment) =>
-    reviewTerms(
-      lookup(row),
-      row.properties.Rent?.number ?? null,
-      now,
-    ).risks.includes("unavailable");
+  const reason = (row: Apartment) =>
+    alertHold(
+      reviewTerms(lookup(row), row.properties.Rent?.number ?? null, now).risks,
+    );
+  const held = (row: Apartment) => !!reason(row);
   const withdrawals = new Set<string>();
   for (const row of rows) {
     const review = lookup(row);
     if (review) reviews.set(row.id, review);
-    if (held(row)) withdrawals.add(row.id);
+    const hold = reason(row);
+    if (hold === "withdrawal" || hold === "both") withdrawals.add(row.id);
   }
   return {
     status: "ok" as const,
     reviews,
     withdrawals,
     held,
+    reason,
+    busy,
     formats,
     total: records.length,
     pending,

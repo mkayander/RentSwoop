@@ -85,3 +85,33 @@ test("refuses oversized stdin with a generic error", () => {
   expect(run.stderr).toContain("64 KiB");
   expect(run.stdout).toBe("");
 });
+
+test("validates direct rental identity before joining digests", () => {
+  const uuid = "aaaaaaaa-1111-4111-8111-111111111111";
+  const link =
+    "https://www.habitaclia.com/alquiler/piso/centro/example/" + uuid + "/d";
+  const ya = "https://www.yaencontre.com/alquiler/piso/inmueble-123-456";
+  const row = (id: string, u: string) =>
+    [id, u, "Example", "2026-01-03", "1400", "2"].join("\t");
+  const a = row("habitaclia:" + uuid, link),
+    b = row("yaencontre:123-456", ya);
+  const data = parseBatch(
+    [
+      a,
+      b,
+      a.replace("www.", ""),
+      b,
+      b.replace("-123-", "-321-"),
+      b.replace(".com/", ".com.evil/"),
+      a + "?action=track",
+      a.replace("/piso/", "/../"),
+      a.replace("/d\t", "/x\t"),
+      b.replace("-456\t", "-4567\t"),
+    ].join("\n"),
+  );
+  expect(data.rows.map((x) => x.id)).toEqual([
+    "habitaclia:" + uuid,
+    "yaencontre:123-456",
+  ]);
+  expect(data).toMatchObject({ duplicates: 2, rejected: 6 });
+});

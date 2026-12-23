@@ -1,3 +1,4 @@
+import { reservation } from "./availability.ts";
 import { defaultPolicy, type Apartment } from "@rentswoop/housing";
 import { rank } from "@rentswoop/housing/ranking";
 import {
@@ -31,16 +32,21 @@ export async function suppressRegular(e: Env, row: Apartment, listing: string) {
   );
 }
 export async function claimRegular(e: Env, row: Apartment, listing: string) {
+  const watch = reservation(e, listing);
   const insert =
     "INSERT OR IGNORE INTO alerts(listing,page,state,created) SELECT ?,?,'sending',?";
   const result = await e.DB.prepare(
-    insert + (e.PROMISING ? " WHERE NOT EXISTS (" + conflict + ")" : ""),
+    insert +
+      " WHERE 1" +
+      (e.PROMISING ? " AND NOT EXISTS (" + conflict + ")" : "") +
+      watch.sql,
   )
     .bind(
       listing,
       key(row),
       Date.now(),
       ...(e.PROMISING ? bindings(e, row, listing) : []),
+      ...watch.args,
     )
     .run();
   return !!result.meta.changes;
@@ -127,12 +133,26 @@ export async function scanPromising(e: Env, metrics: ScanMetrics) {
     }
     const now = Date.now(),
       day = quotaDay(now, zone);
+    const watch = reservation(e, x.id);
     const result = await e.DB.prepare(
       `INSERT OR IGNORE INTO promising_alerts(listing,page,state,created,room,day)
  SELECT ?,?,'sending',?,?,? WHERE NOT EXISTS (SELECT 1 FROM alerts WHERE listing=? OR page=?)
- AND (SELECT COUNT(*) FROM promising_alerts WHERE room=? AND day=?)<?`,
+ AND (SELECT COUNT(*) FROM promising_alerts WHERE room=? AND day=?)<?` +
+        watch.sql,
     )
-      .bind(x.id, page, now, e.CHAT, day, x.id, page, e.CHAT, day, options.cap)
+      .bind(
+        x.id,
+        page,
+        now,
+        e.CHAT,
+        day,
+        x.id,
+        page,
+        e.CHAT,
+        day,
+        options.cap,
+        ...watch.args,
+      )
       .run();
     if (!result.meta.changes) {
       counts.suppressed++;

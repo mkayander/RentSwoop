@@ -1,0 +1,472 @@
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  mkdirSync,
+  rmdirSync,
+  lstatSync,
+} from "node:fs";
+import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline/promises";
+import { parseArgs } from "node:util";
+import { pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
+import {
+  hash,
+  checkProfile,
+  example,
+  planner,
+  templates,
+  taskStatus,
+  type Task,
+  type State,
+  type Profile,
+} from "./installation.ts";
+import { workspace, type Api } from "./install-workspace.ts";
+import { provision } from "./install-cloud.ts";
+import { credentialStore } from "./credentials.ts";
+import { telegramClient } from "./telegram-setup.ts";
+import { wrangler } from "./wrangler.ts";
+
+const dir = ".rentswoop",
+  file = dir + "/profile.json",
+  checkpoint = dir + "/state.json",
+  live = "wrangler.live.json";
+function save(path: string, data: unknown) {
+  const tmp = path + "." + randomUUID();
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", {
+    flag: "wx",
+    mode: 0o600,
+  });
+  renameSync(tmp, path);
+}
+function read(path: string) {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+function privateFile(path: string) {
+  const stat = lstatSync(path);
+  if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+    throw Error("permissions");
+  return read(path);
+}
+export function tools(node: string, pnpm: string) {
+  return (
+    node === readFileSync("../../.nvmrc", "utf8").trim().replace(/^v/, "") &&
+    "pnpm@" + pnpm === read("../../package.json").packageManager
+  );
+}
+export function service(base: string, token: string, cloud = false): Api {
+  return async <T>(path: string, method = "GET", body?: unknown) => {
+    const response = await fetch(base + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+        ...(cloud ? {} : { "Notion-Version": "2026-12-01" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (
+      cloud &&
+      response.status === 404 &&
+      method === "GET" &&
+      path.endsWith("/settings")
+    ) {
+      const missing = await response.json<{ errors: { code: number }[] }>();
+      if (missing.errors.some((e) => e.code === 10007)) return null as T;
+    }
+    if (!response.ok) throw Error("service");
+    const data = await response.json<{ success: boolean; result: unknown }>();
+    if (cloud && !data.success) throw Error("service");
+    return (cloud ? data.result : data) as T;
+  };
+}
+async function ask(question: string) {
+  if (!process.stdin.isTTY || !process.stderr.isTTY) throw Error("terminal");
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return (await rl.question(question)).trim();
+  } finally {
+    rl.close();
+  }
+}
+async function wizard() {
+  const mode = await ask("Mode (demo, base, automated) [demo]: ");
+  if (!mode || mode === "demo") return false;
+  if (!["base", "automated"].includes(mode) || existsSync(file))
+    throw Error("mode");
+  const data: Record<string, unknown> = { mode, rights: false };
+  for (const field of [
+    "installation",
+    "account",
+    "bot",
+    "zone",
+    "parent",
+    "inventory",
+    "queue",
+    "contacts",
+    "areas",
+    "operators",
+    "policy",
+    "schedule",
+    "reviewer",
+    "mailFilter",
+  ]) {
+    const array = ["areas", "operators"].includes(field);
+    const value = await ask(
+      field +
+        (array
+          ? " (comma separated)"
+          : field === "policy"
+            ? " (JSON)"
+            : field === "schedule"
+              ? " (HH:mm)"
+              : "") +
+        ": ",
+    );
+    if (value)
+      data[field] = array
+        ? value.split(",").map((x) => x.trim())
+        : field === "policy"
+          ? JSON.parse(value)
+          : value;
+  }
+  for (const field of ["monitor", "photos", "rights"])
+    data[field] = (await ask(field + " (yes/no): ")) === "yes";
+  checkProfile(data as Profile);
+  if ((await ask("Save private local profile? Type YES: ")) !== "YES")
+    throw Error("cancelled");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(file, JSON.stringify(data, null, 2) + "\n", {
+    flag: "wx",
+    mode: 0o600,
+  });
+  return true;
+}
+function demo() {
+  const preview = spawnSync(process.execPath, ["scripts/preview.ts"], {
+    encoding: "utf8",
+    env: { PATH: process.env.PATH },
+  });
+  if (preview.status !== 0) throw Error("preview");
+  return {
+    version: 1,
+    installation: "demo",
+    actions: [
+      {
+        id: "preview",
+        decision: "reuse",
+        depends: [],
+        effect: "Synthetic matching only",
+        status: "ready",
+      },
+    ],
+    fixture: preview.stdout.trim().split("\n"),
+    example,
+    exit: 0,
+  };
+}
+function accountState(p: Profile) {
+  const target = hash([p.account, p.bot, p.installation]);
+  const state: State = existsSync(checkpoint)
+    ? privateFile(checkpoint)
+    : { target, sources: {} };
+  if (state.target !== target) throw Error("target");
+  return state;
+}
+function build(p: Profile, state: State) {
+  const { step, result, runs } = planner(p, state);
+  async function inspect() {
+    let area = "notion";
+    try {
+      if (
+        process.env.CLOUDFLARE_ACCOUNT_ID &&
+        process.env.CLOUDFLARE_ACCOUNT_ID !== p.account
+      ) {
+        step(
+          "account",
+          "skip",
+          "The selected account does not match CLOUDFLARE_ACCOUNT_ID.",
+          undefined,
+          undefined,
+          "failed",
+        );
+        return;
+      }
+      const config = existsSync(live) ? read(live) : undefined;
+      if (
+        config &&
+        (config.name !== "rentswoop-" + p.bot ||
+          config.vars.NOTION_SOURCE.replaceAll("-", "").toLowerCase() !==
+            (p.inventory ?? state.sources.inventory))
+      ) {
+        step(
+          "identity",
+          "skip",
+          "The live config does not match the selected bot and inventory.",
+          undefined,
+          undefined,
+          "failed",
+        );
+        return;
+      }
+      const cache = credentialStore();
+      const notion =
+        process.env.RENTSWOOP_NOTION?.replace(/^Bearer\s+/i, "") ||
+        cache.load("notion");
+      await workspace(
+        p,
+        state,
+        step,
+        service("https://api.notion.com/v1/", notion),
+        config?.vars.RATING_PROPERTY,
+      );
+      if (result().exit) return;
+      if (p.mode === "automated") {
+        const views = dir + "/views.json";
+        const required = ["unfiltered", "Recovery", "Missing dates"];
+        const confirmation = existsSync(views) ? privateFile(views) : undefined;
+        if (
+          confirmation?.inventory !== state.sources.inventory ||
+          required.some((k) => confirmation[k] !== true)
+        ) {
+          step(
+            "views",
+            "skip",
+            "Reuse the unfiltered table. Verify Recovery and Missing dates per docs/product/recovery.md and record checks in views.json.",
+            undefined,
+            { required },
+          );
+          return;
+        }
+        step(
+          "views",
+          "reuse",
+          "Operator confirmed unfiltered inventory and both operational views.",
+        );
+      }
+      area = "cloud";
+      const cf = process.env.CLOUDFLARE_API_TOKEN;
+      if (!cf || process.env.CLOUDFLARE_ACCOUNT_ID !== p.account)
+        throw Error("account");
+      const token = process.env.RENTSWOOP_TELEGRAM || cache.load("telegram");
+      if (!/^\d+:[\w-]+$/.test(token)) throw Error("bot");
+      const services = {
+        token,
+        notion,
+        cloud: service(
+          "https://api.cloudflare.com/client/v4/accounts/" + p.account + "/",
+          cf,
+          true,
+        ),
+        telegram: telegramClient(token, { log: () => {} }),
+        template: read("wrangler.json"),
+        schema: readFileSync("schema.sql", "utf8"),
+        live: config,
+        write: (data: unknown) => save(live, data),
+        run: wrangler,
+        ask,
+      };
+      await provision(p, state, step, services);
+      if (p.mode === "automated" && state.worker) {
+        area = "scheduler";
+        const bundle = templates(p, state.sources);
+        const path = dir + "/templates.json";
+        if (!existsSync(path) || hash(privateFile(path)) !== hash(bundle))
+          step(
+            "templates",
+            "change",
+            "Render versioned private tasks locally. No remote writes.",
+            async () => save(path, bundle),
+          );
+        else step("templates", "reuse", "Private templates up to date.");
+        const inventory = dir + "/tasks.json";
+        const tasks: Task[] | undefined = existsSync(inventory)
+          ? privateFile(inventory)
+          : undefined;
+        for (const template of bundle) {
+          const status = taskStatus(template, tasks);
+          step(
+            "task-" + template.role,
+            status === "create" || status === "change"
+              ? status
+              : status === "observed" || status === "configured"
+                ? "reuse"
+                : "skip",
+            "Inspect authorized scheduler, preserve custom settings and confirm one execution. See setup guide.",
+            undefined,
+            { digest: hash(template) },
+            status === "ambiguous"
+              ? "failed"
+              : status === "create" || status === "change"
+                ? "awaiting user"
+                : status,
+          );
+        }
+      }
+    } catch {
+      step(
+        area,
+        "skip",
+        area === "notion"
+          ? "Check Notion access, selected parent or source IDs and pagination."
+          : area === "cloud"
+            ? "Check Cloudflare account, free capacity, D1, Worker, BotFather token, CHAT, OWNER_ID and active webhook. Stop on drift."
+            : "Verify private task inventory and ownership.",
+        undefined,
+        "failed",
+      );
+    }
+  }
+  return { inspect, result, runs };
+}
+async function main() {
+  const {
+    positionals: [cmd, action, ...extra],
+    values,
+  } = parseArgs({
+    allowPositionals: true,
+    options: {
+      demo: { type: "boolean" },
+      approve: { type: "string" },
+      activate: { type: "boolean" },
+    },
+  });
+  if (
+    cmd !== "setup" ||
+    (action && !["plan", "apply", "resume", "doctor"].includes(action)) ||
+    extra.length
+  )
+    throw Error("arguments");
+  const changing = action === "apply" || action === "resume";
+  if (
+    (changing && (!values.approve || values.demo)) ||
+    (!changing && (values.approve || values.activate))
+  )
+    throw Error("arguments");
+  if (
+    !tools(
+      process.versions.node,
+      process.env.npm_config_user_agent?.match(/^pnpm\/([^ ]+)/)?.[1] ??
+        spawnSync("pnpm", ["--version"], { encoding: "utf8" }).stdout?.trim(),
+    )
+  )
+    return { version: 1, exit: 1, error: "Use .nvmrc and pinned pnpm" };
+  if (values.demo || (!action && !existsSync(file) && !(await wizard())))
+    return demo();
+  if (!existsSync(file))
+    return {
+      version: 1,
+      exit: 2,
+      next: "Run pnpm rentswoop setup in a private terminal to save your profile.",
+    };
+  const stat = lstatSync(dir);
+  if (
+    !stat.isDirectory() ||
+    stat.mode & 0o077 ||
+    stat.uid !== process.getuid?.()
+  )
+    throw Error("directory");
+  const lock = dir + "/lock";
+  if (changing) mkdirSync(lock, { mode: 0o700 });
+  try {
+    const p = checkProfile(privateFile(file));
+    const state = accountState(p);
+    const plan = build(p, state);
+    await plan.inspect();
+    const result = plan.result();
+    if (!changing) {
+      if (
+        action === "doctor" &&
+        state.db &&
+        result.actions.some(
+          (a) => a.id === "activation" && a.decision === "reuse",
+        )
+      ) {
+        try {
+          const cloud = service(
+            "https://api.cloudflare.com/client/v4/accounts/" + p.account + "/",
+            process.env.CLOUDFLARE_API_TOKEN!,
+            true,
+          );
+          const recent = await cloud<
+            { success: boolean; results: { runs: number }[] }[]
+          >("d1/database/" + state.db + "/query", "POST", {
+            sql: "SELECT COUNT(*) AS runs FROM scan_history WHERE finished>=(unixepoch()-3600)*1000 AND failure IS NULL",
+          });
+          const observed = recent[0]?.success && recent[0].results[0]?.runs > 0;
+          return {
+            ...result,
+            scan: observed ? "observed" : "unconfirmed",
+            exit: observed ? result.exit : 2,
+          };
+        } catch {
+          return { ...result, scan: "unavailable", exit: 2 };
+        }
+      }
+      return result;
+    }
+    if (
+      result.next === "pair" &&
+      (!process.stdin.isTTY || !process.stderr.isTTY)
+    )
+      throw Error("needs operator");
+    if (hash(checkProfile(privateFile(file))) !== hash(p))
+      throw Error("changed profile");
+    if (
+      result.approval !== values.approve ||
+      !result.next ||
+      (result.next === "activation" && !values.activate) ||
+      result.actions.some((a) => a.status === "failed")
+    )
+      throw Error("approval");
+    const run = plan.runs.get(result.next);
+    if (!run) throw Error("manual");
+    state.pending = result.next;
+    save(checkpoint, state);
+    await run();
+    save(checkpoint, state);
+    const check = build(p, state);
+    await check.inspect();
+    if (
+      !check
+        .result()
+        .actions.some(
+          (a) =>
+            a.id === result.next &&
+            a.decision === "reuse" &&
+            a.status === "ready",
+        )
+    )
+      throw Error("unverified");
+    state.verified = [...new Set([...(state.verified ?? []), result.next])];
+    delete state.pending;
+    save(checkpoint, state);
+    return check.result();
+  } finally {
+    if (changing) rmdirSync(lock);
+  }
+}
+if (
+  process.argv[1] &&
+  pathToFileURL(process.argv[1]).href === import.meta.url
+) {
+  try {
+    const result = await main();
+    console.log(JSON.stringify(result));
+    process.exitCode = result.exit;
+  } catch {
+    console.log(
+      JSON.stringify({
+        version: 1,
+        exit: 1,
+        error:
+          "Check arguments, private profile, lock and approval. Inspect remote effects before resuming. See docs/setup.md.",
+      }),
+    );
+    process.exitCode = 1;
+  }
+}

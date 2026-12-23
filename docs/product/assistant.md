@@ -93,3 +93,9 @@ See [Promising alerts](promising.md) for a read-only comparison with regular ale
 ## Operational checks
 
 Use the [private acceptance checklist](acceptance.md) to trace a naturally occurring case. The paired owner can request `/scans` for aggregate scheduled health after the [scan history migration](../operations.md#private-scan-history). Compare [intake decisions](intake-decisions.md) and [photo compatibility](photo-contract.md) separately. For approved evidence see [deliberate application](field-preview.md#deliberate-application-of-blank-fields). The separate `pnpm apply-evidence` command defaults to dry run and never grants its own authorization.
+
+### Verified rechecks
+
+After due queue work, run `pnpm assistant recheck --live --limit 5`. Use `--details` privately to see the capped plan, references, evidence ages and findings. Keep the report outside the repository. Follow the [verification protocol](verification.md) for primary sources and provider stops. Stop on access restrictions. Do not retry redirects on queue ticks.
+
+Repeat with `--file /absolute/private/path.json`. Supply an object with optional `previous` (the last detailed output) and `observations` (at most the limit, one per planned identity). Use the [observation fields](../../packages/housing/src/observation.ts) with the exact plan page and providerId, actual observedId, final destination, HTTP status, rental, areaMatches, layoutMatches and observed UTC ISO timestamp with milliseconds from the last day. Supply known euro values separately as rent, fees, parking and once, plus restriction pets, lease or none. Omit unknowns. Report money in cents. Compare only matching primary details and confirm changes manually. A publication cannot establish availability. Findings do not change Checked, suppress alerts, enqueue work or send anything. Carry the last private report forward even on partial coverage.

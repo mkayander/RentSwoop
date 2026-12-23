@@ -68,6 +68,7 @@ async function setup(rows: ReturnType<typeof home>[]) {
   const calls: string[] = [];
   const state = { timeout: false, withdrawOnSecond: false };
   let reads = 0;
+  const requestCreated = new Date().toISOString();
   vi.stubGlobal("fetch", async (url: string, init: { method: string }) => {
     if (url.includes("/homes/query?"))
       return Response.json({ results: rows, has_more: false });
@@ -76,7 +77,7 @@ async function setup(rows: ReturnType<typeof home>[]) {
       const page = rows[0].id;
       const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
       const review = {
-        created_time: new Date().toISOString(),
+        created_time: requestCreated,
         properties: {
           Request: { title: [{ plain_text: "a:" + page }] },
           Batch: rich("a"),

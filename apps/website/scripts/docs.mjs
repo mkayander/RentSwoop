@@ -19,6 +19,7 @@ export function prepareDocs() {
       .join("\n")
       .replaceAll("](../README.md)", "](/docs/)")
       .replace(/\]\((setup|operations|notion)\.md\)/g, "](/docs/$1/)")
+      .replace(/\[([^\]]+)\]\((product\/[^)]+)\)/g, "$1 (`docs/$2`)")
       .replace(/\[([^\]]+)\]\(\.\.\/([^)]+)\)/g, "$1 (`$2`)");
     writeFileSync(
       new URL(name + ".md", dir),

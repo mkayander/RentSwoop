@@ -45,3 +45,26 @@ Limit the file to 1 MiB, 2,000 inventory IDs, 1,000 processing events and 100 ca
 Latest decisions count once per message position. Late counts receipts older than a previously processed message in processing order. Repeated mentions across messages remain separate. Unique units require known IDs. Lag pairs the earliest receipt per reconciled unit with its earliest proven successful import, using median and nearest-rank p95 milliseconds. A missing inventory ID is an observation alone. Incomplete inventory leaves absent IDs unknown. Recheck duplicate keys, uncertain writes and missing readbacks manually before any separate recovery decision. Never replay from the report.
 
 Keep only these redacted fields outside Git with owner-only permissions. Never include mail content, real message headers, account links, contact information or credentials. Delete working files on reconciliation or within seven days. Retain anonymous totals only.
+
+## Compare portal contributions privately
+
+Use the [discovery pilot](discovery-pilot.md) period and aliases in the existing intake ledger. Run `pnpm intake:report /path/to/private-ledger.json` locally. Add this optional top-level member for a half-open UTC window ending at midnight. Days defaults to 14 and accepts 1–90.
+
+```json
+{
+  "comparison": {
+    "end": "2026-02-01T00:00:00.000Z",
+    "days": 14,
+    "coverage": {
+      "idealista": "complete",
+      "fotocasa": "partial",
+      "habitaclia": "unknown"
+    },
+    "undated": { "yaencontre": ["opaqueEvent"] }
+  }
+}
+```
+
+Use complete only for confirmed subscription and full history. An omitted portal has unknown coverage. An empty count cannot establish zero supply. Supply anonymous keys separately for messages with unknown arrival times. Reuse message keys and card positions across replays, including migration. A late processing time never changes receipt order. Include pre-window history to identify existing homes.
+
+Assign unit aliases only after confirming the exact unit. Cards without a confirmed identity or with ambiguous outcomes contribute mentions but cannot win discovery. Optionally add eligible (boolean from the shared matcher), lease (residential or seasonal) and pets (yes or no) on individual cards when evidenced. Omit unknowns. Counts distinguish repeated mentions, distinct provider IDs and distinct homes. Shared homes can appear under multiple portals. Simultaneous first observations are ties. Enrichment counts homes with a newly observed lease or pet value after first receipt, including contradictions. Treat firsts as observed leads only, especially on incomplete history. Keep output private and fold aggregate counts into the existing review. No new mail reader or notification is required.

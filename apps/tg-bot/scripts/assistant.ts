@@ -1,3 +1,4 @@
+import { recheck } from "./recheck.ts";
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -140,6 +141,7 @@ export async function assistant(args: string[], now = Date.now()) {
     ![
       "search",
       "score",
+      "recheck",
       "verify",
       "pick",
       "compare",
@@ -220,7 +222,7 @@ export async function assistant(args: string[], now = Date.now()) {
     )
       throw Error("Invalid profile");
     let snapshot: unknown;
-    if (mode === "preview") {
+    if (mode === "preview" || (mode === "recheck" && values.file)) {
       if (
         !values.file ||
         ids.length ||
@@ -256,12 +258,12 @@ export async function assistant(args: string[], now = Date.now()) {
           true,
           mode === "promising" || policy.workspaceException,
         ).catch((error) => {
-          if (mode !== "promising") throw error;
+          if (mode !== "promising" && mode !== "recheck") throw error;
           incomplete = true;
           return [];
         })
       : examples(now);
-    if (!source && mode === "promising")
+    if (!source && (mode === "promising" || mode === "recheck"))
       for (const [i, row] of rows.entries()) {
         row.id = String(i).repeat(32);
         row.properties["Housing facts"] = {
@@ -407,6 +409,19 @@ export async function assistant(args: string[], now = Date.now()) {
       source: values.live ? "notion" : "fixture",
       modelVersion,
       diagnostics,
+      recheck:
+        mode === "recheck"
+          ? recheck(
+              ranked,
+              since,
+              now,
+              evidence?.status === "ok" ? evidence.busy : new Set(),
+              complete,
+              limit,
+              !!values.details,
+              snapshot,
+            )
+          : undefined,
       preview:
         mode === "preview"
           ? preview(rows, snapshot, policy, now, cutoff, values.details)
@@ -569,7 +584,11 @@ if (
     const result = await assistant(process.argv.slice(2));
     console.log(
       JSON.stringify(
-        result.promising ?? result.preparation ?? result.preview ?? result,
+        result.recheck ??
+          result.promising ??
+          result.preparation ??
+          result.preview ??
+          result,
       ),
     );
     if (

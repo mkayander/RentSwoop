@@ -46,7 +46,12 @@ function record(
 }
 async function setup(
   records: ReturnType<typeof record>[],
-  options: { more?: boolean; broken?: boolean; overlap?: boolean } = {},
+  options: {
+    more?: boolean;
+    broken?: boolean;
+    overlap?: boolean;
+    control?: boolean;
+  } = {},
 ) {
   const DB = (bindings as { DB: D1Database }).DB;
   await DB.exec(schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim());
@@ -77,7 +82,11 @@ async function setup(
       if (url.includes("/homes/query?")) {
         calls.push("homes");
         return Response.json({
-          results: cursor ? ["b", "c", "d", "e", "f"].map(home) : [home("a")],
+          results: cursor
+            ? ["b", "c", "d", "e", "f"].map(home)
+            : options.control
+              ? [home("a"), home("b")]
+              : [home("a")],
           next_cursor: options.more && !cursor ? "next" : null,
         });
       }
@@ -124,6 +133,24 @@ const normal = [
   "sendMessage",
 ];
 test.each([
+  ...[
+    "Safety warning",
+    "Предупреждение об опасности",
+    "Alerta de seguridad",
+  ].map(
+    (label) =>
+      [
+        label,
+        [
+          record(
+            "1",
+            label + ': stop\nRS2:{"r":["availability","conflict"]}',
+            "Manual",
+          ),
+          record("2", resolved),
+        ],
+      ] as const,
+  ),
   ["withdrawal", [record("1")]],
   ["later blocked", [record("1"), record("2", "Unknown", "Blocked")]],
   ["malformed", [record("1"), record("2", resolved + "\nRS2:{}")]],
@@ -147,7 +174,11 @@ test.each([
     "stale resolution",
     [
       { ...record("1"), created_time: "2020-01-01" },
-      { ...record("2", resolved), created_time: "2020-01-02" },
+      {
+        ...record("2", resolved),
+        created_time: "2020-01-02",
+        last_edited_time: new Date(now).toISOString(),
+      },
     ],
   ],
 ] as const)("holds without claims after %s", async (_, records) => {
@@ -216,4 +247,19 @@ test("no retry or queue lookup on uncertain prior delivery", async () => {
   await scan(env);
   expect(calls).toEqual(["homes"]);
   expect(await claims()).toEqual([{ listing: "demo:a", state: "review" }]);
+});
+test("overlap skips an unpriced provider warning and sends only the control", async () => {
+  const { env, calls, claims } = await setup(
+    [
+      record(
+        "1",
+        'Safety warning: Do not contact. No rent.\nRS2:{"r":["conflict","availability"]}',
+        "Manual",
+      ),
+    ],
+    { overlap: true, control: true },
+  );
+  await Promise.all([scan(env), scan(env)]);
+  expect(calls.filter((c) => c === "sendMessage")).toHaveLength(1);
+  expect(await claims()).toEqual([{ listing: "demo:b", state: "sent" }]);
 });
