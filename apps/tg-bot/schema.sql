@@ -73,3 +73,4 @@ CREATE TABLE IF NOT EXISTS availability_claim (
  state TEXT NOT NULL CHECK(state IN ('sending','sent','review','covered')), message INTEGER,
  PRIMARY KEY(workspace,room,watch,period)
 );
+CREATE INDEX IF NOT EXISTS catalog_watermark ON catalog_events(workspace,seq);

@@ -1,0 +1,102 @@
+import { test, expect } from "vitest";
+import { defaultPolicy } from "@rentswoop/housing";
+import { compareReport } from "../scripts/catalog-shadow.ts";
+import { sample } from "./catalog-capacity.ts";
+
+const now = Date.parse("2026-03-05T00:00:00Z");
+const since = now - 7 * 86400000;
+const base = sample(16, now);
+function check(other?: typeof base) {
+  return compareReport(base, other, defaultPolicy, now, since, new Set());
+}
+test("a missing or incomplete shadow, stale report and invalid evidence each fail closed", () => {
+  expect(check().status).toBe("incomplete");
+  expect(check({ ...base, reviews: [] }).status).toBe("incomplete");
+  expect(check({ ...base, started: 0 }).status).toBe("stale");
+  const copy = structuredClone(base);
+  copy.reviews[0].properties.Result.rich_text![0].plain_text = "RS2:{";
+  expect(check(copy).status).toBe("invalid");
+  expect(
+    check({ ...base, inventory: base.inventory.map(() => base.inventory[0]) })
+      .status,
+  ).toBe("invalid");
+});
+test("changes to warnings, lease terms, review selection or delivery keys have aggregate explanations", () => {
+  const copy = structuredClone(base);
+  copy.reviews[0].properties.Result.rich_text![0].plain_text =
+    'Published\nRS2:{"r":[]}';
+  copy.reviews[1].properties.Result.rich_text![0].plain_text =
+    'Published\nRS2:{"r":["contract","pets"]}';
+  copy.inventory[12].properties.Check = { select: { name: "Blocked" } };
+  copy.inventory[5].properties.Rent.number = 8100;
+  const r = check(copy);
+  expect(r.status).toBe("mismatch");
+  expect(r.differences).toEqual(
+    expect.arrayContaining([
+      "selections",
+      "regular",
+      "evidence",
+      "holds",
+      "ranking",
+      "promising",
+      "delivery",
+    ]),
+  );
+  expect(JSON.stringify(r)).not.toMatch(
+    /idealista|RS2|Published|Example|Safety warning/i,
+  );
+  const later = structuredClone(base);
+  later.reviews[1].last_edited_time = new Date(now).toISOString();
+  expect(check(later).status).toBe("equal");
+  expect(check(later).shadow?.held).toBe(2);
+});
+test("previous deliveries suppress keys without changing underlying eligibility", () => {
+  const before = structuredClone(base);
+  const report = compareReport(
+    base,
+    base,
+    defaultPolicy,
+    now,
+    since,
+    new Set(base.inventory.map((x) => x.id)),
+  );
+  expect(report.source).toMatchObject({
+    regular: 12,
+    promising: 1,
+    held: 2,
+    regularKeys: 0,
+    promisingKeys: 0,
+  });
+  expect(base).toEqual(before);
+});
+test.each([32, 1000])(
+  "local CPU sample of both decision passes, %i homes",
+  (size) => {
+    const input = sample(size, now),
+      mirror = structuredClone(input);
+    const run = () =>
+      compareReport(
+        input,
+        mirror,
+        defaultPolicy,
+        now,
+        since,
+        new Set(["idealista:1002"]),
+      );
+    expect(run().status).toBe("equal");
+    const timings = Array.from({ length: 5 }, () => {
+      const start = process.cpuUsage();
+      run();
+      const used = process.cpuUsage(start);
+      return (used.user + used.system) / 1000;
+    }).sort((a, b) => a - b);
+    console.info(
+      "Node process CPU, comparison only",
+      JSON.stringify({
+        size,
+        medianMs: timings[2],
+        dailyMs: Math.round(timings[2] * 288),
+      }),
+    );
+  },
+);
