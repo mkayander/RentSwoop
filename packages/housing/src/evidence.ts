@@ -214,6 +214,28 @@ export function inheritRisks(latest: Review, previous: Review) {
   return { ...latest, prior: [...new Set(past)] };
 }
 
+export function freshReview(review: Review | undefined, now: number) {
+  return (
+    !!review &&
+    Number.isSafeInteger(review.at) &&
+    review.at >= 0 &&
+    review.at <= now &&
+    now - review.at <= 86400000
+  );
+}
+
+export function alertHold(risks: readonly string[]) {
+  const safety = risks.includes("safety"),
+    withdrawn = risks.includes("unavailable");
+  return safety
+    ? withdrawn
+      ? "both"
+      : "safety"
+    : withdrawn
+      ? "withdrawal"
+      : null;
+}
+
 // A withdrawal outlives price evidence. Only a fresh, uncontested primary
 // observation at the stored rent can re-establish availability.
 export function reviewTerms(
@@ -221,9 +243,9 @@ export function reviewTerms(
   rent: number | null,
   now: number,
 ) {
-  const fresh = !!review && review.at <= now && now - review.at <= 86400000;
+  const fresh = freshReview(review, now);
   const risks = [...(review?.risks ?? [])];
-  const original = fresh ? review.original : undefined;
+  const original = fresh ? review?.original : undefined;
   const matching =
     original?.rent === rent &&
     !risks.some((k) => ["duplicate", "sale", "conflict", "safety"].includes(k))

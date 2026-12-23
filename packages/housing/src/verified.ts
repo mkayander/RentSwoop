@@ -1,3 +1,4 @@
+import { freshReview } from "./evidence.ts";
 import {
   eligibilityBlockers,
   type Apartment,
@@ -84,7 +85,7 @@ export function singleReview(
   if (
     pick.gaps.length ||
     pick.risks.length ||
-    (pick.review && now - pick.review.at > day)
+    (pick.review && !freshReview(pick.review, now))
   )
     return { page, listing };
 }

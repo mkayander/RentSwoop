@@ -1,3 +1,4 @@
+import { freshReview } from "@rentswoop/housing/evidence";
 import {
   eligibilityBlockers,
   type SearchPolicy,
@@ -70,14 +71,19 @@ export function shadowReport(
   const latest = [...snapshot.reviews.values()].filter(
     (r) => r.format === "rs2",
   );
-  const fresh = latest.filter((r) => r.at <= now && now - r.at <= 86400000);
-  const held = ok
-    ? candidates.filter((row) => snapshot.withdrawals.has(row.id)).length
-    : null;
+  const fresh = latest.filter((r) => freshReview(r, now));
+  const reasons = { safety: 0, withdrawal: 0, both: 0 };
+  if (ok)
+    for (const row of candidates) {
+      const hold = snapshot.reason(row);
+      if (hold) reasons[hold]++;
+    }
+  const held = ok ? reasons.safety + reasons.withdrawal + reasons.both : null;
   return {
     setupKnown,
     matches: candidates.length,
     held,
+    holdReasons: ok ? reasons : null,
     deferred: ok ? 0 : candidates.length,
     activeRS2: ok ? latest.length : null,
     freshRS2: ok ? fresh.length : null,

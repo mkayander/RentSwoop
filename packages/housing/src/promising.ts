@@ -1,3 +1,4 @@
+import { freshReview } from "./evidence.ts";
 import { eligibilityBlockers, type SearchPolicy } from "./index.ts";
 import { housingFacts } from "./layout.ts";
 import type { Ranked } from "./ranking.ts";
@@ -89,8 +90,7 @@ export function promising(
               !["score_missing", "office_missing", "beach_missing"].includes(k),
           ),
         );
-      const stale =
-        x.review && (x.review.at > now || now - x.review.at > 86400000);
+      const stale = x.review && !freshReview(x.review, now);
       const uncertainty = [
         ...new Set([
           ...x.gaps,

@@ -157,3 +157,40 @@ test("incomplete projection cannot masquerade as an empty queue", async () => {
   );
   expect((await loadEvidence(e, rows)).status).toBe("unavailable");
 });
+
+test("request creation bounds freshness even for late completions or edits", async () => {
+  const now = Date.parse("2026-01-04");
+  const older = record("old"),
+    latest = record("new", 3);
+  older.properties.Result = rich(
+    'Removed\nRS2:{"r":[],"original":{"rent":1200,"available":false}}',
+  );
+  latest.properties.Result = rich(
+    'Open\nRS2:{"r":[],"original":{"rent":1200,"available":true}}',
+  );
+  const inventory = [
+    {
+      ...rows[0],
+      properties: { ...rows[0].properties, Rent: { number: 1200 } },
+    },
+  ];
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      results: [
+        { ...latest, last_edited_time: new Date(now).toISOString() },
+        older,
+      ],
+      has_more: false,
+    }),
+  );
+  for (const [time, held] of [
+    [now, false],
+    [now + 1, true],
+    [now - 86400001, true],
+  ] as const) {
+    const snapshot = await loadEvidence(e, inventory, time);
+    expect(snapshot.status === "ok" && snapshot.held(inventory[0])).toBe(held);
+  }
+  latest.created_time = "";
+  expect((await loadEvidence(e, inventory, now)).invalid).toBe(1);
+});

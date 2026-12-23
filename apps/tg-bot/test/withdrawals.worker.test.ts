@@ -124,6 +124,24 @@ const normal = [
   "sendMessage",
 ];
 test.each([
+  ...[
+    "Safety warning",
+    "Предупреждение об опасности",
+    "Alerta de seguridad",
+  ].map(
+    (label) =>
+      [
+        label,
+        [
+          record(
+            "1",
+            label + ': stop\nRS2:{"r":["availability","conflict"]}',
+            "Manual",
+          ),
+          record("2", resolved),
+        ],
+      ] as const,
+  ),
   ["withdrawal", [record("1")]],
   ["later blocked", [record("1"), record("2", "Unknown", "Blocked")]],
   ["malformed", [record("1"), record("2", resolved + "\nRS2:{}")]],
@@ -147,7 +165,11 @@ test.each([
     "stale resolution",
     [
       { ...record("1"), created_time: "2020-01-01" },
-      { ...record("2", resolved), created_time: "2020-01-02" },
+      {
+        ...record("2", resolved),
+        created_time: "2020-01-02",
+        last_edited_time: new Date(now).toISOString(),
+      },
     ],
   ],
 ] as const)("holds without claims after %s", async (_, records) => {
