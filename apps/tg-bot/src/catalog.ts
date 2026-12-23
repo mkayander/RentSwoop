@@ -157,11 +157,21 @@ export async function readPage(c: Catalog, page: string, queue = false) {
 }
 
 // Internal adapter only. Authorize and reduce the command before entering this transaction.
+export type VoteReceipt = {
+  update: number;
+  message: number;
+  room: string;
+  who: string;
+  rating: number;
+  buttons?: string;
+  promising: boolean;
+};
 export async function persist(
   c: Catalog,
   m: Mutation,
   queue = false,
   mode: "shadow" | "d1" = "shadow",
+  vote?: VoteReceipt,
 ) {
   const { db, workspace, epoch } = c,
     { row, expected, actor, replay } = m;
@@ -186,12 +196,43 @@ export async function persist(
       ? ` AND EXISTS (SELECT 1 FROM catalog_listings WHERE workspace=? AND page=? AND home=?)
  AND NOT EXISTS (SELECT 1 FROM catalog_listings WHERE workspace=? AND home=? AND page<>?)`
       : "";
+  // Revalidate the exact delivery, order and menu generation in the write
+  // transaction. A concurrent edit can retire a button while resolving its hash.
+  const voteGuard = vote
+    ? ` AND NOT EXISTS(SELECT 1 FROM catalog_control WHERE workspace<>?)
+ AND NOT EXISTS(SELECT 1 FROM votes WHERE update_id=? OR (page=? AND who=? AND update_id>?))
+ AND ${
+   vote.buttons !== undefined
+     ? `EXISTS(SELECT 1 FROM command_messages WHERE message=? AND buttons=? AND created>?)`
+     : `1=(SELECT COUNT(*)=1 AND MAX(page)=? AND MAX(listing)=? FROM (SELECT listing,page FROM alerts WHERE message=? AND state='sent'
+ UNION ALL SELECT listing,page FROM promising_alerts WHERE message=? AND state='sent' AND room=? AND ?=1))`
+ }`
+    : "";
+  const voteParams = vote
+    ? [
+        workspace,
+        vote.update,
+        page,
+        vote.who,
+        vote.update,
+        ...(vote.buttons !== undefined
+          ? [vote.message, vote.buttons, Date.now() - 86400000]
+          : [
+              page,
+              listing,
+              vote.message,
+              vote.message,
+              vote.room,
+              Number(vote.promising),
+            ]),
+      ]
+    : [];
   const add = db
     .prepare(
       `INSERT INTO catalog_events(workspace,epoch,actor,replay,command,page,version,home,observed,ingested,snapshot)
  SELECT workspace,epoch,?,?,?,?,?,?,?,?,? FROM catalog_control WHERE workspace=? AND epoch=? AND mode=?
  AND COALESCE((SELECT version FROM ${table} WHERE workspace=? AND page=?),0)=?
- ${guard} ON CONFLICT(workspace,actor,replay) DO NOTHING`,
+ ${guard} ${voteGuard} ON CONFLICT(workspace,actor,replay) DO NOTHING`,
     )
     .bind(
       actor,
@@ -214,6 +255,7 @@ export async function persist(
         : alias
           ? [workspace, home, home, workspace, page, page]
           : []),
+      ...voteParams,
     );
   // changes() refers to the immediately preceding statement in this D1 batch.
   const update = queue
@@ -251,15 +293,28 @@ export async function persist(
           row.properties["First seen"]?.date?.start ?? null,
           snapshot,
         );
-  const [, , receipt] = await db.batch<{ command: string }>([
+  const writes = await db.batch<{ command: string }>([
     add,
     update,
+    ...(vote
+      ? [
+          db
+            .prepare(
+              "INSERT INTO votes(update_id,page,who,rating,done) SELECT ?,?,?,?,1 WHERE changes()=1",
+            )
+            .bind(vote.update, page, vote.who, vote.rating),
+        ]
+      : []),
     db
       .prepare(
         "SELECT command FROM catalog_events WHERE workspace=? AND actor=? AND replay=?",
       )
       .bind(workspace, actor, replay),
   ]);
-  if (receipt.results[0]?.command !== command) throw Error("Conflict");
+  if (
+    (vote && !writes[0].meta.changes) ||
+    writes.at(-1)?.results[0]?.command !== command
+  )
+    throw Error("Conflict");
   return expected + 1;
 }

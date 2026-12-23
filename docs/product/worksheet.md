@@ -47,3 +47,44 @@ Normal takes 30 ÷ 4 = 7.5 minutes per worthwhile decision. Assisted takes (18 +
 - **Zero matches.** With four reference-worthy homes and zero delivered, record four misses, zero worthwhile decisions and NA for review yield, cost per decision and savings. If the reference set is also empty, the miss rate is NA.
 - **Abandoned setup.** Stop after eight active minutes by choice. Count one attempt, zero successes and eight minutes spent. Mark the unrun pass NA. Keep the normal result if available.
 - **Unobserved decision.** A sixth card has unknown review status at cutoff. Replace the example's ignored count with zero and unknown review with one. Keep one unresolved home and five observed intervals. Never infer a rejection or intent.
+
+## Calculate paired results offline
+
+Run `pnpm decision-pilot /path/to/anonymous.json` on a private copy. Use the same frozen reference set for both passes. Supply one row per attempt, including failures, with no names or identifiers. This fictional example corresponds to the worked pair.
+
+```json
+{
+  "incident": false,
+  "attempts": [
+    {
+      "cohort": "manual",
+      "first": "normal",
+      "forecast": 4,
+      "reference": 4,
+      "setup": 12,
+      "assistedSetup": false,
+      "success": true,
+      "normal": {
+        "attempted": 9,
+        "entry": 18,
+        "enrichment": 6,
+        "review": 6,
+        "decisions": 4,
+        "missed": 0
+      },
+      "assisted": {
+        "attempted": 9,
+        "entry": 9,
+        "enrichment": 4,
+        "review": 5,
+        "decisions": 4,
+        "missed": 0
+      }
+    }
+  ]
+}
+```
+
+Choose feed or manual, then normal or assisted for the first pass. Setup, entry, enrichment and review use active minutes. Count only explicit decisions on reference-worthy homes in decisions. Record an unavailable pass as null. Mark a failed setup unsuccessful and leave its assisted pass null. Exclude no failed attempts. Follow the [stop and deletion rules](pilot.md). Record withdrawn consent by deleting the corresponding private worksheet.
+
+The output includes counts and median paired savings percentages by cohort, by order, with setup amortized over the forecast and charged entirely to one batch. Entry savings use minutes per attempted home. Unknown or zero denominators return null. Check the original worksheet for the dominant cost, consent, missed homes and review yield before making any investment decision. No result authorizes a mailbox writer.

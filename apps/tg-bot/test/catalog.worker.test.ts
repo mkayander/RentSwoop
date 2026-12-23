@@ -244,7 +244,13 @@ test("scoped interface, lost responses, competing and abandoned review, alias re
   const race = await Promise.allSettled([call(claim), call(claim, "second")]);
   expect(race.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   expect(
-    await call({ ...claim, op: "recover", expected: 2, replay: "recover" }),
+    await call({
+      ...claim,
+      op: "recover",
+      owner: race[0].status === "fulfilled" ? "first" : "second",
+      expected: 2,
+      replay: "recover",
+    }),
   ).toBe(3);
   expect(await call({ ...claim, expected: 3, replay: "again" }, "third")).toBe(
     4,

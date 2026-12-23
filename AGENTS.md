@@ -55,3 +55,7 @@ Use Conventional Commits for PR titles and commits. Leave version bumps, changel
 ## Website
 
 Keep the site in `apps/website`. Edit the three published guides in `docs/` and restart Astro after changes. Never publish live data or account details. Use synthetic demo listings and the shared housing rules. Run `pnpm --filter @rentswoop/website build` for static link and SEO checks. Website deployment is independent of bot releases.
+
+## Acceptance and migration
+
+Use the [natural batch audit](docs/product/acceptance.md) for private read-only checks and the [paired worksheet](docs/product/worksheet.md) for anonymous time comparisons. For isolated D1 work, verify [write ownership](docs/product/catalog-writes.md) and the [handoff and rollback procedure](docs/product/handoff.md). A simulated client cannot establish that an external scheduled actor has access.

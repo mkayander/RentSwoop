@@ -20,6 +20,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "rentswoop": "cd apps/tg-bot && node scripts/install.ts",
+    "acceptance": "cd apps/tg-bot && node scripts/acceptance.ts",
+    "decision-pilot": "node apps/tg-bot/scripts/decision-pilot.ts",
     "assistant": "cd apps/tg-bot && node scripts/assistant.ts",
     "apply-evidence": "cd apps/tg-bot && node scripts/apply-evidence.ts",
     "pilot": "node apps/tg-bot/scripts/pilot.ts",

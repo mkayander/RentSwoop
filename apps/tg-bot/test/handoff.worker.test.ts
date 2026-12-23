@@ -1,0 +1,434 @@
+import { env as bindings } from "cloudflare:workers";
+import { vi, test, expect } from "vitest";
+import schema from "../schema.sql?raw";
+import {
+  activate,
+  hold,
+  preflight,
+  restore,
+  rollbackPosition,
+} from "../scripts/catalog-handoff.ts";
+import { backfill } from "../scripts/catalog-shadow.ts";
+import { workerStore } from "../src/catalog-runtime.ts";
+import { catalogCall, type Grant } from "../src/catalog-client.ts";
+import {
+  blockers,
+  control,
+  persist,
+  readPage,
+  transition,
+  type SourcePage,
+  type Catalog,
+} from "../src/catalog.ts";
+
+const db = (bindings as { DB: D1Database }).DB;
+const page = "a".repeat(32),
+  listing = "demo:1",
+  stamp = "2026-03-02T10:00:00.000Z";
+const checks = Object.fromEntries(blockers({}).map((k) => [k, true]));
+const e = {
+  DB: db,
+  NOTION: "fake",
+  NOTION_SOURCE: "homes",
+  VERIFICATION_SOURCE: "queue",
+  TOKEN: "fake",
+  CHAT: "-4",
+  OWNER_ID: "11",
+  HOOK: "test",
+  GROUP_SIZE: "2",
+  START: "2026-01-01",
+};
+const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
+const home = (id: string, key: string): SourcePage => ({
+  id,
+  url: "https://notion.so/" + id,
+  created_time: stamp,
+  last_edited_time: stamp,
+  properties: {
+    Apartment: { title: [{ plain_text: "Example block" }] },
+    Stage: { select: { name: "New" } },
+    Check: { select: { name: "Verified" } },
+    "Listing ID": rich(key),
+    URL: { url: "https://example.test/flat/" + id },
+    "First seen": { date: { start: "2026-03-01" } },
+    Rent: { number: 1200 },
+    Beds: { number: 2 },
+    Score: { number: 90 },
+  },
+});
+const confirmed = { "Office car": { number: 19 }, "Beach car": { number: 13 } };
+const vote = (message_id: number) =>
+  new Request("https://example.test/telegram", {
+    method: "POST",
+    headers: { "X-Telegram-Bot-Api-Secret-Token": e.HOOK },
+    body: JSON.stringify({
+      update_id: 10,
+      callback_query: {
+        id: "example",
+        from: { id: 11 },
+        message: { chat: { id: -4 }, message_id },
+        data: page + ":5",
+      },
+    }),
+  });
+const runtime = (catalog: Catalog) => workerStore(e, { catalog, mode: "d1" });
+
+async function fixture(workspace: string) {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse(stamp));
+  await db.exec(schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim());
+  await db.exec(
+    [
+      "DELETE FROM verification_requests",
+      "DELETE FROM verification_batches",
+      "DELETE FROM votes",
+      "DELETE FROM alerts",
+      "DELETE FROM catalog_cursor",
+      "DELETE FROM catalog_events",
+      "DELETE FROM catalog_reviews",
+      "DELETE FROM catalog_listings",
+      "DELETE FROM catalog_control",
+    ].join(";\n"),
+  );
+  await db
+    .prepare("INSERT INTO catalog_control(workspace) VALUES(?)")
+    .bind(workspace)
+    .run();
+  const c = { db, workspace, epoch: 1 };
+  const messages: string[] = [];
+  const state = { timeout: false, beforeClaim: async () => {} };
+  vi.stubGlobal("fetch", async (url: string, opts: { body: string }) => {
+    if (url.includes("api.notion.com"))
+      throw Error("Notion access during isolated run");
+    if (url.endsWith("/getChatMemberCount"))
+      return Response.json({ ok: true, result: 2 });
+    if (url.endsWith("/getChat")) {
+      await state.beforeClaim();
+      return Response.json({ ok: true, result: { type: "group", id: -4 } });
+    }
+    if (!url.endsWith("/sendMessage")) throw Error("Unexpected call");
+    messages.push(opts.body);
+    if (state.timeout) throw Error("timeout");
+    return Response.json({ ok: true, result: { message_id: messages.length } });
+  });
+  const shadow = await transition(c, "notion", "shadow");
+  const seed = {
+    started: Date.now(),
+    inventory: [home(page, listing), home("b".repeat(32), "demo:2")],
+    reviews: [],
+  };
+  await backfill(shadow, seed, "isolated-shadow");
+  return { messages, state, seed, shadow };
+}
+
+async function start(shadow: Catalog, seed: Parameters<typeof backfill>[1]) {
+  await backfill(shadow, seed, "isolated-shadow");
+  const pause = await transition(shadow, "shadow", "paused");
+  const next = await activate(pause, checks, async () => true);
+  if (next.status !== "active") throw Error("Not active");
+  return next.store;
+}
+
+test("isolated Worker handoff, restart, duplicate digest, one owner, one summary, one card and rollback", async () => {
+  const { messages, seed, shadow } = await fixture("journey");
+  const old = workerStore(e, { mode: "shadow", catalog: shadow });
+  expect((await workerStore(e).diagnostics()).source).toBe("notion");
+  expect((await old.diagnostics()).source).toBe("notion");
+  await backfill(shadow, seed, "isolated-shadow");
+  const pause = await transition(shadow, "shadow", "paused");
+  await expect(old.scan()).rejects.toThrow("Fenced");
+  await expect(runtime(pause).diagnostics()).rejects.toThrow("Fenced");
+  await expect(
+    activate(pause, { ...checks, actors: false }, async () => true),
+  ).rejects.toThrow("Hold");
+  await hold(pause, "late");
+  await hold(pause, "late");
+  await expect(activate(pause, checks, async () => false)).rejects.toThrow(
+    "Unconfirmed intake",
+  );
+  const receipts: string[] = [];
+  const activated = await activate(pause, checks, async (event) => {
+    receipts.push(event);
+    return true;
+  });
+  expect(receipts).toEqual(["late"]);
+  if (activated.status !== "active") throw Error("Unexpected activation");
+  const c = activated.store;
+  const app = runtime(c);
+  const { epoch, workspace } = c;
+  const auth = async (actor: string): Promise<Grant> => ({
+    workspace,
+    actor,
+    operations: new Set(["claim", "complete", "intake"]),
+  });
+  const digest = {
+    op: "intake" as const,
+    epoch,
+    workspace,
+    expected: 1,
+    replay: "digest",
+    page,
+    listing,
+    source: {
+      ...home(page, listing),
+      last_edited_time: "2026-03-02T10:00:01.000Z",
+    },
+  };
+  digest.source.properties["First seen"] = { date: { start: "2026-03-02" } };
+  await catalogCall(c, auth, "importer", digest);
+  const first = (await app.picks()).find((x) => x.id === listing)!;
+  expect(first.row.properties["First seen"].date?.start).toBe("2026-03-01");
+  expect(await app.request("batch", page, listing)).toBe(true);
+  expect(await app.request("again", page, listing)).toBe(false);
+  expect((await app.diagnostics()).ledger.queued).toBe(1);
+  expect((await app.scan()).regular.claimed).toBe(0);
+  const review = await db
+    .prepare("SELECT page FROM catalog_reviews WHERE workspace=?")
+    .bind(workspace)
+    .first<string>("page");
+  if (!review) throw Error("Missing request");
+  const claim = {
+    epoch,
+    workspace,
+    op: "claim" as const,
+    page: review,
+    listing,
+    expected: 1,
+    replay: "job",
+  };
+  const race = await Promise.allSettled(
+    ["first", "second"].map((w) => catalogCall(c, auth, w, claim)),
+  );
+  expect(race.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  const reviewer = (await readPage(c, review, true))!.owner!;
+  await catalogCall(c, auth, reviewer, {
+    ...claim,
+    op: "complete",
+    expected: 2,
+    replay: "result",
+    result:
+      'Published\nRS2:{"o":[15,20],"b":[10,15],"r":["availability"],"original":{"rent":1200}}',
+  });
+  await Promise.all([app.reconcile(), runtime(c).reconcile()]);
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).toContain("r:batch:0");
+  expect(messages[0]).not.toContain("RS2:");
+  const after = (await app.picks()).find((x) => x.id === listing)!;
+  expect(after.score).toBeGreaterThan(first.score);
+  expect(after.row).toEqual(first.row);
+  await app.scan();
+  expect(messages).toHaveLength(1);
+  const verified = {
+    ...after.row,
+    created_time: stamp,
+    last_edited_time: stamp,
+    properties: { ...after.row.properties, ...confirmed },
+  };
+  await persist(
+    c,
+    { expected: 2, actor: "assessor", replay: "independent", row: verified },
+    false,
+    "d1",
+  );
+  await Promise.all([app.scan(), runtime(c).scan()]);
+  expect(messages).toHaveLength(2);
+  expect(messages[1]).toContain(page + ":5");
+  expect(await app.vote(vote(1))).toBe(false);
+  expect(await app.vote(vote(2))).toBe(true);
+  expect(await runtime(c).vote(vote(2))).toBe(false);
+  expect((await readPage(c, page))!.row.properties).toEqual({
+    ...verified.properties,
+    Rating: { number: 5 },
+  });
+  await catalogCall(c, auth, "importer", digest);
+  await runtime(c).scan();
+  await runtime(c).reconcile();
+  expect(messages).toHaveLength(2);
+  const stopped = await transition(c, "d1", "paused");
+  await expect(app.picks()).rejects.toThrow("Fenced");
+  await expect(app.vote(vote(2))).rejects.toThrow("Fenced");
+  await expect(app.request("late", page, listing)).rejects.toThrow("Fenced");
+  const checkpoint = await rollbackPosition(stopped);
+  expect(checkpoint).toBe(activated.checkpoint);
+  const copied = new Map<string, SourcePage>();
+  const adapter = {
+    apply: async ({ row }: { row: SourcePage }) => {
+      copied.set(row.id, row);
+      return true;
+    },
+    drain: async () => true,
+  };
+  await expect(
+    restore(stopped, checkpoint + 1, checks, adapter),
+  ).rejects.toThrow("Invalid checkpoint");
+  const result = await restore(stopped, checkpoint, checks, adapter);
+  expect(result.status).toBe("restored");
+  expect(copied.get(page)?.properties.Rating.number).toBe(5);
+  expect(copied.get(review)?.properties.State.select?.name).toBe("Done");
+  expect((await control(c))?.mode).toBe("notion");
+  expect((await workerStore(e).diagnostics()).ledger.queued).toBe(0);
+  expect(
+    await db
+      .prepare("SELECT page,listing,message FROM alerts")
+      .all()
+      .then((r) => r.results),
+  ).toEqual([{ page, listing, message: 2 }]);
+  expect(
+    await db
+      .prepare(
+        "SELECT message FROM verification_batches WHERE completed IS NOT NULL",
+      )
+      .first("message"),
+  ).toBe(1);
+});
+
+test("incomplete backfill and stale writer block cutover even with positive attestations", async () => {
+  const { shadow } = await fixture("gaps");
+  const stopped = await transition(shadow, "shadow", "paused");
+  expect(await preflight(shadow, checks)).toContain("fenced");
+  await expect(activate(stopped, checks, async () => true)).rejects.toThrow(
+    "Incomplete reconciliation",
+  );
+  await expect(runtime(stopped).scan()).rejects.toThrow("Fenced");
+});
+
+test("a review arriving during the group check invalidates the scan and holds the next scan", async () => {
+  const { shadow, seed, state, messages } = await fixture("warning");
+  const c = await start(shadow, seed);
+  const row = home(page, listing);
+  Object.assign(row.properties, confirmed);
+  await persist(
+    c,
+    { expected: 1, actor: "operator", replay: "verify", row },
+    false,
+    "d1",
+  );
+  state.beforeClaim = async () => {
+    const review = {
+      ...row,
+      id: "d".repeat(32),
+      properties: {
+        Request: { title: [{ plain_text: "warn:" + page }] },
+        "Listing ID": rich(listing),
+        Batch: rich("warn"),
+        Apartment: rich(page),
+        State: { select: { name: "Manual" } },
+        Result: rich(
+          'Safety warning: unsafe\nRS2:{"r":["availability","conflict"]}',
+        ),
+      },
+    };
+    await persist(
+      c,
+      { expected: 0, actor: "staff", replay: "new", row: review },
+      true,
+      "d1",
+    );
+  };
+  expect((await runtime(c).scan()).regular.claimed).toBe(0);
+  expect((await runtime(c).scan()).regular.deferred).toBe(1);
+  expect(messages).toEqual([]);
+});
+
+test("uncertain delivery remains claimed on restart", async () => {
+  const { shadow, seed, state, messages } = await fixture("timeout");
+  const c = await start(shadow, seed);
+  const row = home(page, listing);
+  Object.assign(row.properties, confirmed);
+  await persist(
+    c,
+    { expected: 1, actor: "operator", replay: "verify", row },
+    false,
+    "d1",
+  );
+  state.timeout = true;
+  await expect(runtime(c).scan()).rejects.toThrow("Delivery needs review");
+  expect((await runtime(c).scan()).regular.suppressed).toBe(1);
+  expect(messages).toHaveLength(1);
+  expect(await db.prepare("SELECT state FROM alerts").first("state")).toBe(
+    "review",
+  );
+});
+
+test("rollback restarts at the last durable chunk and cannot skip a delta or discard paused intake", async () => {
+  const { shadow, seed } = await fixture("restart");
+  const c = await start(shadow, seed);
+  await expect(
+    workerStore({ ...e, PROMISING: "on" }, { catalog: c, mode: "d1" }).scan(),
+  ).rejects.toThrow("Unsupported catalog channel");
+  for (let i = 1; i <= 21; i++) {
+    const row = home(page, listing);
+    row.properties.Notes = rich(String(i));
+    await persist(
+      c,
+      { expected: i, actor: "operator", replay: "notes" + i, row },
+      false,
+      "d1",
+    );
+  }
+  const stopped = await transition(c, "d1", "paused");
+  await hold(stopped, "event");
+  const initial = await rollbackPosition(stopped);
+  const copied = new Set<number>();
+  let accept = false;
+  const adapter = {
+    apply: async ({ seq }: { seq: number }) => {
+      copied.add(seq);
+      return true;
+    },
+    drain: async () => accept,
+  };
+  const chunk = await restore(stopped, initial, checks, adapter);
+  expect(chunk.status).toBe("more");
+  expect(copied.size).toBe(20);
+  expect(await rollbackPosition(stopped)).toBe(chunk.last);
+  await expect(restore(stopped, initial, checks, adapter)).rejects.toThrow(
+    "Invalid checkpoint",
+  );
+  await expect(restore(stopped, chunk.last, checks, adapter)).rejects.toThrow(
+    "Unconfirmed intake",
+  );
+  expect((await control(stopped))?.mode).toBe("paused");
+  accept = true;
+  expect(
+    (await restore(stopped, await rollbackPosition(stopped), checks, adapter))
+      .status,
+  ).toBe("restored");
+  expect(copied.size).toBe(21);
+});
+
+test("store errors abort the scan without fallback and keep summary claims fenced during pause", async () => {
+  const { shadow, seed, state, messages } = await fixture("stale");
+  const c = await start(shadow, seed);
+  const store = runtime(c);
+  await db
+    .prepare("UPDATE catalog_listings SET listing='demo:wrong' WHERE page=?")
+    .bind(page)
+    .run();
+  await expect(store.scan()).rejects.toThrow("Catalog mismatch");
+  await db
+    .prepare("UPDATE catalog_listings SET listing=? WHERE page=?")
+    .bind(listing, page)
+    .run();
+  await db.exec(
+    "INSERT INTO verification_batches(batch,created) VALUES('pending',1)",
+  );
+  await db
+    .prepare(
+      "INSERT INTO verification_requests(batch,page,listing,terminal) VALUES('pending',?,?,'Done')",
+    )
+    .bind(page, listing)
+    .run();
+  expect(await preflight(c, checks)).toContain("drained");
+  state.beforeClaim = async () => {
+    await transition(c, "d1", "paused");
+  };
+  expect((await store.reconcile()).summary.claimed).toBe(0);
+  expect(messages).toEqual([]);
+  expect(
+    await db
+      .prepare(
+        "SELECT completed FROM verification_batches WHERE batch='pending'",
+      )
+      .first("completed"),
+  ).toBeNull();
+});

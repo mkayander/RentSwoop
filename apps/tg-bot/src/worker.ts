@@ -96,23 +96,7 @@ async function regularScan(e: Env, metrics: ScanMetrics) {
         channel.suppressed++;
         continue;
       }
-      channel.claimed++;
-      try {
-        const result = await trackSend(channel, () => sendCard(e, row, a));
-        if (!result.ok) throw Error("Telegram rejected");
-        await e.DB.prepare(
-          "UPDATE alerts SET state='sent', message=? WHERE page=?",
-        )
-          .bind(result.result.message_id, key)
-          .run();
-      } catch (error) {
-        // Unknown delivery: avoid repeating an already delivered message.
-        await e.DB.prepare("UPDATE alerts SET state='review' WHERE page=?")
-          .bind(key)
-          .run();
-        if (failureCategory(error) === "d1") throw error;
-        throw Error("Delivery needs review");
-      }
+      await deliverClaimedCard(e, row, a, channel);
       if (++sent >= 4) {
         metrics.inventory = "limited";
         return;
@@ -121,6 +105,29 @@ async function regularScan(e: Env, metrics: ScanMetrics) {
     cursor = data.next_cursor;
   } while (cursor);
   metrics.inventory = rows ? "complete" : "empty";
+}
+export async function deliverClaimedCard(
+  e: Env,
+  row: Apartment,
+  a: NonNullable<ReturnType<typeof alertFor>>,
+  channel: ScanMetrics["regular"],
+) {
+  const key = row.id.replaceAll("-", "");
+  channel.claimed++;
+  try {
+    const result = await trackSend(channel, () => sendCard(e, row, a));
+    if (!result.ok) throw Error("Telegram rejected");
+    await e.DB.prepare("UPDATE alerts SET state='sent', message=? WHERE page=?")
+      .bind(result.result.message_id, key)
+      .run();
+  } catch (error) {
+    // Unknown delivery: avoid repeating an already delivered message.
+    await e.DB.prepare("UPDATE alerts SET state='review' WHERE page=?")
+      .bind(key)
+      .run();
+    if (failureCategory(error) === "d1") throw error;
+    throw Error("Delivery needs review");
+  }
 }
 export async function vote(
   e: Env,

@@ -7,7 +7,7 @@ Run from the pinned Linux checkout.
 ```bash
 pnpm test --project worker catalog journey verification commands
 pnpm test --project worker catalog -t 'failure before and after'
-pnpm test --project worker catalog -t 'aggregate D1 profile'
+pnpm test catalog-capacity
 ```
 
 These commands run against local D1 and synthetic data. They exercise a populated upgrade, CAS conflicts, replay, alias reversal, a single delivery claim, review ownership, a bounded importer, comparison, projection failures and rollback. The separate journey exercises the existing delivery and summary path. No command here sends real messages.
@@ -18,10 +18,13 @@ For a fresh local database use [schema.sql](../../apps/tg-bot/schema.sql). For a
 
 ```bash
 pnpm exec wrangler d1 execute DB --local --file=migrations/0001_catalog.sql
+pnpm exec wrangler d1 execute DB --local --file=migrations/0003_catalog_watermark.sql
 pnpm exec wrangler d1 execute DB --local --command="SELECT version FROM catalog_versions"
 pnpm exec wrangler d1 execute DB --local --command="PRAGMA foreign_key_check"
 pnpm exec wrangler d1 execute DB --local --command="EXPLAIN QUERY PLAN SELECT page FROM catalog_listings WHERE workspace='demo' AND stage='New' AND first_seen >= '2026-01-01' ORDER BY first_seen,page LIMIT 20"
 ```
+
+[0003](../../apps/tg-bot/migrations/0003_catalog_watermark.sql) adds only a workspace and sequence index to the version 1 catalog. It works independently of the optional availability tables in 0002. Apply it after 0001 on a previously initialized rehearsal database. Reapplication is safe. Confirm `EXPLAIN QUERY PLAN SELECT MAX(seq) FROM catalog_events WHERE workspace='demo'` uses catalog_watermark. A rollback to old code can leave this index in place. If necessary remove just that index on the isolated database with `DROP INDEX IF EXISTS catalog_watermark`. No table, history or catalog version changes.
 
 Require version 1, no foreign key errors, a catalog_stage index scan and an unchanged legacy ledger. Compare columns and indexes to [0001](../../apps/tg-bot/migrations/0001_catalog.sql) before enabling any reader. The version marker is last. Reapply the same file after interruption. Unknown versions, drift or a missing table block adoption. No scan migrates storage. Before any D1-only writes, recovery uses the previous Worker with added tables left in place. Never replace the live ledger with a backup. After writes use the fenced recovery below.
 
@@ -60,20 +63,33 @@ Use [sourceSnapshot and backfill](../../apps/tg-bot/scripts/catalog-shadow.ts) w
 
 The default backfill plan only reads. Explicit isolated-shadow writes at most eight changed rows per pass. The durable per-page source revision and receipt are the checkpoint. Repeating a full traversal supplies overlap and skips identical revisions. Replace the aggregate cursor after each pass. Resolve malformed or missing keys, changed First seen, collisions, archived pages and missing records privately. Do not remove any row on absence. Freeze the old writer and require a fresh final traversal showing unchanged counts, no invalid evidence and no pending, unresolved or mismatched records.
 
-Compare both snapshots using the same clock, cutoff, policy, rating column and delivery keys. Require equal inventory, review ownership, risk holds, reasons, ranking and proposals. Incomplete, stale, invalid or mismatched reports block adoption. This harness never votes, claims, enqueues or projects. The parity exercise uses default Promising trial options and requires a separate check for custom settings or enabled channels.
+The D1 reader takes one transactional snapshot of the workspace epoch, event watermark, inventory and queue. A missing workspace, inconsistent identity or oversized result fails the read. The final backfill pass records the snapshot watermark for handoff. Compare only fresh and complete captures.
+
+Use `compareReport` in [catalog-shadow.ts](../../apps/tg-bot/scripts/catalog-shadow.ts) with the same clock, effective cutoff, policy, rating column, Promising options and previously delivered keys. The function takes input values alone. It returns counts and names of differing decision categories. It never writes, votes, claims, fetches or enqueues. Missing and stale snapshots produce separate results. Invalid evidence, duplicate identities and any unexplained mismatches block adoption. Compare all stored listing identities, reason codes, active ranking, costs, risks, review selection, holds and proposed keys. The synthetic comparison applies holds to both channels and caps regular candidates at four, then separately applies the supplied Promising cap. It measures proposals before group checks and interactive changes. Verify actual quota remaining, channel flags, alias reservations and prior delivery mappings separately. A matching report alone never permits a switch.
 
 ### Capacity hold
 
-The local profile uses synthetic current listings and includes index writes. It measures one D1 read statement after one bulk insert. Storage growth varies with page reuse. At a five-minute cadence there are 288 scans daily.
+Run `pnpm test catalog-capacity` for aggregate measurements. The Worker test uses synthetic snapshots, the real backfill in batches of eight plus a final unchanged pass and local D1 metadata for every SQL statement including indexes. Both profiles matched. The comparison phase had zero writes, zero external requests and one D1 batch of three reads. The table shows one WSL run. Reused storage pages and runtime timings vary.
 
-|  Rows | Read per scan | Reads per day | Initial writes | Approximate growth |
-| ----: | ------------: | ------------: | -------------: | -----------------: |
-|    32 |            33 |         9,504 |            160 |             20 KiB |
-| 1,000 |         1,001 |       288,288 |          5,000 |            816 KiB |
+| Metric                                                 | 32 homes, 8 reviews | 1,000 homes, 250 reviews |
+| ------------------------------------------------------ | ------------------: | -----------------------: |
+| Rows read per comparison                               |                  42 |                    1,254 |
+| Peak rows read / written per backfill invocation       |             62 / 74 |               1,272 / 74 |
+| Peak D1 calls / statements per backfill invocation     |             19 / 37 |                  19 / 37 |
+| Backfill passes                                        |                   6 |                      158 |
+| Backfill rows read / written                           |           241 / 356 |         103,102 / 11,066 |
+| Backfill storage growth in bytes                       |             106,496 |                3,608,576 |
+| Extra unchanged pass, rows read / written              |              46 / 2 |                1,258 / 2 |
+| Daily rows read / written                              |        12,383 / 358 |         465,512 / 11,068 |
+| Daily D1 calls / statements                            |         389 / 1,059 |            3,265 / 6,659 |
+| Estimated external requests per Notion capture / daily |           4 / 1,156 |               15 / 4,335 |
+| Local Node comparison CPU median per call / daily      |    2.55 ms / 0.74 s |       49.83 ms / 14.35 s |
 
-These are lower bounds. Budget separately for the review read, event storage, historic ledgers, projection and account usage. Two equal-sized full reads per scan imply about 576,576 daily reads at the larger size. Backfill uses up to 36 SQL statements per eight changes including the guard, current snapshots and cursor. For 1,000 new rows allow 125 such passes, up to 4,500 statements and another full reconciliation. Allow at least three event writes per new listing plus cursor updates. Fetching both source schemas and 20 pages each can cost 42 external requests. Keep source capture separate from SQL batches and live scans.
+Daily D1 estimates assume 288 full scans at the template five-minute cadence, one entire backfill and one extra overlap pass. The overlap writes only the cursor. Source capture estimates assume two schemas plus 100 rows per page, one capture per scan, one additional final reconciliation and reuse of a single unexpired snapshot during backfill. Do not fetch on this schedule for the rehearsal. Recapture separately after 15 minutes or source drift. Local comparison CPU measures both in-memory decision passes as the median of five warm Node process samples, excluding I/O. It cannot establish hosted Worker CPU or total migration cost.
 
-Check [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) and [Worker limits](https://developers.cloudflare.com/workers/platform/limits/) before any trial. Free limits checked December 2026 include five million rows read and 100,000 written daily, 5 GB total and 500 MB per database, 50 D1 queries per invocation and 10 ms Worker CPU. Hosted CPU, peak subrequests, other account traffic and total history growth are unknown. Measure each separately under normal, peak and overlap conditions on an authorized isolated target before rollout. Reduce batch size and use incremental indexed reads first. No automatic paid upgrade.
+[Free D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) includes five million rows read and 100,000 written daily, with 5 GB of account storage. [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) cap each database at 500 MB and each invocation at 50 queries, with a batch counting once. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) allow 50 subrequests and 10 ms CPU per Free cron or HTTP invocation.
+
+**Hold.** The extra index cut stress scan reads from 2,504 to 1,254, adding one indexed write per event. Even with this improvement the large local comparison exceeds 10 ms. Keep full parity offline. Bound rehearsal inputs to 2,000 records per source, eight changes per pass and separate source capture from writes. Use the event sequence for incremental reconciliation between full passes. No smaller profile is cleared for activation. Production account usage, other scheduled work, hosted peak CPU, total subrequests, retention growth and other databases remain unknown. For a separately approved isolated trial include those costs, peak overlaps, failure retries, D1 ledger activity and index creation. Require every combined peak and daily total to fit the Free limits with observed headroom. Unknowns block rollout. Optimize or reduce load before reconsidering. Never upgrade automatically.
 
 ## Projection and recovery
 
@@ -85,3 +101,21 @@ Use [preflight, hold and restore](../../apps/tg-bot/scripts/catalog-handoff.ts) 
 2. Pause writers, preserve an event checkpoint, drain requests and retain upstream events with stable hold references. Never lose unconfirmed sends. Recheck parity, authority and versions before changing the epoch. Delayed writers must fail. Use one store for scans, commands, reviews, votes and diagnostics.
 3. For rollback pause D1, fence all writers, and run restore from the saved checkpoint. Apply at most 20 ordered deltas at a time including ratings and review results. Require idempotent read-back and drain retained references. Resume from the returned sequence only on success. Stop on any uncertainty. Reconcile the final snapshot before restoring Notion. Never roll back delivery claims or silently fall back.
 4. Monitor queue ownership, summary claims, unknown sends, stale epochs, projection lag and quota. Record decision, date, blocked gates, fallback owner and next evidence. Current decision remains **hold** pending actual actor permissions, end-to-end Worker routing, exclusive Notion projection and hosted measurements.
+
+## Scheduled access decision record
+
+Copy this table into a private operator record. Keep a separate row for each enabled trigger, including multiple triggers owned by one actor. Use one of observed, simulated, unavailable or not installed. Confirm absence with the operator. Keep only the role and anonymous receipt reference. Never put credentials or production IDs into a prompt.
+
+| Role             | Trigger                               | Required operations                            | Trial result and receipt | Fallback                 |
+| ---------------- | ------------------------------------- | ---------------------------------------------- | ------------------------ | ------------------------ |
+| Search           | Scheduled                             | Read and deduplicated intake                   | Unavailable              | Existing search          |
+| Import           | Mail event                            | Read and deduplicated intake                   | Unavailable              | External importer        |
+| Photo            | Scheduled or event                    | Read and empty-only fill                       | Unavailable              | Existing photo task      |
+| Review           | Scheduled                             | Read inventory and queue, claim, complete      | Unavailable              | Existing single reviewer |
+| Operator         | Interactive                           | Inspect, recover, edit authorized fields       | Simulated                | Notion                   |
+| Optional monitor | Installed trigger                     | Read status, retain Contacts access separately | Unavailable              | Existing private view    |
+| Worker           | Scheduled and authenticated callbacks | Read, claim, settle, vote                      | Simulated                | Production Notion path   |
+
+For each row verify the operation list, denied operations, pagination, read-after-write, response loss, replay after restart, stale versions, competing owners, another workspace and revoked grants. Capture the execution time, test revision and pass or gap for each check in the private record. Independent schedules must use their own actual grants. One chat session cannot validate a scheduled job. The isolated exercise uses an injected authenticator and local D1. No public catalog endpoint exists.
+
+**Decision** — Hold until every required trigger has an observed receipt for every check, with no overlapping writer. Record the decision date, operator, failing checks, fallback and next evidence. An absent optional actor is inapplicable only when no workflow depends on it. A pass here satisfies only the actor gate. Still require independent parity, capacity, backup and rollback checks.
