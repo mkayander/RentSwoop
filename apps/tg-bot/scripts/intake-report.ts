@@ -11,7 +11,12 @@ const reasons = {
   unknown: ["missing_history"],
 };
 type Outcome = keyof typeof reasons;
-type Card = {
+import {
+  comparePortals,
+  type WindowOptions,
+  type Observation,
+} from "./portals.ts";
+type Card = Observation & {
   position: number;
   id?: string;
   unit?: string;
@@ -28,6 +33,7 @@ type Event = {
 };
 type Ledger = {
   version: 1;
+  comparison?: WindowOptions;
   mailComplete: boolean;
   inventoryComplete: boolean;
   inventory: string[];
@@ -138,8 +144,13 @@ export function intakeReport(data: Ledger) {
       units.set(alias, unit);
     }
   }
+  const grouped = new Map<string, Card[]>();
   for (const [key, c] of latest) {
-    const provider = messages.get(key.split(":")[0])!.provider;
+    const message = key.split(":")[0];
+    const provider = messages.get(message)!.provider;
+    const cards = grouped.get(message) ?? [];
+    cards.push(c);
+    grouped.set(message, cards);
     outcomes[c.outcome] = (outcomes[c.outcome] ?? 0) + 1;
     const count = c.id ? (inventory.get(provider + ":" + c.id) ?? 0) : 0;
     if (c.id && count === 0) {
@@ -170,6 +181,18 @@ export function intakeReport(data: Ledger) {
     .sort((a, b) => a - b);
   const n = times.length;
   return {
+    ...(data.comparison
+      ? {
+          comparison: comparePortals(
+            data.comparison,
+            [...messages.values()].map((e) => ({
+              ...e,
+              cards: grouped.get(e.key) ?? [],
+            })),
+            data.mailComplete && data.inventoryComplete,
+          ),
+        }
+      : {}),
     mailComplete: data.mailComplete,
     inventoryComplete: data.inventoryComplete,
     messages: messages.size,

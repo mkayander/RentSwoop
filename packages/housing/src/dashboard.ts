@@ -1,3 +1,4 @@
+import { rentalDetail } from "./portal.ts";
 import type { VerifiedReport } from "./verified.ts";
 import {
   eligibilityBlockers,
@@ -168,6 +169,7 @@ export function reviewLeads(
         url,
       );
     if (
+      rentalDetail(url)?.listing !== listing &&
       !(idealista && listing === "idealista:" + idealista[1]) &&
       !(fotocasa && listing === "fotocasa:" + fotocasa[1])
     )

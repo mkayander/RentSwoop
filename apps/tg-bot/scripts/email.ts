@@ -1,5 +1,6 @@
 import {
   evaluateListing,
+  rentalDetail,
   type Apartment,
   type SkipReason,
 } from "@rentswoop/housing";
@@ -22,8 +23,13 @@ function parseRow(line: string): Apartment | undefined {
   const [id, link, title, observed, rent, beds] = parts.map((value) =>
     value.trim(),
   );
-  const canonical = "https://rentals.example/listing/" + id;
-  if (!/^[1-9]\d{0,17}$/.test(id) || link.split(/[?#]/, 1)[0] !== canonical)
+  const detail = rentalDetail(link);
+  const canonical = detail?.url ?? "https://rentals.example/listing/" + id;
+  if (
+    detail
+      ? id !== detail.listing
+      : !/^[1-9]\d{0,17}$/.test(id) || link.split(/[?#]/, 1)[0] !== canonical
+  )
     return;
   if (title.length > 160 || /[<>\p{Cc}]/u.test(title)) return;
   if (
@@ -35,7 +41,7 @@ function parseRow(line: string): Apartment | undefined {
     return;
   if (rent && !/^[1-9]\d{0,8}$/.test(rent)) return;
   if (beds && !/^(0|[1-9]\d?)$/.test(beds)) return;
-  const listing = "synthetic:" + id;
+  const listing = detail?.listing ?? "synthetic:" + id;
   const properties: Apartment["properties"] = {
     "Listing ID": { rich_text: [{ plain_text: listing }] },
     URL: { url: canonical },

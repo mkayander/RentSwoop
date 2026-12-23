@@ -44,3 +44,9 @@ A field present in a synthetic input is an upper bound on typing avoided. Prepar
 For a future operator-approved format, use the [paired pilot](pilot.md) and [worksheet](worksheet.md). Compare the same distinct homes in both passes. Count correct fields preserved without edits, required corrections, missing routes and missing verification separately. Include preparing the input and correcting errors in active entry minutes. Track residual enrichment minutes separately. For each pair calculate 100 × (manual entry minutes per attempted home − assisted entry minutes per attempted home) / manual entry minutes per attempted home. Treat zero denominators as unavailable.
 
 Do not pursue a writer unless the pilot shows at least 50% median entry savings without invented costs or verification. If enrichment takes most of the time, investigate reviewing incomplete listings before adding sources. Real format coverage, correction time and saved minutes remain unmeasured.
+
+## Additional direct rental links
+
+The offline six-column adapter also accepts a full lowercase provider key in the ID column paired with the direct HTTPS detail link. Habitaclia uses habitaclia:UUID and /alquiler/ followed by descriptive path segments, the UUID and /d. Yaencontre uses yaencontre:123-456 and /alquiler/piso/inmueble-123-456. Preserve both numeric parts as strings. The parser normalizes optional www and trailing slash, rejects parameters, redirects, mismatched identities and unproven formats. Never derive unit equivalence from a shared suffix or image host.
+
+Existing provider IDs require no migration. Use the same key for private CLI lookup, Notion, verification and D1. A direct detail URL does not prove availability. A shared Fotocasa CDN URL alone cannot establish a Habitaclia unit. Until a same-unit image family has been validated for either new provider, cards fall back to text under the [photo contract](photo-contract.md). The native importer remains on hold.

@@ -1,4 +1,8 @@
-import type { Apartment } from "@rentswoop/housing";
+import {
+  rentalDetail,
+  validPortalPair,
+  type Apartment,
+} from "@rentswoop/housing";
 import { notion, type Env } from "./transport.ts";
 
 export function coverPhoto(row: Apartment) {
@@ -74,7 +78,10 @@ export function listingMedia(row: Apartment, page: string, listing: string) {
   const original =
     url && url.length <= 1024 && URL.canParse(url) ? new URL(url) : undefined;
   let safe =
-    original?.protocol === "https:" && !original.username && !original.password;
+    validPortalPair(listing, url ?? "") &&
+    original?.protocol === "https:" &&
+    !original.username &&
+    !original.password;
   if (safe && original && /^(idealista|fotocasa):/.test(listing)) {
     const [provider, id] = listing.split(":");
     safe =
@@ -136,7 +143,13 @@ export function reviewSources(note: string, listing: string) {
     }
     const url = marker[1].trim();
     if (url.length > 512 || /%(?!7c)/i.test(url) || sources.size >= 2) continue;
-    const provider = providers.find(([, pattern]) => pattern.test(url))?.[0];
+    const detail = rentalDetail(url);
+    if (detail && listing.startsWith(detail.provider + ":")) continue;
+    const provider = detail
+      ? detail.provider === "habitaclia"
+        ? "Habitaclia"
+        : "Yaencontre"
+      : providers.find(([, pattern]) => pattern.test(url))?.[0];
     if (!provider || sources.has(provider)) continue;
     const [original, id] = listing.split(":");
     if (original === provider.toLowerCase() && url.split("/").includes(id))

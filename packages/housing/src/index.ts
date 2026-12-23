@@ -1,3 +1,5 @@
+import { validPortalPair } from "./portal.ts";
+export { validPortalPair, rentalDetail } from "./portal.ts";
 type TextPart = { plain_text: string };
 export type Property = {
   title?: TextPart[];
@@ -84,6 +86,7 @@ function inspect(row: Apartment, since: number, policy: SearchPolicy) {
     !title ||
     !listing ||
     !url ||
+    !validPortalPair(listing, url) ||
     !URL.canParse(url) ||
     new URL(url).protocol !== "https:"
   )
