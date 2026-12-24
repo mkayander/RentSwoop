@@ -41,3 +41,13 @@ Keep the same lower bound from before the relevant batch completed. The `trace` 
 - `firstMissing` identifies the next observation needed for the furthest case. Even a complete ledger sequence needs an independent group check. Intake, original eligibility, actual delivery times and engagement require separate evidence.
 - `noClaim` counts summarized homes without a matching claim. `unknown` includes ambiguous identities, older or simultaneous claims, reused messages and uncertain deliveries. Record deferral, suppression and failure only from separate supporting evidence. Never replay a send to resolve uncertainty.
 - Durations are maxima in minutes between Worker observations. A zero is a measured interval. A null means there was no qualifying pair of timestamps. Chronology alone cannot establish that the review triggered delivery.
+
+### Monitor regular scans between observations
+
+Run `pnpm acceptance --live --scans-only --since 2030-01-03T08:00:00.000Z` with the last observation time in UTC. This reads only existing D1 scan history. Keep a fixed lower bound while a scan is unfinished. Run the full audit with a lower bound before the relevant review batch when a regular acceptance appears. Verify the corresponding claim and group message independently. No polling service is installed.
+
+The interval uses scan starts, excluding the lower bound. Counts describe attempts across scans, so one home can be suppressed repeatedly. The regular channel excludes summaries, Promising and availability cards. Interrupted runs can still have measured outcomes. Missing counters never contribute zero observations. The longest gap includes both window edges. Compare it with the configured schedule, since short gaps can still hide a skipped run.
+
+- `observed` means the retained samples were readable. It cannot prove uninterrupted coverage.
+- `partial` flags interrupted runs, incomplete inventory, missing counters, a gap over 15 minutes or a window beyond retention. `stale` takes precedence when the latest start is over 15 minutes old.
+- `empty` means no starts in this interval. `unavailable` means history could not be read. Check the [private scan history prerequisites](../operations.md#private-scan-history). Neither result establishes zero deliveries. Missing history leaves the full receipt audit usable.

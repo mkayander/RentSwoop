@@ -29,12 +29,61 @@ type Command = Action & {
 type RequestData = { workspace: string; epoch: number } & (
   Command | { op: "read" | "queue"; after: string }
 );
+const inventoryFields = {
+  photo: ["Listing ID", "URL", "Photo URL"],
+  intake: [
+    "Listing ID",
+    "URL",
+    "First seen",
+    "Apartment",
+    "Rent",
+    "Fees",
+    "Parking",
+    "Beds",
+    "Useful",
+  ],
+  review: [
+    "Listing ID",
+    "URL",
+    "First seen",
+    "Apartment",
+    "Rent",
+    "Fees",
+    "Parking",
+    "Beds",
+    "Useful",
+    "Stage",
+    "Check",
+    "Garage",
+    "Pets",
+  ],
+};
 export type Grant = {
+  inventory?: keyof typeof inventoryFields | "operator";
   workspace: string;
   actor: string;
   operations: ReadonlySet<RequestData["op"]>;
 };
 const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
+function inventoryPage(row: SourcePage, scope: Grant["inventory"]): SourcePage {
+  if (scope === "operator") return row;
+  if (!scope || !Object.hasOwn(inventoryFields, scope)) throw Error("Denied");
+  const { id, created_time, last_edited_time, archived, in_trash } = row;
+  const properties: SourcePage["properties"] = {};
+  for (const field of inventoryFields[scope]) {
+    const value = row.properties[field];
+    if (value) properties[field] = value;
+  }
+  return {
+    id,
+    url: "",
+    created_time,
+    last_edited_time,
+    archived,
+    in_trash,
+    properties,
+  };
+}
 // Private contract prototype. Authentication supplied by the isolated host, never by request fields.
 export async function catalogCall(
   c: Catalog,
@@ -50,6 +99,10 @@ export async function catalogCall(
     JSON.stringify(input).length > 32000 ||
     grant.workspace !== c.workspace ||
     input.workspace !== c.workspace ||
+    (input.op === "read" &&
+      (!grant.inventory ||
+        (grant.inventory !== "operator" &&
+          !Object.hasOwn(inventoryFields, grant.inventory)))) ||
     !grant.operations.has(input.op)
   )
     throw Error("Denied");
@@ -78,7 +131,10 @@ export async function catalogCall(
       items: results.slice(0, 20).map((x) => ({
         version: x.version,
         ...(mayRecover ? { owner: x.owner } : {}),
-        row: JSON.parse(x.payload) as SourcePage,
+        row:
+          input.op === "read"
+            ? inventoryPage(JSON.parse(x.payload), grant.inventory)
+            : (JSON.parse(x.payload) as SourcePage),
       })),
       after: results.length > 20 ? results[19].page : null,
     };

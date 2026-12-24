@@ -88,3 +88,10 @@ Run `pnpm decision-pilot /path/to/anonymous.json` on a private copy. Use the sam
 Choose feed or manual, then normal or assisted for the first pass. Setup, entry, enrichment and review use active minutes. Count only explicit decisions on reference-worthy homes in decisions. Record an unavailable pass as null. Mark a failed setup unsuccessful and leave its assisted pass null. Exclude no failed attempts. Follow the [stop and deletion rules](pilot.md). Record withdrawn consent by deleting the corresponding private worksheet.
 
 The output includes counts and median paired savings percentages by cohort, by order, with setup amortized over the forecast and charged entirely to one batch. Entry savings use minutes per attempted home. Unknown or zero denominators return null. Check the original worksheet for the dominant cost, consent, missed homes and review yield before making any investment decision. No result authorizes a mailbox writer.
+
+### Interpret the comparison
+
+- Alternate the first pass within each cohort. Five attempts should split three to two, with valid savings observed in both orders. `check_order` flags a one-sided or unbalanced comparison. Keep the original observations and report the gap. Never replace participants to improve the result.
+- `incomplete` flags a missing pass or a batch with reference-worthy homes but no usable savings comparison. Inspect zero decision counts alongside the medians. The [pilot stop and sample rules](pilot.md#decision-rules) still apply.
+- `assistedMinutes` reports median active minutes per observed RentSwoop batch for entry, enrichment and review. Setup is separate. `dominant` names the largest median or returns null for a tie or no observations.
+- `manualEntryHalved` tests the 50% median reduction in entry and correction minutes per attempted home. It remains null outside the manual cohort, under a safety, setup, miss or comparison hold, or when any entry pair lacks a usable denominator. A positive timing result alone cannot establish source accuracy or authorize a writer.

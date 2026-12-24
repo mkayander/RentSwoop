@@ -204,6 +204,7 @@ test("scoped interface, lost responses, competing and abandoned review, alias re
       : {
           actor,
           workspace,
+          inventory: "operator",
           operations: new Set([
             "read",
             "queue",
@@ -232,6 +233,33 @@ test("scoped interface, lost responses, competing and abandoned review, alias re
     after: null,
     items: [{ row: review }],
   });
+  const attemptedOverride = { ...read, inventory: "operator" };
+  const limited = (inventory: Grant["inventory"]) =>
+    catalogCall(
+      c,
+      async () => ({
+        workspace,
+        actor: "limited",
+        inventory,
+        operations: new Set(["read"]),
+      }),
+      "credential",
+      attemptedOverride,
+    );
+  await expect(limited(undefined)).rejects.toThrow("Denied");
+  for (const scope of ["photo", "intake", "review"] as const) {
+    const data = await limited(scope);
+    if (typeof data === "number") throw Error("Expected read");
+    const fields = data.items[0].row.properties;
+    expect(fields["Listing ID"]).toEqual(flat.properties["Listing ID"]);
+    expect(fields.Rating).toBeUndefined();
+    expect(fields.Rent).toEqual(
+      scope === "photo" ? undefined : flat.properties.Rent,
+    );
+    expect(fields.Stage).toEqual(
+      scope === "review" ? flat.properties.Stage : undefined,
+    );
+  }
   const listing = "idealista:123";
   const claim = {
     ...target,
@@ -789,17 +817,28 @@ test("scheduled and event grants page through intake and reauthorize lost respon
   const grants = new Map<string, Grant>([
     [
       "mail",
-      { workspace, actor: "mail", operations: new Set(["read", "intake"]) },
+      {
+        workspace,
+        actor: "mail",
+        inventory: "intake",
+        operations: new Set(["read", "intake"]),
+      },
     ],
     [
       "photo",
-      { workspace, actor: "photo", operations: new Set(["read", "photo"]) },
+      {
+        workspace,
+        actor: "photo",
+        inventory: "photo",
+        operations: new Set(["read", "photo"]),
+      },
     ],
     [
       "review",
       {
         workspace,
         actor: "review",
+        inventory: "review",
         operations: new Set(["read", "queue", "claim", "complete"]),
       },
     ],
