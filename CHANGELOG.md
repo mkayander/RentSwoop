@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.0](https://github.com/mkayander/RentSwoop/compare/v1.17.0...v1.18.0) (2026-12-24)
+
+
+### Features
+
+* prioritize apartments with usable estimated commutes ([#129](https://github.com/mkayander/RentSwoop/issues/129)) ([7485b23](https://github.com/mkayander/RentSwoop/commit/7485b23c30f61ef6b7037f8bcc6b6ef378953e67))
+
 ## [1.17.0](https://github.com/mkayander/RentSwoop/compare/v1.16.0...v1.17.0) (2026-12-24)
 
 
