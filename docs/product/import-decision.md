@@ -34,3 +34,13 @@ A future preview would show the exact proposed changes, omissions, current block
 | sample:44 has only an ID and rent                                                      | List the missing facts, leave absent costs unknown and withhold the write. Never manufacture eligibility.                                                                                                               |
 
 If an authorized trial fails, stop new operations, reconcile outstanding claims and restore the previous single owner before resuming intake. Review the exact prior values privately. Reverse only confirmed changes that still match the approved diff without intervening human edits. Preserve delivery and vote history. Never delete a shared page or replay alerts automatically.
+
+## Repeatable offline scenarios
+
+Run `pnpm test --project setup decision-pilot-flow` to exercise the parser and the paired worksheet together. The normal CI suite includes these tests. Each fictional batch contains nine distinct homes and a repeated alert. Five simulated manual households alternate pass order. Four homes are worth reviewing under the independent reference.
+
+- Clean intake saves 30% per decision over four batches and 0% over one. This merits another trial.
+- One contradictory price quarantines a reference home. The median stays at 30%, but the additional miss requires investigation.
+- Nine missing bedroom counts cost nine simulated correction minutes per batch. Entry savings fall to zero.
+
+All times and explicit review decisions are synthetic. These scenarios establish no real provider coverage, household savings, or permission to enable a mailbox writer.

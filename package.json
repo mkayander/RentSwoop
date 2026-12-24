@@ -11,6 +11,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && pnpm -r run typecheck",
     "test": "vitest run",
+    "test:flow": "vitest run journey.worker commands.worker assistant-live.node ranking.test acceptance.node verification.worker withdrawals.worker bot.worker metrics.worker promising.worker availability.worker catalog.worker catalog-writes.worker handoff.worker decision-pilot email.node intake-report.node",
     "build": "pnpm -r run build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

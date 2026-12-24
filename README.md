@@ -72,3 +72,7 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents should read [AGENTS
 ## License
 
 [MIT](LICENSE) © RentSwoop contributors.
+
+## Test the rental decision flow
+
+Run `pnpm test:flow` with the pinned tools. It exercises synthetic inventory, review estimates, CLI and Telegram recommendations, delivery, votes and isolated catalog access without accounts. The default `pnpm check` and CI include these tests. See [flow coverage](docs/product/acceptance.md) and [how picks use estimates](docs/product/assistant.md#ranking-v4).

@@ -805,8 +805,7 @@ test("shadow comparison rejects stale inputs, malformed reviews and unsafe chang
   ).toBe(1);
 });
 
-test("scheduled and event grants page through intake and reauthorize lost responses", async () => {
-  const workspace = "trial";
+async function scopedClients(workspace: string) {
   const c = await transition(
     await transition(await setup(workspace), "shadow", "paused"),
     "paused",
@@ -862,6 +861,11 @@ test("scheduled and event grants page through intake and reauthorize lost respon
       },
     },
   });
+  return { c, target, grants, call, intake };
+}
+
+test("scheduled and event grants page through intake and reauthorize lost responses", async () => {
+  const { target, grants, call, intake } = await scopedClients("trial");
   const commands = Array.from({ length: 21 }, (_, i) => intake(100 + i));
   for (const command of commands) await call("mail", command);
   const last = commands[20];
@@ -886,4 +890,102 @@ test("scheduled and event grants page through intake and reauthorize lost respon
   grants.delete("mail");
   await expect(call("mail", last)).rejects.toThrow("Denied");
   await expect(call("mail", read)).rejects.toThrow("Denied");
+});
+
+test("scheduled photo and review clients read back their own writes after event intake", async () => {
+  const { c, target, grants, call, intake } = await scopedClients("handoff");
+  const home = intake(123);
+  const { page, listing } = home;
+  const read = { ...target, op: "read" as const, after: "" };
+  expect(await call("mail", home)).toBe(1);
+  const photo = {
+    ...target,
+    page,
+    listing,
+    expected: 1,
+    op: "photo" as const,
+    url: "https://img1.idealista.com/blur/a.jpg",
+    replay: "cover",
+  };
+  await expect(call("mail", photo)).rejects.toThrow("Denied");
+  expect(await call("photo", photo)).toBe(2);
+  expect(await call("photo", structuredClone(photo))).toBe(2);
+  expect(await call("photo", read)).toMatchObject({
+    items: [
+      {
+        version: 2,
+        row: { id: page, properties: { "Photo URL": { url: photo.url } } },
+      },
+    ],
+  });
+  // Seed the Worker-owned request without giving any client enqueue authority.
+  const reviewId = review.id;
+  const queued = {
+    ...review,
+    properties: {
+      ...review.properties,
+      Apartment: text(page),
+      Request: { title: [{ plain_text: "run:" + page }] },
+    },
+  };
+  await persist(
+    c,
+    { row: queued, actor: "seed", expected: 0, replay: "request" },
+    true,
+    "d1",
+  );
+  const queue = { ...read, op: "queue" as const };
+  const claim = {
+    ...target,
+    page: reviewId,
+    listing,
+    expected: 1,
+    op: "claim" as const,
+    replay: "claim",
+  };
+  await expect(call("photo", claim)).rejects.toThrow("Denied");
+  expect(await call("review", claim)).toBe(2);
+  expect(await call("review", queue)).toMatchObject({
+    items: [
+      {
+        version: 2,
+        row: {
+          id: reviewId,
+          properties: {
+            Apartment: text(page),
+            State: { select: { name: "Working" } },
+          },
+        },
+      },
+    ],
+  });
+  const complete = {
+    ...claim,
+    op: "complete" as const,
+    expected: 2,
+    replay: "result",
+    result: 'Example\nRS2:{"o":[15,20],"b":[10,15],"r":["availability"]}',
+  };
+  expect(await call("review", complete)).toBe(3);
+  expect(await call("review", structuredClone(complete))).toBe(3);
+  expect(await call("review", queue)).toMatchObject({
+    items: [
+      {
+        version: 3,
+        row: {
+          id: reviewId,
+          properties: {
+            State: { select: { name: "Done" } },
+            Result: text(complete.result),
+          },
+        },
+      },
+    ],
+  });
+  expect(await call("review", read)).toMatchObject({
+    items: [{ version: 2, row: { id: page } }],
+  });
+  grants.delete("review");
+  await expect(call("review", complete)).rejects.toThrow("Denied");
+  await expect(call("review", queue)).rejects.toThrow("Denied");
 });

@@ -58,7 +58,7 @@ Use `--details` privately to see the per-home blockers and next action, optional
 
 **Doctor** runs offline with fictional inventory by default. With --live it validates the local profile, queries Notion, reads Telegram getWebhookInfo and uses Wrangler for a single aggregate D1 SELECT. It needs operator access to those services. It reports no tokens, webhook addresses or listing identities. A Telegram error in the past hour can reflect a recovered incident. D1 stalled counts jobs outstanding for at least 24 hours. Access failures from the operator account do not prove a Worker outage. When queue access is unavailable, counts from that source are unknown and decisions fall back to listing fields.
 
-## Ranking v3
+## Ranking v4
 
 The same library powers /pick (five), /compare (three) and /recommend (one) from the owner's Telegram dashboard. Each action refreshes results. Verify on a pick queues that specific lead using the existing identity checks. No database migration or new secrets are required.
 
@@ -77,9 +77,13 @@ Stored route values take priority over review estimates. Provisional scoring use
 
 Normalize over enabled factors. A rating adjusts fit by two points per star relative to three. One or two stars remove a home from picks. With at least two liked and two disliked eligible active examples, including older ones, similarity to the two groups adjusts fit by at most four more points. No external model or persistent training state is involved. Scores stay within 0–100. Ties favor fewer gaps, newer homes and then ID.
 
-Only a Verified row with no tracked gaps and at least 75 points enters the contact tier. This tier comes first. Blocked sources or three gaps imply low confidence. Other incomplete cases are medium. Confidence reflects record completeness. Always check actual availability and recent reviews. Stored Score, Rating, alerts and listing fields are unchanged.
+A Verified home with no remaining gaps or risks and at least 75 points can lead as contact-ready. When relying on estimated travel, this also requires fresh, matching primary confirmation of availability and a residential lease. Confidence stays at most medium with estimates. Blocked sources or three gaps imply low confidence. Other incomplete cases are medium. Confidence reflects record completeness. Always check actual availability and recent reviews. Stored Score, Rating, alerts and listing fields are unchanged.
 
-The CLI uses VERIFICATION_SOURCE from the environment or local target. Without it, discovery requires exactly one accessible source with the queue fields. The Worker uses only its configured queue. Both skip incomplete pagination and apply the [review format](verification.md#structured-evidence-for-ranking). Estimates earn travel points at the upper bound without adding transit credit or closing route gaps. The shortlist puts contact-ready candidates first, then candidates without material conflicts ahead of those with unresolved restrictions or estimated limit overruns. Within each group, fit and the usual tie breakers apply.
+The CLI uses VERIFICATION_SOURCE from the environment or local target. Without it, discovery requires exactly one accessible source with the queue fields. The Worker uses only its configured queue. Both skip incomplete pagination and apply the [review format](verification.md#structured-evidence-for-ranking). Travel estimates from valid reviews up to seven days old satisfy enabled trips for recommendations using the upper bound. They never earn public transit credit. Availability and lease evidence still expire after 24 hours. An over-limit range leaves a risk. Unknown trips stay visible.
+
+Contact-ready homes come first. The next group is worth pursuing even with an incomplete monthly total or missing external Score. It requires known bedroom suitability, usable trips within limits and no blocked source, malformed review or material conflict. Within each group, Fit and the usual tie breakers apply. The remaining candidates need evidence, a source check or conflict resolution. A higher Fit alone cannot move a blocked source into the first two groups.
+
+The CLI reports `pursue` including contact-ready homes and `pursueWithEstimates` as a subset. The private daily brief lists up to three such IDs. Confirm the remaining terms, including total cost and pet permission. Regular alerts continue using their stored route and Score contract. No recommendation triggers an automatic send.
 
 If Wrangler uses a separate XDG config root, set RENTSWOOP_WRANGLER_CONFIG_HOME for the Wrangler subprocess. Keep credential stores private.
 

@@ -83,6 +83,7 @@ export function singleReview(
   )
     return;
   if (
+    pick.estimated ||
     pick.gaps.length ||
     pick.risks.length ||
     (pick.review && !freshReview(pick.review, now))
@@ -123,7 +124,7 @@ export function verifiedReport(
   };
   const outcomes = { match: 0, missing: 0, failed: 0 };
   const reasons: Partial<Record<SkipReason, number>> = {};
-  const picked = new Set(picks.map((x) => x.row));
+  const picked = new Map(picks.map((x) => [x.row, x]));
   const details = [];
   let picksWithoutMatch = 0;
   for (const row of rows) {
@@ -145,6 +146,9 @@ export function verifiedReport(
       outcome,
       blockers,
       pick,
+      pursueWithEstimates: !!(
+        picked.get(row)?.pursue && picked.get(row)?.estimated
+      ),
       next: nextAction(row, since, policy),
     } as const);
   }
