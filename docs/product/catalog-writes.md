@@ -30,3 +30,9 @@ Apply the documented additive migrations to the isolated copy. No new columns ar
 [Catalog votes](../../apps/tg-bot/src/catalog-votes.ts) check the webhook secret, owner, paired group and delivered message. Regular and Promising buttons resolve against the stored delivery and full listing identity. Recommendation buttons require the retained generation, unexpired message, unique active page and ID hash, and current private group membership. The transaction checks the delivery again and commits the catalog revision, replay receipt and vote together. A delayed or repeated Telegram update cannot overwrite a newer recorded vote. Preserve all earlier votes and both delivery ledgers.
 
 Before rollback pause writes, drain open work and use the [fenced rollback](catalog.md#projection-and-recovery) with the saved checkpoint. Reconcile terminal results and ratings before restoring Notion. Keep claims and receipts across both transitions. A local pass cannot establish actual external actor access.
+
+## Inventory read boundaries
+
+Grant `read` with a host-selected inventory scope. A missing scope denies inventory reads, even on an empty page. The client cannot select a broader scope. Photo repair gets the listing key and listing and photo URLs. Intake gets the listing key, source URL, original date and supported intake fields. Review also gets stage, check, garage and pet information. These projections retain record identity, revision and lifecycle metadata while excluding the private page link, rating columns and notes. Only the operator scope returns the full inventory payload. Keep queue access separate.
+
+The synthetic contract exercises these scopes on local D1. No live scheduled client has a supported route to this adapter. Keep the existing Notion workflow until an isolated integration trial can demonstrate access with actual grants.

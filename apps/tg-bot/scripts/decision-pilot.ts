@@ -127,19 +127,52 @@ export function decisionPilot(sheet: Sheet) {
     const missing = selected.filter(
       (p) => !p.row.normal || !p.row.assisted,
     ).length;
-    const decision = sheet.incident
-      ? "stop"
-      : selected.length < 5 || forecast.n < 3
-        ? "insufficient"
-        : quick < 4
-          ? "repair_setup"
-          : moreMisses
-            ? "review_misses"
-            : missing
-              ? "incomplete"
-              : forecast.median! >= 30
-                ? "repeat_on_fresh_batch"
-                : "investigate_time";
+    const byOrder = {
+      normal: median(
+        selected.filter((p) => p.row.first === "normal").map((p) => p.forecast),
+      ),
+      assisted: median(
+        selected
+          .filter((p) => p.row.first === "assisted")
+          .map((p) => p.forecast),
+      ),
+    };
+    const normalFirst = selected.filter((p) => p.row.first === "normal").length;
+    const balanced =
+      Math.abs(2 * normalFirst - selected.length) <= 1 &&
+      byOrder.normal.n > 0 &&
+      byOrder.assisted.n > 0;
+    const assisted = selected.flatMap(({ row }) =>
+      row.assisted ? [row.assisted] : [],
+    );
+    const minutes = {
+      entry: median(assisted.map((p) => p.entry)),
+      enrichment: median(assisted.map((p) => p.enrichment)),
+      review: median(assisted.map((p) => p.review)),
+    };
+    const costs = Object.entries(minutes).sort(
+      (a, b) => (b[1].median ?? 0) - (a[1].median ?? 0),
+    );
+    const dominant =
+      (costs[0][1].median ?? 0) > (costs[1][1].median ?? 0)
+        ? costs[0][0]
+        : null;
+    function nextStep() {
+      if (sheet.incident) return "stop";
+      if (selected.length < 5 || forecast.n < 3) return "insufficient";
+      if (quick < 4) return "repair_setup";
+      if (moreMisses) return "review_misses";
+      if (
+        missing ||
+        selected.some((p) => p.row.reference > 0 && p.forecast === null)
+      )
+        return "incomplete";
+      if (!balanced) return "check_order";
+      return forecast.median !== null && forecast.median >= 30
+        ? "repeat_on_fresh_batch"
+        : "investigate_time";
+    }
+    const decision = nextStep();
     return {
       cohort,
       attempts: selected.length,
@@ -153,18 +186,17 @@ export function decisionPilot(sheet: Sheet) {
       forecast,
       single: median(selected.map((p) => p.single)),
       entry,
-      byOrder: {
-        normal: median(
-          selected
-            .filter((p) => p.row.first === "normal")
-            .map((p) => p.forecast),
-        ),
-        assisted: median(
-          selected
-            .filter((p) => p.row.first === "assisted")
-            .map((p) => p.forecast),
-        ),
-      },
+      byOrder,
+      assistedMinutes: minutes,
+      dominant,
+      manualEntryHalved:
+        cohort === "manual" &&
+        (decision === "repeat_on_fresh_batch" ||
+          decision === "investigate_time") &&
+        entry.n === selected.length &&
+        entry.median !== null
+          ? entry.median >= 50
+          : null,
       decision,
     };
   }

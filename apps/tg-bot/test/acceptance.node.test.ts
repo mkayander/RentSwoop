@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { audit } from "../scripts/acceptance.ts";
+import { audit, scanWindow } from "../scripts/acceptance.ts";
 const page = "a".repeat(32),
   listing = "demo:42",
   now = Date.parse("2026-03-15T12:00:00Z");
@@ -190,4 +190,81 @@ test("stale queue records, oversized results and duplicate inventory IDs cannot 
   expect(run([home, { ...home, id: "c".repeat(32) }]).reviewed).toBe(0);
   expect(run([home], new Date(now - 61000).toISOString()).reviewed).toBe(0);
   expect(run([home], undefined, 10).reviewed).toBe(0);
+});
+
+test("regular scan observations count outcomes separately and omit private extras", () => {
+  const counts = {
+    eligible: 7,
+    suppressed: 1,
+    deferred: 2,
+    claimed: 4,
+    accepted: 2,
+    failed: 1,
+    unknown: 1,
+  };
+  const row = {
+    started: now - 4000,
+    finished: now - 3000,
+    failed: 0,
+    inventory: "complete",
+    regular: JSON.stringify({ ...counts, extra: "private" }),
+  };
+  const result = scanWindow(
+    [
+      row,
+      { ...row, started: now - 2000, finished: now - 1000, failed: 1 },
+      { ...row, started: now, finished: null },
+    ],
+    now - 10000,
+    now,
+  );
+  expect(result).toMatchObject({
+    state: "partial",
+    runs: 3,
+    interrupted: 2,
+    unmeasured: 1,
+    longestGapSeconds: 6,
+    regular: {
+      eligible: 14,
+      suppressed: 2,
+      deferred: 4,
+      claimed: 8,
+      accepted: 4,
+      failed: 2,
+      unknown: 2,
+    },
+  });
+  expect(JSON.stringify(result)).not.toContain("private");
+  expect(scanWindow([row], now - 5000, now)).toMatchObject({
+    state: "observed",
+    regular: counts,
+  });
+  expect(
+    scanWindow([{ ...row, inventory: "limited" }], now - 5000, now),
+  ).toMatchObject({ state: "partial", inventoryGaps: 1 });
+  expect(scanWindow([row], now - 5000, now + 16 * 60000).state).toBe("stale");
+  expect(scanWindow([row], 0, now).state).toBe("partial");
+});
+test("missing counters, incomplete updates and absent history cannot imply zero deliveries", () => {
+  expect(scanWindow([], 0, now)).toEqual({ state: "empty", regular: null });
+  const row = {
+    started: now - 1,
+    finished: now,
+    failed: 0,
+    inventory: "complete",
+    regular: '{"accepted":0}',
+  };
+  for (const change of [
+    {},
+    { regular: null },
+    { finished: now + 1 },
+    { finished: now - 2 },
+  ]) {
+    expect(scanWindow([{ ...row, ...change }], now - 5, now)).toMatchObject({
+      state: "partial",
+      regular: null,
+      unmeasured: 1,
+    });
+  }
+  expect(() => scanWindow([row], now - 1, now)).toThrow("Invalid observation");
 });

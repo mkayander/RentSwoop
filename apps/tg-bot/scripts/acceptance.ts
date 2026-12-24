@@ -280,7 +280,7 @@ export function audit(
   };
 }
 
-function ledger<T>(query: string): T[] {
+function ledger<T>(query: string, limit = 2000): T[] {
   const [reply] = JSON.parse(
     wrangler(
       [
@@ -290,7 +290,7 @@ function ledger<T>(query: string): T[] {
         "--remote",
         "--json",
         "--command",
-        query + " LIMIT 2001",
+        query + " LIMIT " + (limit + 1),
       ],
       undefined,
       25000,
@@ -299,10 +299,107 @@ function ledger<T>(query: string): T[] {
   if (
     !reply?.success ||
     !Array.isArray(reply.results) ||
-    reply.results.length > 2000
+    reply.results.length > limit
   )
     throw Error("Incomplete ledger");
   return reply.results;
+}
+
+type Scan = {
+  started: number;
+  finished: number | null;
+  failed: number;
+  inventory: string | null;
+  regular: string | null;
+};
+
+// Only read the regular channel. A scan is an observation, never a unique home.
+export function scanWindow(scans: Scan[], since: number, now: number) {
+  if (!scans.length) return { state: "empty", regular: null };
+  const totals = {
+    eligible: 0,
+    suppressed: 0,
+    deferred: 0,
+    claimed: 0,
+    accepted: 0,
+    failed: 0,
+    unknown: 0,
+  };
+  const keys = Object.keys(totals) as (keyof typeof totals)[];
+  let last = since,
+    gap = 0,
+    interrupted = 0,
+    inventoryGaps = 0,
+    unmeasured = 0;
+  for (const s of scans) {
+    if (
+      !timestamp(s.started) ||
+      s.started <= since ||
+      s.started < last ||
+      s.started > now
+    )
+      throw Error("Invalid observation");
+    gap = Math.max(gap, s.started - last);
+    last = s.started;
+    if (s.inventory !== "complete" && s.inventory !== "empty") inventoryGaps++;
+    if (s.failed || s.finished === null) interrupted++;
+    if (
+      !timestamp(s.finished) ||
+      s.finished < s.started ||
+      s.finished > now ||
+      !s.regular
+    ) {
+      unmeasured++;
+      continue;
+    }
+    const c = JSON.parse(s.regular);
+    if (
+      !keys.every(
+        (k) => timestamp(c?.[k]) && Number.isSafeInteger(totals[k] + c[k]),
+      )
+    ) {
+      unmeasured++;
+      continue;
+    }
+    for (const k of keys) totals[k] += c[k];
+  }
+  const stale = now - last > 15 * 60000;
+  return {
+    state: stale
+      ? "stale"
+      : unmeasured ||
+          interrupted ||
+          inventoryGaps ||
+          gap > 15 * 60000 ||
+          now - since > 7 * 86400000
+        ? "partial"
+        : "observed",
+    runs: scans.length,
+    interrupted,
+    inventoryGaps,
+    unmeasured,
+    latestStart: new Date(last).toISOString(),
+    longestGapSeconds: Math.max(gap, now - last) / 1000,
+    regular: unmeasured === scans.length ? null : totals,
+  };
+}
+
+function readScans(since: number, now: number) {
+  // Both boundaries are local integer timestamps, never raw command arguments.
+  if (!timestamp(since) || !timestamp(now) || since > now)
+    throw Error("Invalid interval");
+  try {
+    return scanWindow(
+      ledger<Scan>(
+        `SELECT started,finished,inventory,failure IS NOT NULL AS failed,json_extract(counts,'$.regular') AS regular FROM scan_history WHERE started>${since} AND started<=${now} ORDER BY started,id`,
+        2016,
+      ),
+      since,
+      now,
+    );
+  } catch {
+    return { state: "unavailable", regular: null };
+  }
 }
 
 async function run() {
@@ -311,6 +408,7 @@ async function run() {
       live: { type: "boolean" },
       since: { type: "string" },
       cap: { type: "string" },
+      "scans-only": { type: "boolean" },
     },
   });
   const since = Date.parse(values.since ?? "");
@@ -320,6 +418,15 @@ async function run() {
     since > Date.now()
   )
     throw Error("Invalid invocation");
+  const now = Date.now();
+  const scans = readScans(since, now);
+  if (values["scans-only"]) {
+    console.log(
+      JSON.stringify({ observed: new Date(now).toISOString(), scans }),
+    );
+    if (scans.state === "unavailable") process.exitCode = 1;
+    return;
+  }
   const vars = JSON.parse(readFileSync("wrangler.live.json", "utf8")).vars;
   const e = {
     NOTION_SOURCE: vars.NOTION_SOURCE,
@@ -331,7 +438,6 @@ async function run() {
   };
   const policy = { ...defaultPolicy, ...vars.SEARCH_POLICY };
   validatePolicy(policy);
-  const now = Date.now();
   const rows = await apartments(e);
   const records = await reviewRecords(e);
   const requests = ledger<RequestRow>(
@@ -361,6 +467,7 @@ async function run() {
     JSON.stringify({
       observed: new Date(now).toISOString(),
       ...report,
+      scans,
       shadow,
     }),
   );
