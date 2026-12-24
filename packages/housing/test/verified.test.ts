@@ -64,6 +64,10 @@ test("regular eligibility uses stored facts only and preserves price floors", ()
     deliveryChecked: false,
   });
   expect(report.details[3].blockers).toHaveLength(3);
+  expect(renderVerified(report, policy, 3)).toContain(
+    "Worth pursuing using estimated trips",
+  );
+  expect(renderVerified(report, ru, 3)).toContain("Стоит рассмотреть");
   expect(renderVerified(report, policy)).toContain(
     "Missing external Score · 2",
   );

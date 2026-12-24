@@ -12,13 +12,14 @@ Keep the observation file outside Git with owner-only permissions. Record UTC ti
 6. Compare D1 request transitions, one summary acknowledgment per completed batch and the separate alert claim and acknowledgment for the exact identity. Verify the paired message only with existing authorized read access. Record elapsed time for each observed stage, the first missing observation and confirmed, deferred, suppressed, failed and unknown outcomes separately. Never infer engagement from an API acknowledgment. Do not retry an uncertain delivery.
 7. Keep live acceptance pending without a natural qualifying case. Review a new matching withdrawal only after validating the producer and setup. For an approved future change compare the next scheduled scan with the shadow count. Investigate any unexpected deferral immediately. Restore the previous option if queue failures persist. Preserve claims, original deadlines and historical reviews.
 
-## Offline proof
+## Default synthetic regression checks
 
-Run `pnpm test --project worker`. The integration case in commands.worker.test.ts simulates discovery, digest deduplication, reviewer completion and approved blank-field changes at the inventory boundary. Real handlers, ranking, matching and local D1 handle repeat requests, concurrent scans, summary, rating and suppression. The verification, withdrawals, metrics and promising suites cover delayed sync, ambiguous requests, stale work, failures, deadlines, quota and upgrade behavior. These tests use no mailbox, routing provider, live Notion or Telegram.
+Run `pnpm test:flow` from the repository root for the focused regression suite. It needs no credentials. These same tests run in `pnpm test` and in the full `pnpm check` through Vitest coverage. [CI](../../.github/workflows/ci.yml) runs the full check on Ubuntu.
 
-## Repeat the synthetic trace
+- The Worker journey starts with a fictional discovery, a later digest duplicate and a separate unit. A fixed clock, mocked Notion and Telegram responses and local D1 exercise real Worker handlers. Check for one open request, one summary after overlapping reconciliation and a recommendation with approximate routes. Estimates improve the shortlist without changing listing fields or claiming a regular delivery. Independent field confirmation then produces one property card. Only the valid vote updates its configured field.
+- The CLI and card tests check shared rankings. Companion suites cover withdrawal, stale callbacks, queue outages, delivery ambiguity, watch transitions and aggregate receipts. Catalog tests rehearse separate client permissions and rollback. Intake and decision tests use fictional mail and paired observations.
 
-Run `pnpm test --project worker journey.worker withdrawals.worker bot.worker availability.worker`. The journey starts with a simulated discovery and later digest at the inventory boundary. A fixed clock, mocked Notion queue and Telegram responses exercise real Worker handlers and local D1. The test checks a separate unit, duplicate requests, one terminal summary, estimates without listing edits, independent field confirmation, one property card and an isolated vote. Companion suites cover withdrawal, queue outages, delivery ambiguity and watch transitions. No scheduled client, live provider, deployed D1 or human engagement is exercised.
+A passing run demonstrates behavior in isolation. Keep actual scheduled access, independent household timings and natural Telegram acceptance separate from these results.
 
 ## Reconcile a naturally completed batch
 

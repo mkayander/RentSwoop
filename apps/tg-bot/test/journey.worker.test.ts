@@ -5,11 +5,11 @@ import {
   rentalDetail,
   type Apartment,
 } from "@rentswoop/housing";
-import { rank } from "@rentswoop/housing/ranking";
+import { rank, rankingText, shortlist } from "@rentswoop/housing/ranking";
 import schema from "../schema.sql?raw";
 import worker, { scan } from "../src/worker.ts";
 import { enqueue, reconcile, results } from "../src/verification.ts";
-import { loadEvidence } from "../src/evidence.ts";
+import { rankedInventory } from "../src/evidence.ts";
 import { listingMedia, reviewSources } from "../src/listing-media.ts";
 
 const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
@@ -59,13 +59,17 @@ test("discovery, digest, RS2, overlapping reconciliation, confirmed fields and a
     other = apartment("b".repeat(32), link.replace("222", "223"));
   const inventory = new Map([[listing, row]]);
   const digest = () => {
-    for (const r of [apartment("c".repeat(32), link), other]) {
+    const repeated = apartment("c".repeat(32), link);
+    repeated.properties["First seen"] = { date: { start: current } };
+    for (const r of [repeated, other]) {
       const key = rentalDetail(r.properties.URL.url!)!.listing;
       if (!inventory.has(key)) inventory.set(key, r);
     }
   };
   digest();
   expect(inventory.size).toBe(2);
+  expect(inventory.get(listing)).toBe(row);
+  expect(row.properties["First seen"].date?.start).toBe("2026-03-01");
   expect(listingMedia(row, page, listing)).toMatchObject({
     listing: link,
     photo: undefined,
@@ -156,19 +160,55 @@ test("discovery, digest, RS2, overlapping reconciliation, confirmed fields and a
   expect(sends).toHaveLength(1);
   expect(sends[0]).toContain("r:batch:0");
   expect((await results(e, "batch", 0)).text).not.toContain("RS2");
-  const evidence = await loadEvidence(e, [row], Date.now());
-  expect(evidence.reviews.get(page)?.estimates.office).toEqual([15, 20]);
-  expect(
-    rank([row], defaultPolicy, Date.now(), "Rating", evidence.reviews)[0].score,
-  ).toBeGreaterThan(rank([row], defaultPolicy, Date.now(), "Rating")[0].score);
+  const homes = [...inventory.values()];
+  const ranked = await rankedInventory(e, homes, defaultPolicy, Date.now());
+  const picks = shortlist(ranked);
+  expect(picks[0]).toMatchObject({
+    id: listing,
+    pursue: true,
+    action: "verify",
+    office: 20,
+    beach: 15,
+    partial: true,
+    available: false,
+  });
+  const unreviewed = rank(
+    [row],
+    defaultPolicy,
+    Date.now(),
+    e.RATING_PROPERTY,
+  )[0];
+  expect(picks[0].score).toBeGreaterThan(unreviewed.score);
+  expect(picks[0].gaps).not.toContain("office");
+  expect(picks[0].gaps).not.toContain("beach");
+  const card = rankingText(picks, "recommend", 0, "en");
+  expect(card).toContain("≈ 15–20 min");
+  expect(card).toContain("≈ 10–15 min");
+  expect(card).toContain("Worth pursuing");
+  expect(card).toContain("Check availability and total monthly cost");
+  expect(card).not.toContain("RS2:");
+  expect(card.split("🔎 Confirm").at(-1)).not.toMatch(
+    /office trip|beach trip/i,
+  );
   await scan(e);
   expect(row).toEqual(before);
   expect(sends).toHaveLength(1);
+  expect(await DB.prepare("SELECT COUNT(*) AS n FROM alerts").first("n")).toBe(
+    0,
+  );
+  expect(patches).toEqual([]);
   Object.assign(row.properties, {
     Score: { number: 90 },
     "Office car": { number: 19 },
     "Beach car": { number: 13 },
   });
+  const confirmed = await rankedInventory(e, homes, defaultPolicy, Date.now());
+  const confirmedHome = confirmed.find((x) => x.id === listing);
+  expect(confirmedHome).toMatchObject({
+    office: 19,
+    beach: 13,
+  });
+  expect(confirmedHome?.estimates).toEqual({});
   await scan(e);
   await scan(e);
   expect(sends).toHaveLength(2);

@@ -396,3 +396,108 @@ test("a provider safety warning without rent excludes outreach and suppresses dr
   expect(x.blockers[0]).toBe("safety");
   expect(draftQuestions(x)).toEqual([]);
 });
+
+test("estimates cover enabled trips for pursuit and keep regular matching independent", async () => {
+  const { parseReview } = await import("../src/evidence.ts");
+  const { alertFor } = await import("../src/index.ts");
+  const row = flat("home", {
+    "Office transit": n(null),
+    "Beach transit": n(null),
+    Rent: n(700),
+  });
+  const review = (
+    at = now,
+    original: object = { rent: 700, available: true, residential: true },
+    r: string[] = [],
+  ) =>
+    parseReview(
+      "Primary listing\nRS2:" +
+        JSON.stringify({ o: [5, 10], b: [5, 10], r, original }),
+      at,
+      "Done",
+    );
+  const evaluate = (e = review(), policy = defaultPolicy) =>
+    rank([row], policy, now, "Rating", new Map([[row.id, e]]))[0];
+  const pick = evaluate();
+  expect(pick).toMatchObject({
+    pursue: true,
+    estimated: true,
+    gaps: [],
+    confidence: "medium",
+    action: "contact",
+    points: { access: 0 },
+  });
+  expect(alertFor(row, now - 86400000, defaultPolicy)).toBeFalsy();
+  expect(evaluate(review(now, { rent: 700 }))).toMatchObject({
+    action: "verify",
+    pursue: true,
+  });
+  expect(evaluate(review(now - 86400001))).toMatchObject({
+    action: "verify",
+    pursue: true,
+    available: false,
+  });
+  for (const at of [now - 7 * 86400000 - 1, now + 1])
+    expect(evaluate(review(at))).toMatchObject({
+      pursue: false,
+      estimated: false,
+      gaps: ["office", "beach"],
+    });
+  expect(
+    evaluate(review(), { ...defaultPolicy, officeMinutes: 9 }),
+  ).toMatchObject({ pursue: false, conflict: true });
+  expect(
+    evaluate(review(), { ...defaultPolicy, officeMinutes: 10 }),
+  ).toMatchObject({ pursue: true });
+  expect(evaluate(review(now, undefined, ["duplicate"]))).toMatchObject({
+    pursue: false,
+    action: "verify",
+  });
+  expect(evaluate({ ...review(), malformed: true })).toMatchObject({
+    pursue: false,
+    estimated: false,
+  });
+});
+
+test("prioritize usable estimated trips over unknown ones and separate source blocks", async () => {
+  const { parseReview } = await import("../src/evidence.ts");
+  const sparse = { "Office transit": n(null), "Beach transit": n(null) };
+  const rows = [
+    flat("held", { Check: s("Blocked") }),
+    flat("unknown", sparse),
+    flat("estimated", {
+      ...sparse,
+      Check: s("Pending"),
+      Rent: n(1600),
+      Useful: n(null),
+      Fees: n(null),
+    }),
+  ];
+  const review = parseReview(
+    'Public copy\nRS2:{"o":[40,50],"b":[20,30],"r":["availability"]}',
+    now,
+    "Done",
+  );
+  const picks = shortlist(
+    rank(rows, defaultPolicy, now, "Rating", new Map([["estimated", review]])),
+  );
+  expect(picks.map((x) => x.id)).toEqual(["estimated", "unknown", "held"]);
+  expect(picks[0]).toMatchObject({
+    pursue: true,
+    action: "verify",
+    partial: true,
+    available: false,
+  });
+  expect(picks[2].pursue).toBe(false);
+  for (const lang of ["en", "ru"] as const) {
+    const text = rankingText(picks, "recommend", 0, lang);
+    expect(text).toContain(
+      lang === "en" ? "Worth pursuing" : "Стоит рассмотреть",
+    );
+    expect(text).toContain("≈ 40–50");
+    expect(text).not.toContain("RS2:");
+    expect(rankingText(picks, "compare", 0, lang)).toContain(
+      lang === "en" ? "Source blocked" : "Источник недоступен",
+    );
+  }
+});

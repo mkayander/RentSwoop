@@ -6,7 +6,7 @@ import {
   type SearchPolicy,
 } from "./index.ts";
 
-export const modelVersion = 3;
+export const modelVersion = 4;
 const day = 86400000;
 const ratio = (n: number) => Math.max(0, Math.min(1, n));
 const key = (r: Apartment) =>
@@ -96,9 +96,16 @@ function traits(
     knownOffice = route("Office"),
     knownBeach = route("Beach");
   const estimates: Review["estimates"] = {};
-  if (knownOffice === null && review?.estimates.office)
+  // A commute can outlast the daily availability check. Keep it bounded
+  // to the same seven-day horizon as the recommendation.
+  const usable =
+    review &&
+    !review.malformed &&
+    review.at <= now &&
+    review.at >= now - 7 * day;
+  if (usable && knownOffice === null && review.estimates.office)
     estimates.office = review.estimates.office;
-  if (knownBeach === null && review?.estimates.beach)
+  if (usable && knownBeach === null && review.estimates.beach)
     estimates.beach = review.estimates.beach;
   const office = knownOffice ?? estimates.office?.[1] ?? null;
   const beach = knownBeach ?? estimates.beach?.[1] ?? null;
@@ -133,9 +140,8 @@ function traits(
   if (policy.requirePets && pets !== "Allowed") gaps.push("pets");
   if (beds === null) gaps.push("beds");
   if (!area) gaps.push("area");
-  if (knownOffice === null && policy.officeMinutes !== null)
-    gaps.push("office");
-  if (knownBeach === null && policy.beachMinutes !== null) gaps.push("beach");
+  if (office === null && policy.officeMinutes !== null) gaps.push("office");
+  if (beach === null && policy.beachMinutes !== null) gaps.push("beach");
   if (check !== "Verified") gaps.push("verification");
   // Disabled destinations have no weight. Unknowns earn no evidence credit.
   const travel = (minutes: number | null, limit: number | null) =>
@@ -336,20 +342,45 @@ export function rank(
       const learned = adjust(x);
       const feedback = x.rating === null ? 0 : 2 * (x.rating - 3);
       const score = Math.min(100, Math.max(0, x.base + feedback + learned));
+      const estimated = !!(
+        (policy.officeMinutes !== null && x.estimates.office) ||
+        (policy.beachMinutes !== null && x.estimates.beach)
+      );
       const confidence =
         x.conflict || x.check === "Blocked" || x.gaps.length >= 3
           ? "low"
-          : x.gaps.length || x.risks.length
+          : estimated || x.gaps.length || x.risks.length
             ? "medium"
             : "high";
+      const ready =
+        !x.review?.malformed &&
+        !x.gaps.length &&
+        !x.risks.length &&
+        (!estimated || (x.available && x.residential));
       const action = x.blockers.length
         ? "exclude"
         : x.rating !== null && x.rating <= 2
           ? "pass"
-          : confidence === "high" && score >= 75
+          : ready && score >= 75
             ? "contact"
             : "verify";
-      return { ...x, learned, feedback, score, confidence, action };
+      // Prioritize checking terms independently of the automatic alert contract.
+      const pursue =
+        (action === "contact" || action === "verify") &&
+        x.check !== "Blocked" &&
+        !x.conflict &&
+        !x.review?.malformed &&
+        !x.gaps.some((k) => ["office", "beach", "layout", "beds"].includes(k));
+      return {
+        ...x,
+        learned,
+        feedback,
+        score,
+        confidence,
+        action,
+        pursue,
+        estimated,
+      };
     })
     .sort(
       (a, b) =>
@@ -366,7 +397,9 @@ export function shortlist(rows: Ranked[]) {
     .sort(
       (a, b) =>
         Number(b.action === "contact") - Number(a.action === "contact") ||
-        Number(a.conflict) - Number(b.conflict),
+        Number(b.pursue) - Number(a.pursue) ||
+        Number(a.conflict) - Number(b.conflict) ||
+        Number(a.check === "Blocked") - Number(b.check === "Blocked"),
     );
 }
 
@@ -410,8 +443,25 @@ export function advantage(a: Ranked, b: Ranked, language: Language) {
   const t = (en: string, ru: string) => (language === "ru" ? ru : en);
   if (a.action === "contact" && b.action !== "contact")
     return t("ready to contact", "можно связаться");
+  if (
+    a.pursue &&
+    !b.pursue &&
+    (b.gaps.includes("office") || b.gaps.includes("beach")) &&
+    !b.conflict
+  )
+    return t(
+      "commutes fit the limits while the alternative lacks travel times",
+      "время в пути в пределах лимитов, у другого варианта не хватает данных",
+    );
   if (!a.conflict && b.conflict)
     return t("fewer unresolved risks", "меньше спорных условий");
+  if (a.check !== "Blocked" && b.check === "Blocked")
+    return t("the other source is blocked", "другой источник недоступен");
+  if (a.pursue && !b.pursue)
+    return t(
+      "clearer evidence on layout and travel",
+      "больше данных о планировке и дороге",
+    );
   if (a.score === b.score)
     return a.gaps.length !== b.gaps.length
       ? t("fewer unknowns", "меньше неизвестных")
@@ -471,6 +521,16 @@ export function rankingText(
         return names[k];
       })
       .join(", ");
+  const priority = (x: Ranked) =>
+    x.action === "contact"
+      ? t("Ready to contact", "Можно связаться")
+      : x.pursue
+        ? t("Worth pursuing", "Стоит рассмотреть")
+        : x.conflict
+          ? t("Resolve risks first", "Сначала снять риски")
+          : x.check === "Blocked"
+            ? t("Source blocked", "Источник недоступен")
+            : t("Needs more evidence", "Нужны данные");
   const lead =
     choices.length > 1
       ? t("Ahead of #2: ", "Выше №2: ") +
@@ -484,6 +544,7 @@ export function rankingText(
         .map((x, j) =>
           [
             "#" + (j + 1) + " · " + x.score + "/100 · " + title(x),
+            priority(x),
             cost(x),
             route(x, "office") + " · " + route(x, "beach"),
             checks(x) && "🔎 " + checks(x),
@@ -521,25 +582,36 @@ export function rankingText(
           "Confirm availability and arrange a visit",
           "Уточнить наличие и договориться о просмотре",
         )
-      : t("Verify before contacting", "Сначала проверить") +
-        " · " +
-        (x.conflict
-          ? names[
-              x.risks.find(
-                (k) =>
-                  !["availability", "lease_unknown", "stale_terms"].includes(k),
-              )!
-            ]
-          : x.partial
-            ? names.cost
-            : names[x.gaps[0] ?? "availability"]);
+      : x.pursue && !x.available
+        ? x.partial
+          ? t(
+              "Check availability and total monthly cost",
+              "Уточнить наличие и полную цену в месяц",
+            )
+          : t("Check availability", "Уточнить наличие")
+        : t("Verify before contacting", "Сначала проверить") +
+          " · " +
+          (x.conflict
+            ? names[
+                x.risks.find(
+                  (k) =>
+                    !["availability", "lease_unknown", "stale_terms"].includes(
+                      k,
+                    ),
+                )!
+              ]
+            : x.partial
+              ? names.cost
+              : names[x.gaps[0] ?? "availability"]);
   return [
     (view === "recommend"
       ? t("👉 First pick", "👉 Первый выбор")
       : "🏆 " + (i + 1) + "/" + choices.length) +
       " · " +
       title(x),
-    cost(x) +
+    priority(x) +
+      " · " +
+      cost(x) +
       "\n" +
       t("Fit ", "Оценка ") +
       x.score +
@@ -554,6 +626,11 @@ export function rankingText(
     strengths.length && "✅ " + strengths.join(" · "),
     !i && view !== "deck" && lead,
     route(x, "office") + "\n" + route(x, "beach"),
+    x.estimated &&
+      t(
+        "≈ Estimate · upper end used for fit",
+        "≈ Оценка · учтена верхняя граница",
+      ),
     (view === "why" || x.monthly.fromReview.length > 0) &&
       monthlyText(x, language),
     view === "why" &&

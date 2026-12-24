@@ -359,10 +359,15 @@ export function renderVerified(
                 "Запросите независимую оценку Score",
               )
             : actions[item.next][language]),
-      t(
-        "Estimates and ratings cannot fill Score or route fields.",
-        "Оценки владельца и прогнозы не заменяют Score и маршруты.",
-      ),
+      item.pursueWithEstimates
+        ? t(
+            "Worth pursuing using estimated trips. The missing fields above affect regular alerts.",
+            "Стоит рассмотреть по оценке времени в пути. Поля выше нужны для обычных уведомлений.",
+          )
+        : t(
+            "Estimates count for picks. Regular alerts use stored routes and Score.",
+            "Для подбора хватит оценок пути. Обычным уведомлениям нужны сохранённые маршруты и Score.",
+          ),
     ].join("\n");
   }
   return [

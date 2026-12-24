@@ -89,6 +89,7 @@ test("brief prioritizes picks, separates fresh risks from urgency and explains d
   const today = await assistant(["today"]);
   expect(today.brief).toEqual({
     strongest: ["demo:0", "demo:1"],
+    pursue: ["demo:0", "demo:1"],
     recent: ["demo:0", "demo:1"],
     newRisks: [],
     urgent: [],
@@ -104,7 +105,7 @@ test("brief prioritizes picks, separates fresh risks from urgency and explains d
   expect((await assistant(["compare"])).decisions).toEqual(rec.decisions);
   expect((await assistant(["verify"])).items?.[0]).toMatchObject({
     id: "demo:1",
-    next: "confirm_total_cost",
+    next: "confirm_availability_and_cost",
   });
   expect((await assistant(["status"])).coverage).toMatchObject({
     incompleteCosts: 2,

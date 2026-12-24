@@ -77,6 +77,8 @@ function action(x: Ranked | undefined) {
   if (!x) return "expand_search";
   if (x.action === "pass") return "pass";
   if (x.conflict) return "resolve_review_risks";
+  if (x.pursue && x.action !== "contact" && !x.available && x.partial)
+    return "confirm_availability_and_cost";
   if (x.risks.includes("availability")) return "confirm_availability";
   if (x.action === "contact") return "ask_availability";
   if (x.partial) return "confirm_total_cost";
@@ -86,6 +88,7 @@ export function daily(picks: Ranked[], matches: Ranked[], now: number) {
   const identities = (xs: Ranked[]) => xs.slice(0, 3).map((x) => x.id);
   return {
     strongest: identities(picks),
+    pursue: identities(picks.filter((x) => x.pursue)),
     recent: identities(picks.filter((x) => x.first >= now - day)),
     urgent: identities(
       picks
@@ -534,6 +537,8 @@ export async function assistant(args: string[], now = Date.now()) {
       active: rows.length,
       matched: matches.length,
       eligible: picks.length,
+      pursue: picks.filter((x) => x.pursue).length,
+      pursueWithEstimates: picks.filter((x) => x.pursue && x.estimated).length,
       contact: picks.filter((x) => x.action === "contact").length,
       verify: pending.length,
       excluded: matches.filter((x) => x.blockers.length).length,

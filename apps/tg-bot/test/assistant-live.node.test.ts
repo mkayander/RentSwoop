@@ -96,6 +96,44 @@ test("CLI and Worker share risk-adjusted scoring and keep review text private", 
   const audit = await assistant(["status", "--live"], now);
   expect(audit.queue?.formats).toMatchObject({ rs1: 1, rs2: 0, missing: 0 });
   expect(audit.shadow).toMatchObject({ held: 0, deferred: 0 });
+  queue[0].properties.Result = rich(
+    'Source unavailable\nRS2:{"o":[15,30],"b":[10,20],"r":["availability"]}',
+  );
+  const refreshed = await assistant(["recommend", "--live", "--details"], now);
+  const workerPick = shortlist(
+    await rankedInventory(
+      {
+        NOTION_SOURCE: "inventory",
+        VERIFICATION_SOURCE: "queue",
+        NOTION: "test",
+      } as Env,
+      rows,
+      defaultPolicy,
+      now,
+    ),
+  )[0];
+  expect(refreshed).toMatchObject({
+    pursue: 1,
+    pursueWithEstimates: 1,
+    contact: 0,
+  });
+  expect(workerPick.pursue).toBe(true);
+  expect(refreshed.items?.[0]).toMatchObject({
+    score: workerPick.score,
+    office: 30,
+    beach: 20,
+    pursue: workerPick.pursue,
+    action: workerPick.action,
+    confidence: workerPick.confidence,
+    next: "confirm_availability_and_cost",
+  });
+  expect(
+    (await assistant(["what-if", "--live", "--office-minutes", "29"], now))
+      .pursue,
+  ).toBe(0);
+  expect(
+    (await assistant(["today", "--live", "--details"], now)).brief?.pursue,
+  ).toEqual(["demo:1"]);
   const doctor = await assistant(["doctor", "--live"], now);
   expect(doctor.diagnostics).toMatchObject({
     telegram: { status: "unavailable" },
