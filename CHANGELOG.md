@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.0](https://github.com/mkayander/RentSwoop/compare/v1.16.0...v1.17.0) (2026-12-24)
+
+
+### Features
+
+* inspect regular scan outcomes and tighten evidence checks ([#127](https://github.com/mkayander/RentSwoop/issues/127)) ([d57d8d2](https://github.com/mkayander/RentSwoop/commit/d57d8d2af4fa0017a5746591d9bae93ed144f640))
+
 ## [1.16.0](https://github.com/mkayander/RentSwoop/compare/v1.15.0...v1.16.0) (2026-12-23)
 
 
