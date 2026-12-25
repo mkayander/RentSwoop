@@ -1,6 +1,7 @@
 import type { SearchPolicy } from "@rentswoop/housing";
 import type { Ranked } from "@rentswoop/housing/ranking";
 import { assessHome, type CheckSample } from "@rentswoop/housing/top";
+import { classifyObservation } from "@rentswoop/housing/observation";
 import { verifiedWindow } from "@rentswoop/housing/verified";
 import { listingMedia } from "../src/listing-media.ts";
 import { validateObservation } from "./recheck.ts";
@@ -86,14 +87,58 @@ type Context = {
 export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
   const { now, since, policy, limit, details, complete } = ctx;
   const samples = new Map(run.observations.map((s) => [s.page, s]));
+  const byPage = new Map<string, Ranked>();
+  const byListing = new Map<string, Ranked>();
+  const duplicates = new Set<string>();
+  for (const x of rows) {
+    const page = x.row.id.replaceAll("-", "").toLowerCase();
+    if (byPage.has(page)) duplicates.add(page);
+    byPage.set(page, x);
+    byListing.set(x.id, x);
+  }
   const results = [];
   // Iterate the refreshed ranking, never zip it with a previous plan.
   for (const x of rows) {
     const page = x.row.id.replaceAll("-", "").toLowerCase();
     const s = samples.get(page);
     if (!s || s.providerId !== x.id) continue;
-    if (x.blockers.includes("duplicate")) throw Error("Ambiguous home");
+    if (duplicates.has(page) || x.blockers.includes("duplicate"))
+      throw Error("Ambiguous home");
     const holds: string[] = [];
+    // A withdrawn copy does not withdraw the primary. Confirmed copies
+    // can still carry household restrictions or an outstanding safety hold.
+    const aliasHolds = (s.terms?.aliases ?? []).flatMap(
+      ({ page, providerId, confirmed }) => {
+        if (!confirmed) return [];
+        const other = byPage.get(page);
+        const reasons: string[] = [];
+        if (
+          duplicates.has(page) ||
+          other !== byListing.get(providerId) ||
+          other?.blockers.includes("duplicate")
+        ) {
+          reasons.push("alias_identity");
+        } else if (other) {
+          if (ctx.busy.has(page)) reasons.push("review_in_progress");
+          if (other.blockers.includes("pets_forbidden"))
+            reasons.push("pets_forbidden");
+          for (const risk of other.risks)
+            if (
+              [
+                "safety",
+                "contract",
+                "company",
+                "habitability",
+                "conflict",
+              ].includes(risk) ||
+              (policy.requirePets && risk === "pets")
+            )
+              reasons.push(risk);
+        }
+        holds.push(...reasons);
+        return reasons.length ? [{ page, providerId, reasons }] : [];
+      },
+    );
     const url = listingMedia(x.row, page, x.id).listing;
     if (!url) holds.push("invalid_link");
     if (verifiedWindow(x.row, since, now) !== "current")
@@ -101,7 +146,7 @@ export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
     if (ctx.busy.has(page)) holds.push("review_in_progress");
     if (!complete) holds.push("incomplete_coverage");
     const result = assessHome(x, s, policy, now, holds);
-    results.push({ ...result, url });
+    results.push({ ...result, url, aliasHolds });
     samples.delete(page);
   }
   if (complete && samples.size) throw Error("Refresh exact observation keys");
@@ -109,7 +154,12 @@ export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
   const ranked = qualifying.slice(0, limit);
   const borderline = results.filter((x) => x.group === "borderline");
   const unverified = results.filter((x) => x.group === "unverified");
+  const unmatchedWarnings = [...samples.values()]
+    .filter((s) => classifyObservation(s).outcome === "suspicious")
+    .map(({ page, providerId }) => ({ page, providerId }));
   const reasons: Record<string, number> = {};
+  if (unmatchedWarnings.length)
+    reasons.do_not_contact = unmatchedWarnings.length;
   for (const result of results)
     for (const reason of result.reasons)
       reasons[reason] = (reasons[reason] ?? 0) + 1;
@@ -129,6 +179,6 @@ export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
     borderlineCount: borderline.length,
     unverifiedCount: unverified.length,
     reasons,
-    ...(details ? { ranked, borderline, unverified } : {}),
+    ...(details ? { ranked, borderline, unverified, unmatchedWarnings } : {}),
   };
 }

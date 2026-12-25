@@ -4,7 +4,7 @@ export type GarageQuote = {
   source: string;
   observed: string;
   monthly: number;
-  tax: "included" | "extra" | "unknown";
+  tax?: "included" | "extra" | "unknown";
   taxPercent?: number;
   available: boolean | null;
   vehicleFits: boolean | null;
@@ -35,7 +35,7 @@ function checkQuote(q: GarageQuote, now: number) {
     ![q.maxHeightCm, q.vehicleHeightCm].every(
       (v) => v === undefined || (Number.isInteger(v) && v > 0 && v <= 1000),
     ) ||
-    !["included", "extra", "unknown"].includes(q.tax) ||
+    ![undefined, "included", "extra", "unknown"].includes(q.tax) ||
     (q.taxPercent !== undefined &&
       (q.tax !== "extra" || !amount(q.taxPercent) || q.taxPercent > 100)) ||
     ![q.available, q.vehicleFits].every(
@@ -57,7 +57,9 @@ function checkQuote(q: GarageQuote, now: number) {
     q.access === "unknown" ||
     (q.maxHeightCm !== undefined && q.vehicleHeightCm === undefined);
   const taxUnknown =
-    q.tax === "unknown" || (q.tax === "extra" && q.taxPercent === undefined);
+    q.tax === undefined ||
+    q.tax === "unknown" ||
+    (q.tax === "extra" && q.taxPercent === undefined);
   const net = cents(q.monthly);
   const tax =
     q.taxPercent === undefined
@@ -75,7 +77,7 @@ function checkQuote(q: GarageQuote, now: number) {
     source: q.source,
     observed: q.observed,
     monthly: q.monthly,
-    tax: q.tax,
+    tax: q.tax ?? "unknown",
     taxPercent: q.taxPercent,
     quotedTotal: (net + tax) / 100,
     taxUnknown,
@@ -104,7 +106,19 @@ export function parkingScenario(
   const included =
     garage === "Included" || (x.monthly.parking === 0 && garage !== "Extra");
   const landlord = garage === "Extra" || x.monthly.parking !== null;
-  const parking = included ? "included" : landlord ? "landlord" : "unknown";
+  const disputed =
+    garage === "Conflict" ||
+    x.risks.some((r) =>
+      ["parking", "fee_conflict", "price_changed"].includes(r),
+    );
+  const parking =
+    garage === "Conflict"
+      ? "conflict"
+      : included
+        ? "included"
+        : landlord
+          ? "landlord"
+          : "unknown";
   const base = {
     currency: "EUR",
     monthly: x.monthly,
@@ -114,7 +128,8 @@ export function parkingScenario(
   };
   if (quote === undefined) return base;
   const separate = checkQuote(quote, now);
-  const apply = !included && !landlord && separate.usable && x.cost !== null;
+  const apply =
+    !disputed && !included && !landlord && separate.usable && x.cost !== null;
   const total = apply
     ? (cents(x.cost!) + cents(separate.quotedTotal)) / 100
     : null;
@@ -128,13 +143,15 @@ export function parkingScenario(
       lowerBound: apply && (x.monthly.fees === null || separate.taxUnknown),
       reason: apply
         ? "separate"
-        : included
-          ? "already_included"
-          : landlord
-            ? "landlord_offer"
-            : !separate.usable
-              ? "incompatible_or_unavailable"
-              : "unknown_rent",
+        : disputed
+          ? "resolve_costs"
+          : included
+            ? "already_included"
+            : landlord
+              ? "landlord_offer"
+              : !separate.usable
+                ? "incompatible_or_unavailable"
+                : "unknown_rent",
     },
   };
 }

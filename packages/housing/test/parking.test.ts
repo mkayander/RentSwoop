@@ -94,7 +94,7 @@ test("do not stack parking, assume availability, or include incompatible quotes"
     { observed: "2026-03-01T10:00:00.000Z" },
   ])
     expect(apply(changes)).toMatchObject({ scenario: { conditional: true } });
-  for (const tax of ["unknown", "extra"] as const)
+  for (const tax of [undefined, "unknown", "extra"] as const)
     expect(apply({ tax, taxPercent: undefined })).toMatchObject({
       separate: { taxUnknown: true, issues: ["tax_unknown"] },
       scenario: { total: 1600, conditional: true },
@@ -126,4 +126,15 @@ test("reject malformed prices, sources, timestamps and restrictions", () => {
   ]) {
     expect(() => apply(patch)).toThrow("Invalid garage quote");
   }
+});
+
+test("an unresolved apartment charge cannot become a precise garage scenario", () => {
+  const copy = structuredClone(row);
+  copy.properties.Garage.select = { name: "Conflict" };
+  copy.properties.Fees.number = 0;
+  const [home] = rank([copy], defaultPolicy, now);
+  expect(parkingScenario(home, 1800, now, quote)).toMatchObject({
+    parking: "conflict",
+    scenario: { total: null, remaining: null, reason: "resolve_costs" },
+  });
 });
