@@ -17,6 +17,7 @@ Use `pnpm intake:report /absolute/private/file.json` on an operator-redacted sna
       "received": "2026-01-03T10:00:00.000Z",
       "processed": "2026-01-03T10:02:00.000Z",
       "labeled": false,
+      "expectedCards": 1,
       "cards": [
         {
           "position": 0,
@@ -30,7 +31,17 @@ Use `pnpm intake:report /absolute/private/file.json` on an operator-redacted sna
 }
 ```
 
-Limit the file to 1 MiB, 2,000 inventory IDs, 1,000 processing events and 100 cards per event. Use opaque message keys and stable zero-based positions for retries. Each event supplies its receipt and attempt time in UTC with milliseconds. Provider aliases start with a lowercase letter, followed by up to 24 lowercase letters, digits, underscores or hyphens. Keys, IDs and optional unit aliases use up to 64 ASCII letters, digits, underscores or hyphens. Supply the canonical ID when available. Assign a shared unit alias only after corroborating a cross-post. Include every unparsed card with its own position. Use unknown for missing history even if inventory contains the ID.
+Limit the file to 1 MiB, 2,000 inventory IDs, 1,000 processing events and 100 cards per event. Use opaque message keys and stable zero-based positions for retries. Each event supplies its receipt and attempt time in UTC with milliseconds. Provider aliases start with a lowercase letter, followed by up to 24 lowercase letters, digits, underscores or hyphens. Keys, IDs and optional unit aliases use up to 64 ASCII letters, digits, underscores or hyphens. Supply the canonical ID when available. Assign a shared unit alias only after corroborating a cross-post. Use unknown for missing history even if inventory contains the ID.
+
+## Count cards before extracting links
+
+The external importer counts property cards in reading order before extracting URLs, matching inventory or applying filters. Record that total as `expectedCards` (0–100) on the message. Count photo and title links inside one card once. Exclude navigation and generic search links. Keep two distinct cards even if their links repeat. Give every candidate a zero-based position and a decision. A card with no usable link gets `unmatched/parse`. Use `unmatched/identity` for ambiguous unit identity. Never infer the count from extracted links, saved rows or a mailbox label.
+
+Keep the same key, provider, receipt time and original positions on retries. Include only changed decisions if desired. Known totals must agree across attempts. A known count allows an empty `cards` array to expose an entirely skipped digest. A repeated position in one attempt or a position beyond the message total invalidates the ledger. For a three-card digest with decisions 0 and 2, record position 1 on retry to reach three decisions.
+
+`cardCoverage` counts messages by status and groups totals by provider and latest label state. An observed gap proves incomplete coverage. Older v1 records may omit the total. Consecutive positions then leave coverage unknown because trailing cards may be missing. Overall status is incomplete if any gap exists, unknown for no messages or any remaining unknown total, and complete otherwise. Portal comparison requires complete card coverage as well as complete history.
+
+`missingDecisions` counts uncovered positions. `unresolved` counts existing decisions needing follow-up, with a breakdown in `unresolvedOutcomes` for deferred, unmatched and other unresolved cards. A deliberate rejection accounts for a position. Complete coverage can still require follow-up. Top-level `missing` counts identified mentions absent from complete inventory. Review both label states even when the inventory matches every extracted ID.
 
 | Outcome   | Permitted reason              |
 | --------- | ----------------------------- |
