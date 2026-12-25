@@ -1,3 +1,4 @@
+import { rank } from "../src/ranking.ts";
 import { expect, test } from "vitest";
 import {
   defaultPolicy,
@@ -315,4 +316,53 @@ test("advisory text cannot override recorded minutes or supply missing routes", 
     "early_beach_missing",
   ]);
   expect(alertFor(pending, firstSeen)).toBeUndefined();
+});
+
+test("cent-accurate monthly totals agree for alerts and ranking at both budget limits", () => {
+  const changes = {
+    Rent: { number: 1500.13 },
+    Fees: { number: 0.13 },
+    Parking: { number: 299.74 },
+  };
+  const row = listing(changes);
+  expect(alertFor(row, firstSeen)?.text).toContain("€1800/month");
+  expect(rank([row], defaultPolicy, firstSeen)[0]).toMatchObject({
+    cost: 1800,
+    blockers: [],
+  });
+  expect(
+    alertFor(listing({ ...changes, Parking: { number: 299.75 } }), firstSeen),
+  ).toBeUndefined();
+  const early = listing({
+    ...changes,
+    Parking: { number: 149.74 },
+    Check: { select: { name: "Pending" } },
+  });
+  expect(alertFor(early, firstSeen)?.text).toContain("€1650/month");
+});
+
+test("negative charges and travel times cannot create eligibility or lower the monthly floor", () => {
+  for (const field of [
+    "Fees",
+    "Parking",
+    "Office car",
+    "Beach transit",
+    "Useful",
+    "Beds",
+  ]) {
+    const row = listing({ [field]: { number: -1 } });
+    expect(evaluateListing(row, firstSeen)).toEqual({
+      status: "skipped",
+      reason: "invalid_number",
+    });
+    expect(rank([row], defaultPolicy, firstSeen)[0].blockers).toContain(
+      "invalid_number",
+    );
+  }
+  expect(
+    evaluateListing(
+      listing({ URL: { url: "https://user:pass@example.test/rental" } }),
+      firstSeen,
+    ),
+  ).toEqual({ status: "skipped", reason: "invalid_identity" });
 });

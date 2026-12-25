@@ -2,6 +2,7 @@ import { housingFacts } from "./layout.ts";
 import { reviewTerms, type Review } from "./evidence.ts";
 import {
   eligibilityBlockers,
+  monthlyCost,
   type Apartment,
   type SearchPolicy,
 } from "./index.ts";
@@ -61,10 +62,7 @@ function traits(
   const parking =
     storedParking ??
     (contested || risks.includes("parking") ? null : (offeredParking ?? null));
-  const cost =
-    rent === null
-      ? null
-      : Math.round((rent + (fees ?? 0) + (parking ?? 0)) * 100) / 100;
+  const cost = rent === null ? null : monthlyCost(rent, fees, parking);
   const partial =
     fees === null ||
     parking === null ||
@@ -279,6 +277,7 @@ export function rank(
         "invalid_first_seen",
         "too_old",
         "invalid_rent",
+        "invalid_number",
         "garage_conflict",
         "pets_forbidden",
         "over_budget",
@@ -297,13 +296,6 @@ export function rank(
       blockers.push("duplicate");
     if (!["Pending", "Blocked", "Verified"].includes(x.check ?? ""))
       blockers.push("status");
-    const url = x.row.properties.URL?.url;
-    if (
-      url &&
-      URL.canParse(url) &&
-      (new URL(url).username || new URL(url).password)
-    )
-      blockers.push("invalid_identity");
     if (
       x.cost !== null &&
       x.cost > policy.budget &&
@@ -318,20 +310,6 @@ export function rank(
       (!x.layout || x.layout === "unsuitable")
     )
       blockers.push("beds");
-    if (
-      [
-        "Rent",
-        "Parking",
-        "Fees",
-        "Office car",
-        "Office transit",
-        "Beach car",
-        "Beach transit",
-        "Beds",
-        "Useful",
-      ].some((k) => (x.row.properties[k]?.number ?? 0) < 0)
-    )
-      blockers.push("invalid_number");
     return { ...x, blockers };
   });
   const adjust = learn(
