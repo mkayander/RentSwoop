@@ -1,3 +1,4 @@
+import { recheck } from "../scripts/recheck.ts";
 import type { Review } from "@rentswoop/housing/evidence";
 import { test, expect } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -423,4 +424,304 @@ test("partial inventory cannot hide a safety notice or leak details from a missi
   expect(
     JSON.stringify(checkedReport([], evidence, { ...partial, details: false })),
   ).not.toContain("demo:");
+});
+
+const replay = (
+  observations: unknown[],
+  previous?: unknown,
+  alternatives?: unknown,
+  details = true,
+) =>
+  recheck(rows, context.since, now, new Set(), true, 5, details, {
+    observations,
+    previous,
+    alternatives,
+  });
+const earlier = "2026-03-07T09:59:00.000Z";
+const warning = {
+  ...sample("d"),
+  observed: earlier,
+  notice: "warning",
+  rent: undefined,
+};
+
+test("invalid or conflicting history fails closed in both readers, stable across order and replay", () => {
+  const first = replay([warning]);
+  const f = first.findings![0];
+  const clean = replay([sample("d")]).findings![0];
+  for (const previous of [
+    null,
+    {},
+    replay([], undefined, undefined, false),
+    { ...first, historyVersion: 2 },
+    ...[
+      [f, clean],
+      [clean, f],
+      [{ ...f, priority: 3 }],
+      [{ ...f, page: "bad" }],
+      [{ ...f, providerId: "d" }],
+      [{ ...f, facts: { kind: "published" } }],
+      [{ ...f, at: now + 1 }],
+      [{ ...f, access: { kind: "blocked" } }],
+      [{ ...f, untrusted: "secret" }],
+    ].map((findings) => ({ ...first, findings })),
+  ]) {
+    expect(() => readRun({ ...input([]), previous }, now)).toThrow(
+      "Invalid previous report",
+    );
+    expect(() => replay([], previous)).toThrow("Invalid previous report");
+  }
+  for (const patch of [{}, { rent: undefined }, { status: 403 }]) {
+    const data = {
+      ...input([{ ...sample("d"), ...patch }, sample("e")]),
+      previous: { ...first, findings: [f, f] },
+    };
+    const report = checkedReport(rows, readRun(data, now), context);
+    expect(report).toMatchObject({
+      ranked: [ref("e")],
+      reasons: { do_not_contact: 1 },
+      unverified: [{ ...ref("d"), contact: "do_not_contact" }],
+    });
+    expect(
+      checkedReport([], readRun(data, now), { ...context, complete: false }),
+    ).toMatchObject({ ranked: [], unmatchedWarnings: [ref("d")] });
+  }
+  const prior = { ...first, findings: [{ ...f, providerId: "other:d" }] };
+  expect(
+    checkedReport(
+      rows,
+      readRun({ ...input([sample("d")]), previous: prior }, now),
+      context,
+    ).returned,
+  ).toBe(1);
+});
+
+test("denied homes keep a private evidence trail, isolated from primary facts and other units", () => {
+  const denial = { ...sample("a"), status: 403 };
+  const challenge = { ...sample("b"), destination: "challenge" };
+  const noCopy = { ...sample("c"), status: 401 };
+  const observations = [denial, challenge, noCopy, sample("d"), sample("e")];
+  const alias = {
+    ...ref("a"),
+    kind: "alias",
+    source: { ...ref("f"), providerId: "other:a" },
+    observed,
+    pets: "forbidden",
+    rent: 1450,
+  };
+  const evidence = [
+    alias,
+    {
+      ...ref("b"),
+      kind: "email",
+      source: ref("b"),
+      observed: "2026-03-05T10:00:00.000Z",
+      rent: 1250,
+    },
+    {
+      ...ref("a"),
+      kind: "possible",
+      source: ref("d"),
+      observed,
+      lease: "seasonal",
+    },
+    {
+      ...ref("a"),
+      kind: "owner_copy",
+      source: ref("a"),
+      observed,
+      lease: "residential",
+    },
+  ];
+  const first = replay(observations, undefined, evidence);
+  expect(first).toMatchObject({
+    blockedCount: 3,
+    recoveredInformationCount: 2,
+    recovery: [
+      {
+        ...ref("a"),
+        reason: "http_403",
+        publication: "unknown",
+        availability: "unknown",
+        expiresAt: "2026-03-14T10:00:00.000Z",
+        manualDecisionBeforeExpiry: true,
+        sources: [
+          { confidence: "confirmed_alias", ageMs: 0, pets: "forbidden" },
+          { confidence: "unconfirmed" },
+          { confidence: "owner_copy" },
+        ],
+      },
+      {
+        ...ref("b"),
+        reason: "challenge",
+        sources: [{ stale: true, confidence: "historical" }],
+      },
+      {
+        ...ref("c"),
+        reason: "http_401",
+        sources: [],
+        recoveredInformation: false,
+      },
+    ],
+  });
+  expect(first.recovery![0].questions).toEqual(
+    expect.arrayContaining(["pet_ban", "rent_conflict"]),
+  );
+  expect(first.recovery![0].questions).not.toContain("seasonal_restriction");
+  expect(first.recovery![0].sources[1]).not.toHaveProperty("lease");
+  expect(replay([], first, evidence).plan).toEqual([]);
+  const run = {
+    ...input(Array.from("abcde", sample)),
+    previous: first,
+    alternatives: evidence,
+  };
+  const checked = checkedReport(rows, readRun(run, now), context);
+  expect(checked).toMatchObject({
+    returned: 2,
+    blockedCount: 3,
+    recoveredInformationCount: 2,
+  });
+  expect(checked.ranked?.map((x) => x.providerId)).toEqual([
+    "demo:d",
+    "demo:e",
+  ]);
+  for (const result of checked.unverified!)
+    expect(result).toMatchObject({
+      publication: "blocked",
+      moveIn: "unknown",
+      contact: "hold",
+      pets: "unknown",
+      costs: { known: 1200 },
+    });
+  for (const summary of [
+    replay([], first, evidence, false),
+    checkedReport(rows, readRun(run, now), { ...context, details: false }),
+  ]) {
+    expect(JSON.stringify(summary)).not.toMatch(
+      /demo:|other:|owner_copy|1450|forbidden/,
+    );
+  }
+  for (const patch of [
+    { source: ref("d") },
+    { source: ref("a") },
+    { rent: -1 },
+    { observed: "bad" },
+    { observed: "2027-01-01T10:00:00.000Z" },
+    { kind: "unknown" },
+  ])
+    expect(() => replay([], first, [{ ...alias, ...patch }])).toThrow(
+      "Invalid",
+    );
+});
+
+test("serialized recheck controls all four file commands, including retry boundaries and the requested limit", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "replay-"));
+  try {
+    const file = join(dir, "run.json");
+    const at = (s: number) => new Date(now + s * 1000).toISOString();
+    const submit = async (
+      s: number,
+      patch: object,
+      previous?: unknown,
+      limit = "10",
+    ) => {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          observations: [{ ...sample("0"), observed: at(s), ...patch }],
+          previous,
+        }),
+      );
+      return (
+        await assistant(
+          ["recheck", "--details", "--file", file, "--limit", limit],
+          now + 1000 * s,
+        )
+      ).recheck!;
+    };
+    const pending = await submit(0, { status: 429, retryAfterSeconds: 300 });
+    for (const s of [1, 299])
+      expect(await submit(s, {}, pending)).toMatchObject({
+        premature: 1,
+        changes: { resolved: 0 },
+      });
+    expect(await submit(300, {}, pending)).toMatchObject({
+      changes: { resolved: 1 },
+    });
+    const stopped = await submit(300, { status: 429 }, pending);
+    expect(await submit(360, {}, stopped)).toMatchObject({
+      reviewed: 0,
+      backlog: 0,
+    });
+    const held = await submit(
+      1,
+      { notice: "warning", rent: undefined },
+      pending,
+      "1",
+    );
+    expect(await submit(10, {}, held, "50")).toMatchObject({
+      do_not_contact: 1,
+    });
+    for (const previous of [pending, held, stopped]) {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          ...input([{ ...sample("0"), observed: at(10) }]),
+          previous,
+        }),
+      );
+      for (const mode of ["top", "compare", "recommend"]) {
+        const args = [mode, "--file", file];
+        const report = (await assistant([...args, "--details"], now + 360000))
+          .checked!;
+        expect(report.returned).toBe(0);
+        const summary = (await assistant(args, now + 360000)).checked!;
+        expect(JSON.stringify(summary)).not.toContain("demo:");
+        expect(report.unverified![0].contact).toBe(
+          previous === held ? "do_not_contact" : "hold",
+        );
+        expect(summary.reasons.do_not_contact).toBe(
+          previous === held ? 1 : undefined,
+        );
+      }
+    }
+    writeFileSync(
+      file,
+      JSON.stringify({ observations: [sample("0"), sample("1")] }),
+    );
+    await expect(
+      assistant(["recheck", "--file", file, "--limit", "1"], now),
+    ).rejects.toThrow("Invalid recheck file");
+    for (const limit of ["0", "51"])
+      await expect(submit(1, {}, undefined, limit)).rejects.toThrow(
+        "Invalid request",
+      );
+    await expect(
+      assistant(["preview", "--file", file, "--limit", "10"], now),
+    ).rejects.toThrow("Select an evidence file");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("only an explicitly confirmed independent copy can flag a blocked primary for safety", () => {
+  const source = { ...ref("f"), providerId: "other:d" };
+  const previous = replay([
+    { ...warning, ...source, observedId: source.providerId },
+  ]);
+  const observations = [{ ...sample("d"), status: 403 }];
+  for (const kind of ["possible", "alias"]) {
+    const alternatives = [{ ...ref("d"), kind, source, observed }];
+    const report = replay(observations, previous, alternatives);
+    const checked = checkedReport(
+      rows,
+      readRun({ ...input(observations), previous, alternatives }, now),
+      context,
+    );
+    expect(report.recovery?.[0].safety).toBe(kind === "alias");
+    expect(checked.unverified![0].contact).toBe(
+      kind === "alias" ? "do_not_contact" : "hold",
+    );
+    expect(checked.recovery?.[0].safety).toBe(kind === "alias");
+  }
 });

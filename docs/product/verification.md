@@ -156,6 +156,8 @@ Use sanitized observations from an authorized reviewer. In the shared [classifie
 
 Use notice values withdrawn for explicit removal, suspicious for removal with a safety warning and warning for a warning alone. Start a safety result with “Safety warning: Do not contact”, “Alerta de seguridad: No contactar” or “Предупреждение об опасности: Не связываться”. Explain the reason first. The reader excludes outreach even without rent. Never invent a price. When terms cannot be emitted, preserve the provider notice in prose for manual escalation. No queue job changes Checked or other apartment fields.
 
+The [private recheck planner](assistant.md#carry-a-private-review-between-commands) tracks each exact page and provider pair across passes. Compare the observation time with the recorded retry deadline. Never count an early success, bare 404, redirect or secondary copy as evidence of withdrawal. Carry unresolved access and safety holds forward even when coverage fails. A 401, 403 or challenge requires [manual recovery](recovery.md#blocked-source-evidence). The discovery pilot retains its stricter no-retry rule.
+
 Stop on a challenge. Retry a transient failure at most once after at least 60 seconds or the longer provider backoff. Escalate unresolved ambiguity without repeating searches. Keep chronological attempts separate from unique IDs. For example, a 429 then a successful detail for demo:1 and a 403 for demo:2 give three requests, two IDs, one published and one unknown. Use all distinct nonempty expected IDs as the denominator, retaining only the latest outcome per ID. Unknown counts unresolved publication checks. Move-in availability remains a separate question.
 
 ### Private rollout checklist

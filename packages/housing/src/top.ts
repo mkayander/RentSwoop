@@ -146,6 +146,21 @@ export function assessHome(
     }
     if (publication !== "published") reasons.add("primary_" + publication);
   }
+  if (x.check === "Blocked" || holds.includes("blocked"))
+    publication = "blocked";
+  else if (
+    publication === "published" &&
+    holds.some((h) =>
+      [
+        "retry_pending",
+        "retry_exhausted",
+        "redirect",
+        "copy",
+        "ambiguous",
+      ].includes(h),
+    )
+  )
+    publication = "ambiguous";
   if (
     outcome === "ambiguous" &&
     s.status === 200 &&
@@ -221,8 +236,9 @@ export function assessHome(
     availableAtReview: x.available,
     moveIn:
       publication === "published" && s.moveInDate ? s.moveInDate : "unknown",
-    pets,
-    lease,
+    pets: publication === "blocked" && pets === "allowed" ? "unknown" : pets,
+    lease:
+      publication === "blocked" && lease === "residential" ? "unknown" : lease,
     terms,
     contact,
     costs,
