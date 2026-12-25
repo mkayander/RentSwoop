@@ -26,7 +26,7 @@ async function setup() {
   const DB = (bindings as { DB: D1Database }).DB;
   await DB.exec(schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim());
   await DB.exec(
-    "DELETE FROM command_updates;\nDELETE FROM command_messages;\nDELETE FROM verification_requests;\nDELETE FROM verification_batches;",
+    "DELETE FROM command_updates;\nDELETE FROM command_messages;\nDELETE FROM verification_requests;\nDELETE FROM verification_batches;\nDELETE FROM verification_submission;",
   );
   const e: Env = {
     DB,
@@ -228,6 +228,19 @@ test("owner commands, no replay, protected group and addressed commands", async 
   e.VERIFICATION_SOURCE = undefined;
   await send("/status");
   expect(sent).toHaveLength(2);
+});
+
+test("status reports the Notion submission deadline while work is waiting", async () => {
+  const { e, send, sent } = await setup();
+  await send("/verify test:a");
+  const retryAt = Date.now() + 900_000;
+  await e.DB.prepare("INSERT INTO verification_submission VALUES(1,?,0)")
+    .bind(retryAt)
+    .run();
+  await send("/status");
+  expect(sent.at(-1)?.text).toContain(
+    "Notion submissions paused until " + new Date(retryAt).toISOString(),
+  );
 });
 
 test("browse, reject stale selection, confirm one exact set, reconcile and read results", async () => {

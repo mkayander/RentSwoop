@@ -447,6 +447,14 @@ async function screen(
           t("Overdue", "Просрочено") +
           ": " +
           p.stalled,
+        ...(p.retryAt
+          ? [
+              t(
+                "Notion submissions paused until ",
+                "Отправка в Notion приостановлена до ",
+              ) + new Date(p.retryAt).toISOString(),
+            ]
+          : []),
         t("Last completed", "Завершено") +
           ": " +
           (p.completed
