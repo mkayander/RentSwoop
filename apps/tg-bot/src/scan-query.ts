@@ -32,7 +32,53 @@ export function scanQuery(
 
 export class IncompleteInventory extends Error {}
 
-export async function apartments(
+// Inventory, queue and queue discovery all need an explicit terminal page.
+export async function readPages<T extends Apartment>(
+  e: Pick<Env, "NOTION">,
+  path: string,
+  query: object,
+  incomplete: Error,
+  expectedSource?: string,
+) {
+  const rows: T[] = [];
+  const seen = new Set<string>();
+  let start_cursor: string | undefined;
+  const normalize = (id: string) => id.replaceAll("-", "").toLowerCase();
+  for (let i = 0; i < 20; i++) {
+    const page: {
+      results: (T & { parent?: { data_source_id?: string } })[];
+      has_more: boolean;
+      next_cursor?: string | null;
+    } = await notion(e, path, { ...query, page_size: 100, start_cursor });
+    if (!Array.isArray(page?.results) || page.results.length > 100) break;
+    for (const row of page.results) {
+      if (!row || typeof row !== "object") throw incomplete;
+      if (expectedSource && row.parent !== undefined) {
+        const source = row.parent?.data_source_id;
+        if (
+          typeof source !== "string" ||
+          normalize(source) !== normalize(expectedSource)
+        )
+          throw incomplete;
+      }
+      rows.push(row);
+    }
+    const cursor = page.next_cursor;
+    if (page.has_more === false && cursor == null) return rows;
+    if (
+      page.has_more !== true ||
+      typeof cursor !== "string" ||
+      !cursor.trim() ||
+      seen.has(cursor)
+    )
+      break;
+    seen.add(cursor);
+    start_cursor = cursor;
+  }
+  throw incomplete;
+}
+
+export function apartments(
   e: Pick<
     Env,
     "NOTION" | "NOTION_SOURCE" | "RATING_PROPERTY" | "SEARCH_POLICY"
@@ -41,51 +87,29 @@ export async function apartments(
   personalize = false,
   facts = false,
 ) {
-  const rows: Apartment[] = [];
-  let cursor: string | undefined;
-  const seen = new Set<string>();
-  do {
-    const data: {
-      results: Apartment[];
-      has_more: boolean;
-      next_cursor: string | null;
-    } = await notion(
-      e,
-      "data_sources/" +
-        e.NOTION_SOURCE +
-        "/query?" +
-        queryFields +
-        (facts || e.SEARCH_POLICY?.workspaceException
-          ? "&filter_properties=Housing%20facts"
-          : "") +
-        (email ? "&filter_properties=Notes" : "") +
-        (personalize
-          ? "&filter_properties=" +
-            encodeURIComponent(e.RATING_PROPERTY || "Rating")
-          : ""),
-      {
-        start_cursor: cursor,
-        page_size: 100,
-        filter: {
-          or: ["New", "Review", "Shortlist"].map((equals) => ({
-            property: "Stage",
-            select: { equals },
-          })),
-        },
+  return readPages<Apartment>(
+    e,
+    "data_sources/" +
+      e.NOTION_SOURCE +
+      "/query?" +
+      queryFields +
+      (facts || e.SEARCH_POLICY?.workspaceException
+        ? "&filter_properties=Housing%20facts"
+        : "") +
+      (email ? "&filter_properties=Notes" : "") +
+      (personalize
+        ? "&filter_properties=" +
+          encodeURIComponent(e.RATING_PROPERTY || "Rating")
+        : ""),
+    {
+      filter: {
+        or: ["New", "Review", "Shortlist"].map((equals) => ({
+          property: "Stage",
+          select: { equals },
+        })),
       },
-    );
-    rows.push(...data.results);
-    if (data.has_more === false && !data.next_cursor) break;
-    if (
-      data.has_more !== true ||
-      typeof data.next_cursor !== "string" ||
-      !data.next_cursor ||
-      seen.has(data.next_cursor) ||
-      seen.size >= 19
-    )
-      throw new IncompleteInventory("Incomplete lead list");
-    cursor = data.next_cursor;
-    seen.add(cursor);
-  } while (cursor);
-  return rows;
+    },
+    new IncompleteInventory("Incomplete lead list"),
+    e.NOTION_SOURCE,
+  );
 }

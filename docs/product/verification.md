@@ -82,6 +82,8 @@ The Worker records each request in D1. The five-minute sync submits requests to 
 3. Write only State, Attempts and Result on the queue row. Keep Result short and free of private addresses, contact details, credentials or sensitive source text. Record evidence gaps and one recommended next step. Leave the original listing, First seen, Check, Score, Rating, costs and routes unchanged.
 4. Save the result before or with the final state. Use Done for a finished assessment, Manual for conflicting or insufficient evidence, Blocked for restricted access, Failed for an unresolved technical failure and Expired when the review window has passed. Never infer that a home was withdrawn from an access failure. Do not retry terminal rows.
 
+The Worker checks the Request, Batch, Apartment and Listing ID together during synchronization and when opening a result. Archived rows and records from a different source cannot complete a request. Concurrent reviews with identical timestamps preserve safety and withdrawal warnings without supplying prices, routes or positive confirmations. Reconcile conflicting records before relying on them.
+
 Once every request in a batch reaches a final state, the Worker attempts one group summary on a subsequent sync. Use **Results / Результаты** for details. Keep individual notes in the queue and the existing report. If delivery is uncertain, use `/results` before intervening. Check outstanding requests older than 24 hours against the private queue and report schedule. Reconcile duplicate keys, missing submissions or abandoned Working rows manually. Avoid blind resubmission.
 
 ## Disable

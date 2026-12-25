@@ -194,3 +194,47 @@ test("request creation bounds freshness even for late completions or edits", asy
   latest.created_time = "";
   expect((await loadEvidence(e, inventory, now)).invalid).toBe(1);
 });
+
+test("a timestamp tie preserves holds in either order without endorsing positive evidence", async () => {
+  const safety = record("warning", 1, "Manual");
+  safety.properties.Result = rich("Safety warning: stop");
+  const withdrawn = record("withdrawn");
+  withdrawn.properties.Result = rich(
+    'Removed\nRS2:{"r":[],"original":{"rent":1200,"available":false}}',
+  );
+  const positive = record("fresh");
+  positive.properties.Result = rich(
+    'Available\nRS2:{"o":[15,20],"r":[],"original":{"rent":1200,"available":true}}',
+  );
+  const blocked = record("blocked", 1, "Blocked");
+  const home = {
+    ...rows[0],
+    properties: { ...rows[0].properties, Rent: { number: 1200 } },
+  };
+  const read = async (results: ReturnType<typeof record>[]) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ results, has_more: false }),
+    );
+    const evidence = await loadEvidence(e, [home], Date.parse("2026-01-02"));
+    if (evidence.status !== "ok") throw Error("Expected a complete read");
+    return evidence;
+  };
+  for (const [reason, tied] of [
+    ["safety", [safety, blocked]],
+    ["withdrawal", [withdrawn, positive]],
+    ["both", [withdrawn, safety, positive]],
+  ] as const) {
+    for (const items of [[...tied], [...tied].reverse()]) {
+      const snapshot = await read(items);
+      expect(snapshot.reason(home)).toBe(reason);
+      expect(snapshot.invalid).toBe(items.length - 1);
+      const review = snapshot.reviews.get(page);
+      expect(review?.estimates).toEqual({});
+      expect(review?.original).toBeUndefined();
+      expect(review?.body).toBe("");
+    }
+  }
+  const later = { ...positive, created_time: "2026-01-02" };
+  expect((await read([safety, blocked, later])).reason(home)).toBe("safety");
+  expect((await read([withdrawn, blocked, later])).reason(home)).toBeNull();
+});

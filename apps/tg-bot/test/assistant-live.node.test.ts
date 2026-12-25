@@ -66,6 +66,18 @@ test("live status exits before network on local failures and redacts every stage
     for (const invalid of [
       "private-malformed",
       JSON.stringify({ vars: { NOTION_SOURCE: "private/source" } }),
+      JSON.stringify({
+        vars: {
+          NOTION_SOURCE: "private-source",
+          VERIFICATION_SOURCE: "private/queue",
+        },
+      }),
+      JSON.stringify({
+        vars: {
+          NOTION_SOURCE: "private-source",
+          VERIFICATION_SOURCE: "PrivateSource",
+        },
+      }),
     ]) {
       await writeFile(file, invalid);
       const bad = run();
@@ -165,6 +177,8 @@ test("two-page queue distinguishes zero open work from recovery and unknown cove
   });
   for (const broken of [
     { results: terminal, has_more: true, next_cursor: null },
+    { results: terminal, has_more: false, next_cursor: false },
+    { results: terminal, has_more: true, next_cursor: " " },
     { results: terminal, has_more: true, next_cursor: "private-cursor" },
     {
       results: [
@@ -328,6 +342,41 @@ test("CLI and Worker share risk-adjusted scoring and keep review text private", 
   await expect(assistant(["doctor", "--live"])).rejects.toThrow(
     "Unable to check Notion inventory.",
   );
+});
+
+test("inconsistent inventory pages cannot establish status or authorize queue reads", async () => {
+  vi.stubEnv("RENTSWOOP_NOTION", "test");
+  const home = {
+    id: "a".repeat(32),
+    properties: {},
+    parent: { data_source_id: "inventory" },
+  };
+  for (const broken of [
+    { results: [home], has_more: false, next_cursor: "" },
+    { results: [home], has_more: true, next_cursor: " " },
+    { results: "", has_more: false },
+    { results: Array(101).fill(home), has_more: false },
+    {
+      results: [{ ...home, parent: { data_source_id: "other" } }],
+      has_more: false,
+    },
+  ]) {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [],
+          has_more: true,
+          next_cursor: "first",
+        }),
+      )
+      .mockResolvedValueOnce(Response.json(broken));
+    vi.stubGlobal("fetch", fetch);
+    await expect(assistant(["status", "--live"])).rejects.toThrow(
+      "Incomplete report",
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+  }
 });
 
 test("Verified status is aggregate by default and fails closed on incomplete inventory", async () => {
