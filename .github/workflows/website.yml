@@ -43,6 +43,8 @@ jobs:
       - run: pnpm --filter @rentswoop/website typecheck
       - run: pnpm test --project housing
       - run: pnpm --filter @rentswoop/website build
+      - name: Exercise demo and documentation search in headless Chrome
+        run: pnpm --filter @rentswoop/website smoke
       - name: Test Lighthouse policy
         working-directory: apps/website
         run: pnpm exec node --test scripts/lighthouse-policy.test.mjs

@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import puppeteer from "puppeteer-core";
+import serveStatic from "serve-static";
+
+const desktop = { width: 1366, height: 900 };
+const mobile = { width: 390, height: 844 };
+const files = serveStatic(fileURLToPath(new URL("../dist/", import.meta.url)));
+const problems = new Set();
+const server = createServer((request, response) => {
+  if (request.method !== "GET" || !request.url.startsWith("/")) {
+    problems.add("Unexpected request to local server");
+    response.writeHead(405).end();
+    return;
+  }
+  // Cover worker fetches and sockets outside page request interception.
+  response.setHeader(
+    "Content-Security-Policy",
+    "connect-src 'self'; form-action 'self'; worker-src 'self' blob:",
+  );
+  files(request, response, () => {
+    problems.add("Missing " + request.url.split("?")[0]);
+    response.writeHead(404).end();
+  });
+});
+
+const aria = (role, name = "") => `::-p-aria(${name}[role="${role}"])`;
+
+async function demo(page, origin) {
+  await page.goto(origin);
+  await page.locator(aria("link", "Try the demo")).click();
+  await page.waitForFunction(() => location.hash === "#demo");
+  // The initial range inputs are visible before Astro attaches the handlers.
+  await page.waitForSelector("#demo astro-island:not([ssr]) input");
+  const budget = await page.waitForSelector(aria("slider", "Monthly budget"));
+  const commute = await page.waitForSelector(aria("slider", "Max commute"));
+  const status = await page.waitForSelector(aria("status"));
+  async function check(euros, minutes, matches) {
+    stage = `Demo at ${page.viewport().width}px, €${euros}, ${minutes} min, expected ${matches} of 3`;
+    await page.waitForFunction(
+      (node, count) => node.innerText.trim() === count + " of 3 match",
+      {},
+      status,
+      matches,
+    );
+    for (const [control, value, label] of [
+      [budget, euros, "€" + euros + " per month"],
+      [commute, minutes, minutes + " minutes"],
+    ]) {
+      assert.deepEqual(
+        await control.evaluate((input) => [
+          input.valueAsNumber,
+          input.getAttribute("aria-valuetext"),
+        ]),
+        [value, label],
+      );
+    }
+    const listings = await page.$$eval("#demo .listing", (rows) =>
+      rows.map((row) => row.innerText.replace(/\s+/g, " ")),
+    );
+    assert.equal(listings.length, 3);
+    assert.equal(
+      listings.filter((row) => row.includes(" match")).length,
+      matches,
+    );
+    return listings;
+  }
+  const initial = await check(1600, 50, 2);
+  assert.match(
+    initial.find((row) => row.startsWith("Courtyard flat")),
+    /Pending match.*From €1600.*Fees unknown/,
+  );
+  await budget.press("ArrowLeft");
+  for (let i = 0; i < 2; i++) await commute.press("ArrowLeft");
+  const none = await check(1550, 40, 0);
+  assert.match(
+    none.find((row) => row.startsWith("Sunlit terrace")),
+    /Skip.*\b5 min over commute limit/,
+  );
+  for (let i = 0; i < 4; i++) await budget.press("ArrowRight");
+  for (let i = 0; i < 4; i++) await commute.press("ArrowLeft");
+  const one = await check(1750, 20, 1);
+  assert.match(
+    one.find((row) => row.includes(" match")),
+    /^Harbour loft Verified match\b/,
+  );
+}
+
+async function docs(page, origin) {
+  await Promise.all([
+    page.waitForNavigation(),
+    page.locator(aria("link", "Docs")).click(),
+  ]);
+  assert.equal(page.url(), origin + "/docs/");
+  const dialog = aria("dialog", "Search");
+  await page.keyboard.down("Control");
+  await page.keyboard.press("k");
+  await page.keyboard.up("Control");
+  await page.waitForSelector(dialog, { visible: true });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(dialog, { hidden: true });
+  stage = "Mobile search after resizing";
+  await page.setViewport(mobile);
+  await page.locator(aria("button", "Search")).click();
+  await page.waitForSelector(dialog, { visible: true });
+  const input = await page.waitForSelector("dialog input", { visible: true });
+  stage = "Pagefind result for Matching rules";
+  await input.type("Matching rules");
+  const link = await page.waitForSelector(aria("link", "Matching rules"), {
+    visible: true,
+  });
+  await Promise.all([page.waitForNavigation(), link.press("Enter")]);
+  assert.equal(page.url(), origin + "/docs/notion/#matching-rules");
+  await page.waitForSelector(aria("heading", "Notion data contract"), {
+    visible: true,
+  });
+}
+
+let browser;
+let stage = "Start local browser";
+try {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const executablePath =
+    process.env.CHROME_PATH ||
+    ["/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync);
+  assert.ok(
+    executablePath,
+    "Set CHROME_PATH to your local Chrome or Chromium executable",
+  );
+  browser = await puppeteer.launch({
+    executablePath,
+    headless: true,
+    args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+  });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", (error) => problems.add(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") problems.add(message.text().slice(0, 160));
+  });
+  await page.setRequestInterception(true);
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      request.method() === "GET" &&
+      (url.origin === origin || url.protocol === "data:")
+    ) {
+      void request.continue();
+    } else {
+      problems.add(
+        "Blocked " + request.method() + " " + request.resourceType(),
+      );
+      void request.abort();
+    }
+  });
+  for (const viewport of [mobile, desktop]) {
+    stage = "Demo at " + viewport.width + "px";
+    await page.setViewport(viewport);
+    await demo(page, origin);
+  }
+  stage = "Docs and mobile search";
+  await docs(page, origin);
+  assert.equal(problems.size, 0, "Browser or network errors");
+  console.log(
+    "Website smoke passed at 390px and 1366px with local documentation search.",
+  );
+} catch (error) {
+  console.error(stage, error.message, ...[...problems].slice(0, 5));
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  server.close();
+}
