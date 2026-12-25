@@ -2,7 +2,7 @@ import { assert, vi, test, expect } from "vitest";
 import { env as bindings } from "cloudflare:workers";
 import schema from "../schema.sql?raw";
 import { alertFor, type Property } from "@rentswoop/housing";
-import worker, { scan, sendCard, coverPhoto } from "../src/worker.ts";
+import worker, { scan, sendCard, coverPhoto, vote } from "../src/worker.ts";
 test("photo cards preserve rating buttons and only retry as text on explicit rejection", async () => {
   const env = { CHAT: "-4", TOKEN: "dummy", VERIFICATION_SOURCE: "queue" },
     row = sample(),
@@ -135,6 +135,11 @@ test("D1 deduplication, webhook and vote isolation", async () => {
         sends++;
         return Response.json({ ok: true, result: { message_id: 7 } });
       }
+      if (opts.method === "GET" && url.endsWith("/pages/" + sample().id))
+        return Response.json({
+          ...sample(),
+          parent: { data_source_id: env.NOTION_SOURCE },
+        });
       if (opts.method === "PATCH") {
         const data = JSON.parse(opts.body);
         patches.push(data.properties);
@@ -183,6 +188,93 @@ test("D1 deduplication, webhook and vote isolation", async () => {
       .all()
       .then((r) => r.results),
   ).toEqual([{ who: "My rating", rating: 4, done: 1 }]);
+});
+
+test("regular card votes require the same live Notion page, source and full listing ID", async () => {
+  const DB = (bindings as { DB: D1Database }).DB;
+  await DB.exec(schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim());
+  const env = {
+    TOKEN: "dummy",
+    NOTION: "dummy",
+    NOTION_SOURCE: "d".repeat(32),
+    DB,
+    OWNER_ID: "10",
+    GROUP_SIZE: "2",
+    CHAT: "-4",
+    HOOK: "abc",
+    START: "2020-01-01",
+  };
+  const page = "f".repeat(32);
+  await DB.prepare(
+    "INSERT INTO alerts(listing,page,state,created,message) VALUES(?,?,'sent',0,8)",
+  )
+    .bind("sample:1", page)
+    .run();
+  const live = {
+    properties: {
+      "Listing ID": {
+        rich_text: [{ plain_text: "sample:" }, { plain_text: "1" }],
+      },
+    },
+    id: "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+    parent: { data_source_id: "dddddddd-dddd-dddd-dddd-dddddddddddd" },
+  };
+  const methods: string[] = [];
+  let current: object = live;
+  vi.stubGlobal(
+    "fetch",
+    async (url: string, init: { method: string; body: string }) => {
+      if (url.endsWith("/answerCallbackQuery"))
+        return Response.json({ ok: true });
+      expect(url).toBe("https://api.notion.com/v1/pages/" + page);
+      methods.push(init.method);
+      return Response.json(
+        init.method === "GET" ? current : JSON.parse(init.body),
+      );
+    },
+  );
+  const tap = (update_id: number, message_id = 8) =>
+    vote(env, {
+      update_id,
+      callback_query: {
+        id: "example",
+        data: page + ":4",
+        from: { id: 10 },
+        message: { message_id, chat: { id: -4 } },
+      },
+    });
+  await tap(10, 9);
+  expect(methods).toEqual([]);
+  const invalid = [
+    { archived: true },
+    { in_trash: true },
+    { id: "c".repeat(32) },
+    { parent: undefined },
+    { parent: { data_source_id: "e".repeat(32) } },
+    { properties: {} },
+    {
+      properties: { "Listing ID": { rich_text: [{ plain_text: "other:1" }] } },
+    },
+    {
+      properties: { "Listing ID": { rich_text: [{ plain_text: "sample:2" }] } },
+    },
+  ];
+  for (const [i, change] of invalid.entries()) {
+    current = { ...live, ...change };
+    await tap(11 + i);
+  }
+  expect(methods).toEqual(invalid.map(() => "GET"));
+  expect(
+    await DB.prepare("SELECT 1 FROM votes WHERE page=?").bind(page).first(),
+  ).toBeNull();
+  current = live;
+  await tap(20);
+  expect(methods.slice(-2)).toEqual(["GET", "PATCH"]);
+  expect(
+    await DB.prepare("SELECT rating,done FROM votes WHERE page=?")
+      .bind(page)
+      .first(),
+  ).toEqual({ rating: 4, done: 1 });
 });
 
 const dated =
