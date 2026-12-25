@@ -17,8 +17,8 @@ type Entry = Lead & { batch: string; terminal: string | null };
 const lang = (e: Env) => (e.SEARCH_POLICY?.language === "ru" ? 1 : 0);
 const key = (r: Entry) => r.batch + ":" + r.page;
 
+const normalize = (s: string) => s.replaceAll("-", "").toLowerCase();
 function enabled(e: Env) {
-  const normalize = (s: string) => s.replaceAll("-", "").toLowerCase();
   return (
     e.VERIFICATION_SOURCE &&
     normalize(e.VERIFICATION_SOURCE) !== normalize(e.NOTION_SOURCE)
@@ -109,8 +109,12 @@ export async function isSummary(e: Env, batch: string, message: number) {
 
 type Part = { plain_text: string };
 type QueueRecord = {
+  parent?: { data_source_id?: string };
+  archived?: boolean;
+  in_trash?: boolean;
   properties: {
     Request: { title: Part[] };
+    Batch: { rich_text: Part[] };
     Apartment: { rich_text: Part[] };
     "Listing ID": { rich_text: Part[] };
     State: { select: { name: string } | null };
@@ -118,27 +122,44 @@ type QueueRecord = {
   };
 };
 const plain = (parts: Part[]) => parts.map((p) => p.plain_text).join("");
-const fields = ["Request", "Apartment", "Listing ID", "State", "Result"]
+const fields = [
+  "Request",
+  "Batch",
+  "Apartment",
+  "Listing ID",
+  "State",
+  "Result",
+]
   .map((field) => "filter_properties=" + encodeURIComponent(field))
   .join("&");
 
 async function lookup(e: Env, entries: Entry[]) {
-  const response = await notion<{ results: QueueRecord[]; has_more: boolean }>(
-    e,
-    "data_sources/" + e.VERIFICATION_SOURCE + "/query?" + fields,
-    {
-      filter: {
-        or: entries.map((r) => ({
-          property: "Request",
-          title: { equals: key(r) },
-        })),
-      },
+  const response = await notion<{
+    results: QueueRecord[];
+    has_more: boolean;
+    next_cursor?: string | null;
+  }>(e, "data_sources/" + e.VERIFICATION_SOURCE + "/query?" + fields, {
+    filter: {
+      or: entries.map((r) => ({
+        property: "Request",
+        title: { equals: key(r) },
+      })),
     },
-  );
-  if (response.has_more) throw Error("Ambiguous verification records");
+  });
+  if (
+    response.has_more !== false ||
+    response.next_cursor != null ||
+    !Array.isArray(response.results)
+  )
+    throw Error("Ambiguous verification records");
   const found = new Map<string, QueueRecord["properties"]>();
   const seen = new Set<string>();
-  for (const { properties: p } of response.results) {
+  for (const {
+    properties: p,
+    parent,
+    archived,
+    in_trash,
+  } of response.results) {
     const id = plain(p.Request.title);
     if (seen.has(id)) {
       found.delete(id);
@@ -148,6 +169,12 @@ async function lookup(e: Env, entries: Entry[]) {
     const entry = entries.find((r) => key(r) === id);
     if (
       entry &&
+      !archived &&
+      !in_trash &&
+      (parent === undefined ||
+        normalize(parent?.data_source_id ?? "") ===
+          normalize(e.VERIFICATION_SOURCE!)) &&
+      plain(p.Batch?.rich_text ?? []) === entry.batch &&
       plain(p.Apartment.rich_text) === entry.page &&
       plain(p["Listing ID"].rich_text) === entry.listing
     )

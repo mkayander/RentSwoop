@@ -7,7 +7,8 @@ import {
   type Review,
 } from "@rentswoop/housing/evidence";
 import { rank } from "@rentswoop/housing/ranking";
-import { notion, type Env } from "./transport.ts";
+import type { Env } from "./transport.ts";
+import { readPages } from "./scan-query.ts";
 
 type Source = Pick<Env, "NOTION" | "NOTION_SOURCE" | "VERIFICATION_SOURCE">;
 type RecordPage = Apartment & {
@@ -22,44 +23,17 @@ const fields = [
   "State",
   "Result",
 ];
-async function pages<
-  T extends Apartment & { parent?: { data_source_id?: string } },
->(e: Source, path: string, query: object, expectedSource?: string) {
-  const all: T[] = [];
-  const cursors = new Set<string>();
-  let start_cursor: string | undefined;
-  for (let i = 0; i < 20; i++) {
-    const page: {
-      results: T[];
-      has_more: boolean;
-      next_cursor: string | null;
-    } = await notion(e, path, { ...query, page_size: 100, start_cursor });
-    if (!Array.isArray(page.results) || page.results.length > 100) break;
-    if (
-      expectedSource &&
-      page.results.some(
-        (row) =>
-          row.parent &&
-          normalize(row.parent.data_source_id ?? "") !==
-            normalize(expectedSource),
-      )
-    )
-      break;
-    all.push(...page.results);
-    if (page.has_more === false && !page.next_cursor) return all;
-    if (page.has_more !== true || typeof page.next_cursor !== "string") break;
-    if (!page.next_cursor || cursors.has(page.next_cursor)) break;
-    start_cursor = page.next_cursor;
-    cursors.add(start_cursor);
-  }
-  throw Error("Incomplete queue");
-}
 // Local installs may have the queue bound only as a Worker secret.
 async function discover(e: Source) {
   const candidates = (
-    await pages<Apartment>(e, "search", {
-      filter: { property: "object", value: "data_source" },
-    })
+    await readPages<Apartment>(
+      e,
+      "search",
+      {
+        filter: { property: "object", value: "data_source" },
+      },
+      Error("Incomplete queue"),
+    )
   ).filter((row) => fields.every((field) => row.properties[field]));
   if (candidates.length !== 1) throw Error("Ambiguous queue");
   return candidates[0].id;
@@ -160,10 +134,26 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
   }
   const latest = new Map<string, Review>();
   for (const [key, entries] of history) {
-    for (const [i, { time, review }] of entries.entries()) {
-      if (entries[i - 1]?.time === time || entries[i + 1]?.time === time) {
-        if (entries[i - 1]?.time === time) invalid++;
-        continue;
+    for (let i = 0; i < entries.length;) {
+      const start = i;
+      const { time } = entries[i];
+      let review = entries[i].review;
+      while (entries[i]?.time === time) i++;
+      if (i - start > 1) {
+        // No ordering is trustworthy within a tie. Preserve warnings, but no
+        // prices, routes or resolutions from any of the competing reviews.
+        invalid += i - start - 1;
+        const risks = new Set(
+          entries.slice(start, i).flatMap((entry) => entry.review.risks),
+        );
+        if (!risks.size) continue;
+        review = {
+          at: time,
+          body: "",
+          malformed: true,
+          estimates: {},
+          risks: [...risks].sort(),
+        };
       }
       const previous = latest.get(key);
       latest.set(key, previous ? inheritRisks(review, previous) : review);
@@ -213,10 +203,11 @@ export async function reviewRecords(e: Source) {
   const query = fields
     .map((k) => "filter_properties=" + encodeURIComponent(k))
     .join("&");
-  return pages<RecordPage>(
+  return readPages<RecordPage>(
     e,
     "data_sources/" + source + "/query?" + query,
     {},
+    Error("Incomplete queue"),
     source,
   );
 }

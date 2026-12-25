@@ -120,9 +120,18 @@ function liveProfile(): Profile {
     const profile: Profile = JSON.parse(
       readFileSync("wrangler.live.json", "utf8"),
     ).vars;
+    const verification =
+      process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE;
+    const compact = (id: string) => id.replaceAll("-", "").toLowerCase();
     if (
       typeof profile.NOTION_SOURCE !== "string" ||
       !/^[a-zA-Z0-9-]+$/.test(profile.NOTION_SOURCE) ||
+      !compact(profile.NOTION_SOURCE) ||
+      (verification !== undefined &&
+        (typeof verification !== "string" ||
+          !/^[a-zA-Z0-9-]+$/.test(verification) ||
+          !compact(verification) ||
+          compact(verification) === compact(profile.NOTION_SOURCE))) ||
       (profile.RATING_PROPERTY !== undefined &&
         (typeof profile.RATING_PROPERTY !== "string" ||
           !profile.RATING_PROPERTY.trim() ||

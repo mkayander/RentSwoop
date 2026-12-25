@@ -44,6 +44,10 @@ function mock() {
     timeoutSummary: false,
     memberCount: 2,
     paginated: false,
+    batchOverride: undefined as string | undefined,
+    source: "queue",
+    archived: false,
+    cursor: null as null | string,
   };
   const rich = (value: string) => ({ rich_text: [{ plain_text: value }] });
   vi.stubGlobal(
@@ -79,10 +83,14 @@ function mock() {
         );
         return Response.json({
           has_more: flags.paginated,
+          next_cursor: flags.cursor,
           results: rows
             .filter((r) => keys.includes(r.id))
             .map((r) => ({
+              parent: { data_source_id: flags.source },
+              archived: flags.archived,
               properties: {
+                Batch: rich(flags.batchOverride ?? r.id.split(":")[0]),
                 Request: { title: [{ plain_text: r.id }] },
                 Apartment: rich(r.page),
                 "Listing ID": rich(r.listing),
@@ -315,4 +323,32 @@ test("late synchronization never takes over stale Working or replays a completed
   await reconcile(e);
   expect(rows).toHaveLength(1);
   expect(summaries).toHaveLength(1);
+});
+
+test("only an active row with the original batch and source may complete or display a verification", async () => {
+  const { rows, flags, summaries } = mock();
+  await enqueue(e, [a], "right");
+  await reconcile(e);
+  rows[0].state = "Done";
+  flags.batchOverride = "wrong";
+  await reconcile(e);
+  expect((await progress(e)).queued).toBe(1);
+  flags.batchOverride = undefined;
+  flags.source = "another";
+  await reconcile(e);
+  flags.source = "queue";
+  flags.archived = true;
+  await reconcile(e);
+  flags.archived = false;
+  flags.cursor = "unexpected";
+  await expect(reconcile(e)).rejects.toThrow(/Ambiguous/);
+  expect(summaries).toHaveLength(0);
+  expect((await progress(e)).queued).toBe(1);
+  flags.cursor = null;
+  await reconcile(e);
+  expect(summaries).toHaveLength(1);
+  expect((await results(e, "right", 0)).text).toContain(flags.result);
+  flags.batchOverride = "wrong";
+  expect((await results(e, "right", 0)).text).not.toContain(flags.result);
+  expect(rows).toHaveLength(1);
 });
