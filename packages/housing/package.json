@@ -11,6 +11,7 @@
     "./ranking": "./src/ranking.ts",
     "./terms": "./src/terms.ts",
     "./parking": "./src/parking.ts",
+    "./top": "./src/top.ts",
     "./promising": "./src/promising.ts",
     "./verified": "./src/verified.ts",
     "./observation": "./src/observation.ts",
