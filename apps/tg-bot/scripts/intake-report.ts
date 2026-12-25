@@ -99,7 +99,6 @@ export function intakeReport(data: Ledger) {
         /^[a-z][a-z0-9_-]{0,24}$/.test(e.provider) &&
         typeof e.labeled === "boolean" &&
         Array.isArray(e.cards) &&
-        (e.cards.length > 0 || e.expectedCards !== undefined) &&
         e.cards.length <= 100,
     );
     const received = time(e.received),
@@ -129,6 +128,7 @@ export function intakeReport(data: Ledger) {
           c.position >= 0 &&
           c.position < 100 &&
           !positions.has(c.position) &&
+          typeof c.outcome === "string" &&
           Object.hasOwn(reasons, c.outcome) &&
           reasons[c.outcome].includes(c.reason),
       );
@@ -155,6 +155,10 @@ export function intakeReport(data: Ledger) {
   )) {
     const received = time(e.received),
       processed = time(e.processed);
+    // Any attempt can supply the message total, even in an unordered replay.
+    check(
+      e.cards.length > 0 || messages.get(e.key)?.expectedCards !== undefined,
+    );
     const cards = latest.get(e.key) ?? new Map<number, Card>();
     latest.set(e.key, cards);
     for (const c of e.cards) {
@@ -163,10 +167,14 @@ export function intakeReport(data: Ledger) {
         check(!prior.id || prior.id === c.id);
         retries++;
       }
-      cards.set(c.position, c);
-      if (!c.id) continue;
+      if (!c.id) {
+        cards.set(c.position, c);
+        continue;
+      }
       const id = e.provider + ":" + c.id;
-      const alias = aliases.get(id) ?? id;
+      const confirmed = aliases.get(id);
+      cards.set(c.position, confirmed ? { ...c, unit: confirmed } : c);
+      const alias = confirmed ?? id;
       const unit = units.get(alias) ?? { received };
       unit.received = Math.min(unit.received, received);
       if (c.outcome === "imported") unit.confirmed ??= processed;

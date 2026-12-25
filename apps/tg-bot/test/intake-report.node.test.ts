@@ -357,3 +357,75 @@ test("portal comparison cannot claim completeness for missing or unknown card co
   event.expectedCards = 2;
   expect(intakeReport(data).comparison?.complete).toBe(true);
 });
+
+test("partial replay retains the confirmed unit and message total across attempts", () => {
+  const data = fixture();
+  const original = {
+    ...data.events[0],
+    provider: "yaencontre",
+    expectedCards: 1,
+    cards: [
+      {
+        position: 0,
+        id: "12-345",
+        unit: "privateUnit",
+        outcome: "deferred" as const,
+        reason: "review",
+      },
+    ],
+  };
+  data.inventory = ["yaencontre:12-345"];
+  data.comparison = {
+    end: date(1440),
+    coverage: { yaencontre: "complete" },
+  };
+  data.events = [
+    {
+      ...original,
+      processed: date(8),
+      expectedCards: undefined,
+      labeled: false,
+      cards: [],
+    },
+    {
+      ...original,
+      processed: date(6),
+      cards: [
+        { position: 0, id: "12-345", outcome: "imported", reason: "read_back" },
+      ],
+    },
+    original,
+  ];
+  const result = intakeReport(data);
+  expect(result).toMatchObject({
+    messages: 1,
+    mentions: 1,
+    unique: 1,
+    outcomes: { imported: 1 },
+    cardCoverage: {
+      byProvider: { yaencontre: { unlabeled: { complete: 1, unresolved: 0 } } },
+    },
+    comparison: { homes: 1 },
+  });
+  expect(
+    result.comparison?.portals.find((p) => p.provider === "yaencontre"),
+  ).toMatchObject({
+    mentions: 1,
+    homes: 1,
+    uncertain: 0,
+  });
+  expect(JSON.stringify(result)).not.toMatch(/privateUnit|12-345/);
+  data.events.reverse();
+  expect(intakeReport(data)).toEqual(result);
+  for (const event of data.events) delete event.expectedCards;
+  expect(() => intakeReport(data)).toThrow("Invalid intake ledger");
+});
+
+test("rejects non-string outcomes that would bypass follow-up counts", () => {
+  const data = digest();
+  Object.assign(data.events[0].cards[0], {
+    outcome: ["unmatched"],
+    reason: "parse",
+  });
+  expect(() => intakeReport(data)).toThrow("Invalid intake ledger");
+});
