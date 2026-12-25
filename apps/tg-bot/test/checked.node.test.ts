@@ -340,3 +340,87 @@ test("ready requires evidence beyond publication and never manufactures a move-i
   record.properties.Rating = { number: 1 };
   expect(check().reasons).toEqual({ pass: 1 });
 });
+
+test("confirmed aliases honor stored restrictions and the current page identity", () => {
+  const primary = home("e"),
+    alias = home("f");
+  alias.properties.Pets = { select: { name: "No" } };
+  const check = (
+    link = { ...ref("f"), confirmed: true },
+    risks: string[] = [],
+  ) => {
+    const reviews = new Map<string, Review>([
+      [alias.id, { body: "", at: now, risks, estimates: {}, malformed: false }],
+    ]);
+    return checkedReport(
+      rank([primary, alias], policy, now, "Rating", reviews),
+      readRun(
+        input([
+          { ...sample("e"), terms: { aliases: [link], observations: [] } },
+        ]),
+        now,
+      ),
+      context,
+    );
+  };
+  expect(check().returned).toBe(0);
+  expect(check().unverified?.[0]).toMatchObject({
+    aliasHolds: [{ ...ref("f"), reasons: ["pets_forbidden"] }],
+  });
+  expect(check({ ...ref("f"), confirmed: false }).returned).toBe(1);
+  expect(
+    check({ ...ref("f"), providerId: "other:f", confirmed: true }).reasons,
+  ).toEqual({ alias_identity: 1 });
+  alias.properties.Pets = { select: { name: "Ask" } };
+  expect(check(undefined, ["safety"]).unverified?.[0].contact).toBe(
+    "do_not_contact",
+  );
+  expect(check(undefined, ["contract"]).returned).toBe(0);
+  expect(check(undefined, ["unavailable"]).returned).toBe(1);
+});
+
+test("a later blocked or withdrawn primary supersedes publication, independent of aliases", () => {
+  const earlier = "2026-03-07T09:55:00.000Z";
+  const check = (status: string, observedAt: string, checkedAt: string) => {
+    const observation = {
+      ...sample("e"),
+      observed: checkedAt,
+      terms: {
+        observations: [
+          { ...ref("e"), status, observed: observedAt, location: "feature" },
+        ],
+      },
+    };
+    return checkedReport(
+      rows,
+      readRun({ ...input([observation]), startedAt: earlier }, now),
+      context,
+    );
+  };
+  for (const status of ["withdrawn", "blocked"]) {
+    expect(check(status, observed, earlier)).toMatchObject({
+      returned: 0,
+      unverified: [{ publication: status, publicationAt: observed }],
+    });
+    expect(check(status, observed, observed).returned).toBe(0);
+    expect(check(status, earlier, observed).returned).toBe(1);
+  }
+});
+
+test("partial inventory cannot hide a safety notice or leak details from a missing row", () => {
+  const partial = { ...context, complete: false };
+  const evidence = readRun(
+    input([{ ...sample("e"), notice: "warning", rent: undefined }]),
+    now,
+  );
+  const report = checkedReport([], evidence, partial);
+  expect(report).toMatchObject({
+    shortfall: null,
+    unmatched: 1,
+    reasons: { do_not_contact: 1 },
+    unmatchedWarnings: [ref("e")],
+  });
+  expect(
+    JSON.stringify(checkedReport([], evidence, { ...partial, details: false })),
+  ).not.toContain("demo:");
+});

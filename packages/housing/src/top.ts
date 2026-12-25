@@ -126,6 +126,26 @@ export function assessHome(
   for (const key of ["beds", "layout"])
     if (x.gaps.includes(key)) reasons.add(key);
   if (outcome !== "published") reasons.add(outcome);
+  // Term histories can contain a newer stop for the primary. A copy's
+  // status never changes the publication state of the main listing.
+  let publication = outcome;
+  let publicationAt = s.observed;
+  if (outcome === "published") {
+    for (const check of s.terms?.observations ?? []) {
+      if (
+        check.page !== s.page ||
+        check.providerId !== s.providerId ||
+        check.observed < publicationAt ||
+        (check.status !== "withdrawn" && check.status !== "blocked")
+      )
+        continue;
+      if (check.observed === publicationAt && publication === "withdrawn")
+        continue;
+      publication = check.status;
+      publicationAt = check.observed;
+    }
+    if (publication !== "published") reasons.add("primary_" + publication);
+  }
   if (
     outcome === "ambiguous" &&
     s.status === 200 &&
@@ -196,9 +216,11 @@ export function assessHome(
     storedGaps: x.gaps,
     beds: x.beds,
     area: x.area,
-    publication: outcome,
+    publication,
+    publicationAt,
     availableAtReview: x.available,
-    moveIn: outcome === "published" && s.moveInDate ? s.moveInDate : "unknown",
+    moveIn:
+      publication === "published" && s.moveInDate ? s.moveInDate : "unknown",
     pets,
     lease,
     terms,
