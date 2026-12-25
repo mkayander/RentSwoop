@@ -111,6 +111,45 @@ export function daily(picks: Ranked[], matches: Ranked[], now: number) {
 }
 
 class DiagnosticFailure extends Error {}
+const fallback =
+  "For a read-only check, use the connected Notion view in docs/product/assistant.md.";
+
+function liveProfile(): Profile {
+  try {
+    const profile: Profile = JSON.parse(
+      readFileSync("wrangler.live.json", "utf8"),
+    ).vars;
+    if (
+      typeof profile.NOTION_SOURCE !== "string" ||
+      !/^[a-zA-Z0-9-]+$/.test(profile.NOTION_SOURCE) ||
+      (profile.RATING_PROPERTY !== undefined &&
+        (typeof profile.RATING_PROPERTY !== "string" ||
+          !profile.RATING_PROPERTY.trim() ||
+          isScanProperty(profile.RATING_PROPERTY))) ||
+      (profile.SEARCH_POLICY !== undefined &&
+        (!profile.SEARCH_POLICY ||
+          typeof profile.SEARCH_POLICY !== "object" ||
+          Array.isArray(profile.SEARCH_POLICY))) ||
+      (profile.START !== undefined &&
+        (typeof profile.START !== "string" ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(profile.START) ||
+          new Date(profile.START).toISOString().slice(0, 10) !== profile.START))
+    )
+      throw Error("Invalid profile");
+    const policy = { ...defaultPolicy, ...profile.SEARCH_POLICY };
+    validatePolicy(policy);
+    if (policy.budget <= 0) throw Error("Invalid budget");
+    return profile;
+  } catch (error) {
+    const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT";
+    throw new DiagnosticFailure(
+      (missing ? "Missing" : "Invalid or unreadable") +
+        " live profile. Check the existing wrangler.live.json. " +
+        fallback,
+    );
+  }
+}
+
 export async function assistant(args: string[], now = Date.now()) {
   const {
     values,
@@ -191,7 +230,7 @@ export async function assistant(args: string[], now = Date.now()) {
   let stage = "configuration";
   try {
     const profile: Profile = values.live
-      ? JSON.parse(readFileSync("wrangler.live.json", "utf8")).vars
+      ? liveProfile()
       : { NOTION_SOURCE: "fixture" };
     if (
       values.start !== undefined &&
@@ -202,7 +241,6 @@ export async function assistant(args: string[], now = Date.now()) {
     )
       throw Error("Invalid setup date");
     const baseline = { ...defaultPolicy, ...profile.SEARCH_POLICY };
-    validatePolicy(baseline);
     const policy = { ...baseline };
     if (values["workspace-exception"]) policy.workspaceException = true;
     if (
@@ -232,12 +270,7 @@ export async function assistant(args: string[], now = Date.now()) {
     if (values.budget !== undefined) policy.budget = Number(values.budget);
     validatePolicy(policy);
     const rating = profile.RATING_PROPERTY || "Rating";
-    if (
-      !/^[a-zA-Z0-9-]+$/.test(profile.NOTION_SOURCE || "") ||
-      isScanProperty(rating) ||
-      policy.budget <= 0
-    )
-      throw Error("Invalid profile");
+    if (policy.budget <= 0) throw Error("Invalid budget");
     let snapshot: unknown;
     if (mode === "preview" || (mode === "recheck" && values.file)) {
       if (
@@ -263,9 +296,10 @@ export async function assistant(args: string[], now = Date.now()) {
             process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE,
           NOTION:
             process.env.RENTSWOOP_NOTION?.trim().replace(/^Bearer\s+/i, "") ||
-            credentialStore().load("notion"),
+            credentialStore().load("notion").trim(),
         }
       : undefined;
+    if (source && !source.NOTION) throw Error("Missing token");
     stage = "Notion inventory";
     let incomplete = false;
     const rows = source
@@ -516,6 +550,16 @@ export async function assistant(args: string[], now = Date.now()) {
       queue: evidence
         ? {
             status: evidence.status,
+            states: evidence.status === "ok" ? evidence.states : null,
+            invalidKeys: evidence.status === "ok" ? evidence.invalidKeys : null,
+            emptyResults:
+              evidence.status === "ok" ? evidence.emptyResults : null,
+            submissions: "unknown",
+            diagnostic:
+              evidence.status === "unavailable"
+                ? "Verification queue unavailable. Open requests are unknown. " +
+                  fallback
+                : undefined,
             formats: evidence.formats,
             total: evidence.status === "ok" ? evidence.total : null,
             pending: evidence.status === "ok" ? evidence.pending : null,
@@ -590,9 +634,20 @@ export async function assistant(args: string[], now = Date.now()) {
           }),
     };
   } catch (error) {
+    if (error instanceof DiagnosticFailure) throw error;
+    if (stage === "Notion credentials")
+      throw new DiagnosticFailure(
+        "Notion credentials unavailable. Check RENTSWOOP_NOTION or the encrypted cache. " +
+          fallback,
+      );
     if (mode === "status" && error instanceof IncompleteInventory)
       throw new DiagnosticFailure(
-        "Incomplete report. Notion inventory pagination failed.",
+        "Incomplete report. Notion inventory pagination failed. " + fallback,
+      );
+    if (mode === "status" && stage === "Notion inventory")
+      throw new DiagnosticFailure(
+        "Unable to read Notion inventory. Check source access and connectivity. " +
+          fallback,
       );
     if (mode === "doctor")
       throw new DiagnosticFailure("Unable to check " + stage + ".");
