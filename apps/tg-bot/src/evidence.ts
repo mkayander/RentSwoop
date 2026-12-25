@@ -22,7 +22,9 @@ const fields = [
   "State",
   "Result",
 ];
-async function pages<T>(e: Source, path: string, query: object) {
+async function pages<
+  T extends Apartment & { parent?: { data_source_id?: string } },
+>(e: Source, path: string, query: object, expectedSource?: string) {
   const all: T[] = [];
   const cursors = new Set<string>();
   let start_cursor: string | undefined;
@@ -33,6 +35,16 @@ async function pages<T>(e: Source, path: string, query: object) {
       next_cursor: string | null;
     } = await notion(e, path, { ...query, page_size: 100, start_cursor });
     if (!Array.isArray(page.results) || page.results.length > 100) break;
+    if (
+      expectedSource &&
+      page.results.some(
+        (row) =>
+          row.parent &&
+          normalize(row.parent.data_source_id ?? "") !==
+            normalize(expectedSource),
+      )
+    )
+      break;
     all.push(...page.results);
     if (page.has_more === false && !page.next_cursor) return all;
     if (page.has_more !== true || typeof page.next_cursor !== "string") break;
@@ -55,6 +67,17 @@ async function discover(e: Source) {
 const plain = (parts?: { plain_text: string }[]) =>
   parts?.map((p) => p.plain_text).join("") ?? "";
 export function collect(rows: Apartment[], records: RecordPage[], now: number) {
+  const states = {
+    Queued: 0,
+    Working: 0,
+    Done: 0,
+    Blocked: 0,
+    Manual: 0,
+    Failed: 0,
+    Expired: 0,
+  };
+  let invalidKeys = 0,
+    emptyResults = 0;
   const formats = { legacy: 0, rs1: 0, rs2: 0, malformed: 0, missing: 0 };
   const reviews = new Map<string, Review>();
   // Index once for the scan, including inventory pages not yet fetched.
@@ -80,12 +103,25 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
     const target = inventory.get(page);
     const time = Date.parse(row.created_time);
     const body = plain(p.Result?.rich_text).trim();
+    // Report observed states separately from valid requests usable for ranking.
+    if (state && Object.hasOwn(states, state)) {
+      states[state as keyof typeof states]++;
+      if (state !== "Queued" && state !== "Working" && !body) emptyResults++;
+    }
     if (
       !/^[a-f0-9]{32}$/.test(page) ||
       !id.trim() ||
       !/^[a-zA-Z0-9]{1,48}$/.test(batch) ||
       request(row) !== batch + ":" + page ||
       counts.get(request(row)) !== 1 ||
+      (target &&
+        plain(target.properties["Listing ID"]?.rich_text).trim() !== id)
+    ) {
+      invalidKeys++;
+      invalid++;
+      continue;
+    }
+    if (
       !Number.isFinite(time) ||
       !/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z)?$/.test(
         row.created_time,
@@ -93,9 +129,7 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
       new Date(time).toISOString().slice(0, 10) !==
         row.created_time.slice(0, 10) ||
       time > now ||
-      time < 0 ||
-      (target &&
-        plain(target.properties["Listing ID"]?.rich_text).trim() !== id)
+      time < 0
     ) {
       invalid++;
       continue;
@@ -161,6 +195,9 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
     reason,
     busy,
     formats,
+    states,
+    invalidKeys,
+    emptyResults,
     total: records.length,
     pending,
     invalid,
@@ -176,7 +213,12 @@ export async function reviewRecords(e: Source) {
   const query = fields
     .map((k) => "filter_properties=" + encodeURIComponent(k))
     .join("&");
-  return pages<RecordPage>(e, "data_sources/" + source + "/query?" + query, {});
+  return pages<RecordPage>(
+    e,
+    "data_sources/" + source + "/query?" + query,
+    {},
+    source,
+  );
 }
 export async function loadEvidence(
   e: Source,

@@ -13,6 +13,12 @@ Use the configured Linux checkout (`RENTSWOOP_HOME`, otherwise `~/projects/rents
 
 Run `pnpm assistant status --live` for current counts. The default without `--live` is fictional. If live access fails, report it and use connected Notion views if available. Never pass off fixture data as real. For private analysis, consume `--live --details` JSON in memory, projecting only the fields needed for the user's answer. Match by unique Listing ID, never by position across refreshes. Use argument arrays for external IDs. See `docs/product/assistant.md` in the checkout for flags and scoring rules.
 
+## Read-only queue fallback
+
+When explicitly asked about queue work and live status cannot read it, follow the connected Notion view fallback in `docs/product/assistant.md`. Never initialize an installation or use demo data. Stop exhausted SQL or rows requests until reset. Check the Verification Queue schema and confirm the unfiltered saved view belongs to that source. Use view mode with only Request, Batch, Apartment, Listing ID, State and Result. Keep the same active scope and order, following fresh cursors for up to 20 pages of 100 rows in 15 minutes. A missing, repeated or inconsistent cursor, scope drift or any incomplete traversal means unknown. Discard partial counts.
+
+Report Queued and Working separately from terminal states and from Pending or Blocked inventory. Flag invalid or duplicate request keys and empty terminal results for reconciliation. If the upstream D1 ledger is inaccessible, submissions missing from Notion and delivery remain unknown. Never claim work, edit records or send notifications during a status check.
+
 ## Choose operations
 
 - **Promising alerts** or “Какие варианты стоит посмотреть раньше?” Use `pnpm assistant promising --live` for incremental counts. Private details require one exact ID. See docs/product/promising.md for cutoff, floor, cap and `--workspace-exception`. Distinguish provisional Fit from alert eligibility and delivery. A two-bedroom upstream filter hides exceptions.

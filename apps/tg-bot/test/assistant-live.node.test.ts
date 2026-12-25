@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { URL, fileURLToPath } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
 import { defaultPolicy } from "@rentswoop/housing";
 import { shortlist } from "@rentswoop/housing/ranking";
@@ -20,6 +25,180 @@ vi.mock("../scripts/wrangler.ts", () => ({
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+test("live status exits before network on local failures and redacts every stage", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "private-status-"));
+  const run = (withToken = true) => {
+    const mock =
+      'globalThis.fetch = () => { console.log("fetch"); throw Error("private-exception") }';
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript," + encodeURIComponent(mock),
+        fileURLToPath(new URL("../scripts/assistant.ts", import.meta.url)),
+        "status",
+        "--live",
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: {
+          XDG_CONFIG_HOME: cwd,
+          RENTSWOOP_NOTION: withToken ? "private-token" : "",
+        },
+      },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("connected Notion view");
+    expect(result.stderr + result.stdout).not.toMatch(
+      /private|ENOENT|SyntaxError/,
+    );
+    return result;
+  };
+  try {
+    const file = join(cwd, "wrangler.live.json");
+    const missing = run();
+    expect(missing.stderr).toContain("Missing live profile");
+    expect(missing.stderr).toContain("wrangler.live.json");
+    expect(missing.stdout).toBe("");
+    for (const invalid of [
+      "private-malformed",
+      JSON.stringify({ vars: { NOTION_SOURCE: "private/source" } }),
+    ]) {
+      await writeFile(file, invalid);
+      const bad = run();
+      expect(bad.stderr).toContain("Invalid or unreadable live profile");
+      expect(bad.stdout).toBe("");
+    }
+    await writeFile(
+      file,
+      JSON.stringify({ vars: { NOTION_SOURCE: "private-source" } }),
+    );
+    const credentials = run(false);
+    expect(credentials.stderr).toContain("Notion credentials unavailable");
+    expect(credentials.stdout).toBe("");
+    const inventory = run();
+    expect(inventory.stderr).toContain("Unable to read Notion inventory");
+    expect(inventory.stdout.trim()).toBe("fetch");
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test("two-page queue distinguishes zero open work from recovery and unknown coverage", async () => {
+  vi.stubEnv("RENTSWOOP_NOTION", "private-token");
+  vi.stubEnv("VERIFICATION_SOURCE", "queue");
+  const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
+  const home = (letter: string, check: string) => ({
+    id: letter.repeat(32),
+    properties: {
+      Stage: { select: { name: "New" } },
+      Check: { select: { name: check } },
+      "Listing ID": rich("private:" + letter),
+      "First seen": { date: { start: "2026-03-06" } },
+    },
+  });
+  const request = (letter: string, state: string, result = "") => ({
+    created_time: "2026-03-06",
+    parent: { data_source_id: "queue" },
+    properties: {
+      Request: { title: [{ plain_text: "batch:" + letter.repeat(32) }] },
+      Batch: rich("batch"),
+      Apartment: rich(letter.repeat(32)),
+      "Listing ID": rich("private:" + letter),
+      State: { select: { name: state } },
+      Result: rich(result),
+    },
+  });
+  const read = async (second: object) => {
+    const fetch = vi
+      .fn<(url: string, init: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [home("a", "Pending"), home("b", "Blocked")],
+          has_more: false,
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [request("a", "Done", "private-result")],
+          has_more: true,
+          next_cursor: "private-cursor",
+        }),
+      )
+      .mockResolvedValueOnce(Response.json(second));
+    vi.stubGlobal("fetch", fetch);
+    const status = await assistant(
+      ["status", "--live"],
+      Date.parse("2026-03-07"),
+    );
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(
+      new URL(fetch.mock.calls[1][0]).searchParams.getAll("filter_properties"),
+    ).toEqual([
+      "Request",
+      "Batch",
+      "Apartment",
+      "Listing ID",
+      "State",
+      "Result",
+    ]);
+    expect(JSON.parse(fetch.mock.calls[2][1].body as string)).toEqual({
+      start_cursor: "private-cursor",
+      page_size: 100,
+    });
+    expect(status.recovery).toMatchObject({ pending: 1, blocked: 1 });
+    expect(JSON.stringify(status)).not.toContain("private");
+    return status.queue;
+  };
+  const terminal = [request("b", "Blocked", "private-note")];
+  expect(await read({ results: terminal, has_more: false })).toMatchObject({
+    status: "ok",
+    total: 2,
+    pending: 0,
+    states: { Queued: 0, Working: 0, Done: 1, Blocked: 1 },
+    invalidKeys: 0,
+    emptyResults: 0,
+    submissions: "unknown",
+  });
+  for (const broken of [
+    { results: terminal, has_more: true, next_cursor: null },
+    { results: terminal, has_more: true, next_cursor: "private-cursor" },
+    {
+      results: [
+        { ...terminal[0], parent: { data_source_id: "private-other" } },
+      ],
+      has_more: false,
+    },
+  ]) {
+    expect(await read(broken)).toMatchObject({
+      status: "unavailable",
+      total: null,
+      pending: null,
+      states: null,
+      invalidKeys: null,
+      emptyResults: null,
+      diagnostic: expect.stringContaining("Open requests are unknown"),
+    });
+  }
+  expect(
+    await read({
+      results: [
+        request("b", "Queued"),
+        request("c", "Working"),
+        request("d", "Manual"),
+        request("x", "Done", "text"),
+      ],
+      has_more: false,
+    }),
+  ).toMatchObject({
+    states: { Queued: 1, Working: 1 },
+    pending: 2,
+    invalidKeys: 1,
+    emptyResults: 1,
+  });
 });
 
 test("CLI and Worker share risk-adjusted scoring and keep review text private", async () => {
