@@ -1,5 +1,6 @@
 import { recoveryReport } from "./preview-metrics.ts";
 import { checkedReport, readRun } from "./checked.ts";
+import { HistoryError } from "./recheck-history.ts";
 import { recheck } from "./recheck.ts";
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -305,7 +306,9 @@ export async function assistant(args: string[], now = Date.now()) {
                     "beach-minutes",
                     "workspace-exception",
                   ]
-                : ["start"]),
+                : mode === "recheck"
+                  ? ["limit"]
+                  : ["start"]),
             ].includes(key),
         )
       )
@@ -723,7 +726,7 @@ if (
       process.exitCode = 1;
   } catch (error) {
     console.error(
-      error instanceof DiagnosticFailure
+      error instanceof DiagnosticFailure || error instanceof HistoryError
         ? error.message
         : "Check command, unique IDs, local profile, cached Notion access and connectivity. See docs/product/assistant.md.",
     );

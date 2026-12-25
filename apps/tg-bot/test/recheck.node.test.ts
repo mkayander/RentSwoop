@@ -90,3 +90,155 @@ test("CLI withholds references by default", async () => {
     (await assistant(["recheck", "--details"], now)).recheck?.plan,
   ).toHaveLength(1);
 });
+
+const instant = (seconds: number) =>
+  new Date(now + seconds * 1000).toISOString();
+const detail = (seconds: number, patch = {}) => ({
+  page: "a".repeat(32),
+  providerId: "demo:a",
+  observedId: "demo:a",
+  observed: instant(seconds),
+  status: 200,
+  destination: "detail",
+  rent: 1200,
+  areaMatches: true,
+  layoutMatches: true,
+  rental: true,
+  ...patch,
+});
+const review = (
+  seconds: number,
+  previous?: unknown,
+  observations: unknown[] = [],
+  complete = true,
+) =>
+  recheck(rows, since, now + seconds * 1000, new Set(), complete, 8, true, {
+    previous,
+    observations,
+  });
+const first429 = detail(0, { status: 429, retryAfterSeconds: 300 });
+const due = (s: number, previous: unknown) =>
+  review(s, previous).plan?.some((p) => p.providerId === "demo:a");
+
+test("retry deadlines belong to the exact key, and survive replay and omitted or reset counters", () => {
+  const first = review(0, undefined, [first429]);
+  expect(first.findings).toMatchObject([
+    { retryAfter: now + 300000, access: { attempt: 1 } },
+  ]);
+  expect(review(1, first, [first429])).toMatchObject({
+    reviewed: 0,
+    premature: 0,
+    changes: { open: 1 },
+  });
+  for (const s of [1, 299]) {
+    expect(review(s, first, [detail(s)])).toMatchObject({
+      reviewed: 0,
+      premature: 1,
+      changes: { resolved: 0 },
+      backlog: 7,
+    });
+    expect(due(s, first)).toBe(false);
+  }
+  expect(due(300, first)).toBe(true);
+  expect(review(300, first, [detail(300)])).toMatchObject({
+    changes: { resolved: 1 },
+    findings: [{ kind: "published" }],
+  });
+  for (const attempt of [undefined, 1, 2]) {
+    const second = review(300, first, [detail(300, { attempt, status: 503 })]);
+    expect(second.findings).toMatchObject([
+      { access: { attempt: 2 }, next: "stop_manual_review" },
+    ]);
+    expect(due(360, second)).toBe(false);
+    expect(review(361, second, [detail(361)]).changes.resolved).toBe(0);
+  }
+  const short = review(0, undefined, [
+    detail(0, { status: 0, retryAfterSeconds: 1 }),
+  ]);
+  expect(due(59, short)).toBe(false);
+  expect(due(60, short)).toBe(true);
+  expect(() => review(-1, first)).toThrow("Invalid previous report");
+  expect(() => review(0, first, [detail(1)])).toThrow("Invalid observation");
+  const other = { ...rows.find((x) => x.id === "demo:a")!, id: "other:a" };
+  expect(
+    recheck([other], since, now, new Set(), true, 1, true, { previous: first })
+      .plan,
+  ).toMatchObject([{ providerId: "other:a" }]);
+});
+
+test("inconclusive stops never infer withdrawal or erase material evidence", () => {
+  for (const [patch, kind] of [
+    [{ status: 403 }, "blocked"],
+    [{ status: 401 }, "blocked"],
+    [{ destination: "challenge" }, "blocked"],
+    [{ destination: "search" }, "redirect"],
+    [{ destination: "copy" }, "copy"],
+    [{ status: 404 }, "ambiguous"],
+  ] as const) {
+    const first = review(0, undefined, [detail(0, patch)]);
+    expect(first.findings).toMatchObject([
+      { kind, next: "stop_manual_review" },
+    ]);
+    expect(review(1, first, [detail(1)])).toMatchObject({
+      reviewed: 0,
+      changes: { open: 1, resolved: 0 },
+    });
+    expect(due(86401, first)).toBe(false);
+  }
+  const terms = review(0, undefined, [detail(0, { rent: 1400 })]);
+  const later = review(1, terms, [detail(1, { status: 429 })]);
+  expect(later.findings).toMatchObject([
+    { kind: "terms", access: { attempt: 1 } },
+  ]);
+  const second = review(61, later, [detail(61, { status: 408 })]);
+  expect(second.findings).toMatchObject([
+    { kind: "terms", access: { attempt: 2 } },
+  ]);
+  expect(due(121, second)).toBe(false);
+});
+
+test("partial coverage and cooldowns cannot discard safety, including for a missing page", () => {
+  const first = review(0, undefined, [first429]);
+  const warning = detail(1, { rent: undefined, notice: "warning" });
+  const partial = recheck([], since, now + 1000, new Set(), false, 1, true, {
+    previous: first,
+    observations: [warning],
+  });
+  expect(partial).toMatchObject({
+    do_not_contact: 1,
+    findings: [{ next: "do_not_contact" }],
+  });
+  const blocked = review(2, partial, [detail(2, { status: 403 })]);
+  expect(blocked.recovery).toMatchObject([
+    { next: "do_not_contact", reason: "http_403" },
+  ]);
+  expect(review(300, blocked, [detail(300)])).toMatchObject({
+    do_not_contact: 1,
+    changes: { resolved: 0 },
+  });
+});
+
+test("unversioned detailed reports preserve stops and partial reads preserve attempt bounds", () => {
+  const first = review(0, undefined, [first429]);
+  const legacy = {
+    ...first,
+    historyVersion: undefined,
+    findings: first.findings!.map((f) => ({
+      ...f,
+      access: undefined,
+      next: "respect_backoff",
+    })),
+  };
+  expect(due(299, legacy)).toBe(false);
+  const partial = review(300, legacy, [detail(300, { status: 503 })], false);
+  expect(partial.findings).toMatchObject([
+    { next: "stop_manual_review", access: { attempt: 2 } },
+  ]);
+  expect(due(360, partial)).toBe(false);
+  expect(() =>
+    review(300, {
+      ...first,
+      findings: [{ ...first.findings![0], next: "do_not_contact" }],
+    }),
+  ).toThrow("Invalid previous report");
+});

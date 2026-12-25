@@ -5,13 +5,31 @@ import { classifyObservation } from "@rentswoop/housing/observation";
 import { verifiedWindow } from "@rentswoop/housing/verified";
 import { listingMedia } from "../src/listing-media.ts";
 import { validateObservation } from "./recheck.ts";
+import { accessHold, key, readHistory } from "./recheck-history.ts";
+import { alternatives, blockedHome, recoverySummary } from "./blocked.ts";
 
-type Run = { version: 1; startedAt: string; observations: CheckSample[] };
+type Run = {
+  version: 1;
+  startedAt: string;
+  observations: CheckSample[];
+  previous?: unknown;
+  alternatives?: unknown;
+};
 export function readRun(input: unknown, now: number) {
   const run = input as Run;
   const start = Date.parse(run?.startedAt);
   if (
     run?.version !== 1 ||
+    Object.keys(run).some(
+      (k) =>
+        ![
+          "version",
+          "observations",
+          "startedAt",
+          "previous",
+          "alternatives",
+        ].includes(k),
+    ) ||
     !Number.isFinite(start) ||
     new Date(start).toISOString() !== run.startedAt ||
     start > now ||
@@ -70,7 +88,12 @@ export function readRun(input: unknown, now: number) {
       ids.add(ref.providerId);
     }
   }
-  return run;
+  return {
+    startedAt: run.startedAt,
+    observations: run.observations,
+    prior: readHistory(run.previous, now),
+    ...alternatives(run.alternatives, now),
+  };
 }
 
 type Context = {
@@ -84,7 +107,11 @@ type Context = {
   complete: boolean;
   busy: Set<string>;
 };
-export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
+export function checkedReport(
+  rows: Ranked[],
+  run: ReturnType<typeof readRun>,
+  ctx: Context,
+) {
   const { now, since, policy, limit, details, complete } = ctx;
   const samples = new Map(run.observations.map((s) => [s.page, s]));
   const byPage = new Map<string, Ranked>();
@@ -97,6 +124,21 @@ export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
     byListing.set(x.id, x);
   }
   const results = [];
+  const recovery = [];
+  const warnings = new Map(
+    [...run.prior]
+      .filter(([, f]) => f.priority === 0)
+      .map(([id, { page, providerId }]) => [id, { page, providerId }]),
+  );
+  for (const s of run.observations)
+    if (classifyObservation(s).outcome === "suspicious")
+      warnings.set(key(s), { page: s.page, providerId: s.providerId });
+  for (const [alias, id] of run.aliases) {
+    if (warnings.has(alias)) {
+      const { page, providerId } = run.groups.get(id)![0];
+      warnings.set(id, { page, providerId });
+    }
+  }
   // Iterate the refreshed ranking, never zip it with a previous plan.
   for (const x of rows) {
     const page = x.row.id.replaceAll("-", "").toLowerCase();
@@ -105,6 +147,12 @@ export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
     if (duplicates.has(page) || x.blockers.includes("duplicate"))
       throw Error("Ambiguous home");
     const holds: string[] = [];
+    const id = key(s);
+    const access = run.prior.get(id)?.access;
+    const stop = accessHold(access, Date.parse(s.observed));
+    if (stop) holds.push(stop);
+    if (run.aliases.has(id)) holds.push("confirmed_alias");
+    if (warnings.delete(id)) holds.push("safety");
     // A withdrawn copy does not withdraw the primary. Confirmed copies
     // can still carry household restrictions or an outstanding safety hold.
     const aliasHolds = (s.terms?.aliases ?? []).flatMap(
@@ -112,6 +160,7 @@ export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
         if (!confirmed) return [];
         const other = byPage.get(page);
         const reasons: string[] = [];
+        if (warnings.delete(key({ page, providerId }))) reasons.push("safety");
         if (
           duplicates.has(page) ||
           other !== byListing.get(providerId) ||
@@ -146,6 +195,28 @@ export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
     if (ctx.busy.has(page)) holds.push("review_in_progress");
     if (!complete) holds.push("incomplete_coverage");
     const result = assessHome(x, s, policy, now, holds);
+    if (
+      result.publication === "blocked" ||
+      x.check === "Blocked" ||
+      stop === "blocked"
+    ) {
+      const status = stop === "blocked" ? access?.status : s.status;
+      const reason =
+        status === 401 || status === 403
+          ? "http_" + status
+          : s.destination === "challenge" || stop === "blocked"
+            ? "challenge"
+            : "stored_block";
+      recovery.push(
+        blockedHome(
+          x,
+          reason,
+          result.contact === "do_not_contact",
+          now,
+          run.groups.get(id),
+        ),
+      );
+    }
     results.push({ ...result, url, aliasHolds });
     samples.delete(page);
   }
@@ -154,9 +225,7 @@ export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
   const ranked = qualifying.slice(0, limit);
   const borderline = results.filter((x) => x.group === "borderline");
   const unverified = results.filter((x) => x.group === "unverified");
-  const unmatchedWarnings = [...samples.values()]
-    .filter((s) => classifyObservation(s).outcome === "suspicious")
-    .map(({ page, providerId }) => ({ page, providerId }));
+  const unmatchedWarnings = [...warnings.values()];
   const reasons: Record<string, number> = {};
   if (unmatchedWarnings.length)
     reasons.do_not_contact = unmatchedWarnings.length;
@@ -179,6 +248,7 @@ export function checkedReport(rows: Ranked[], run: Run, ctx: Context) {
     borderlineCount: borderline.length,
     unverifiedCount: unverified.length,
     reasons,
+    ...recoverySummary(recovery, details),
     ...(details ? { ranked, borderline, unverified, unmatchedWarnings } : {}),
   };
 }
