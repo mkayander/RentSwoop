@@ -182,3 +182,178 @@ test("counts distinct portals, late enrichment, ties and gaps without leaking al
   ledger.comparison.days = -1;
   expect(() => intakeReport(ledger)).toThrow("Invalid window");
 });
+
+function digest(): Ledger {
+  const data = fixture();
+  const [a, b] = data.events;
+  data.events = [
+    {
+      ...a,
+      expectedCards: 3,
+      cards: [a.cards[0], { ...b.cards[0], position: 2 }],
+    },
+  ];
+  return data;
+}
+
+test("labeled interior gaps remain visible until a partial retry supplies the decision", () => {
+  const data = digest();
+  expect(intakeReport(data)).toMatchObject({
+    mentions: 2,
+    missing: 0,
+    unresolved: {},
+    cardCoverage: {
+      status: "incomplete",
+      missingDecisions: 1,
+      byProvider: {
+        sample: {
+          labeled: { incomplete: 1, missingDecisions: 1, unresolved: 0 },
+        },
+      },
+    },
+  });
+  const first = data.events[0];
+  data.events.unshift({
+    ...first,
+    expectedCards: undefined,
+    processed: date(5),
+    cards: [{ position: 1, outcome: "rejected", reason: "seasonal" }],
+  });
+  expect(intakeReport(data)).toMatchObject({
+    messages: 1,
+    mentions: 3,
+    unique: 2,
+    outcomes: { imported: 2, rejected: 1 },
+    cardCoverage: {
+      status: "complete",
+      complete: 1,
+      missingDecisions: 0,
+      unresolved: 0,
+    },
+  });
+});
+
+test("separates missing trailing decisions from follow-up for both label states", () => {
+  const data = digest();
+  const first = data.events[0];
+  first.cards[1] = { position: 1, outcome: "unmatched", reason: "parse" };
+  data.events.push(
+    {
+      ...first,
+      key: "next",
+      labeled: false,
+      cards: [
+        { position: 0, outcome: "deferred", reason: "review" },
+        { position: 1, outcome: "rejected", reason: "policy" },
+      ],
+    },
+    { ...first, key: "empty", provider: "another", labeled: false, cards: [] },
+  );
+  expect(intakeReport(data)).toMatchObject({
+    mentions: 4,
+    missing: 0,
+    unresolved: { sample: 2 },
+    cardCoverage: {
+      status: "incomplete",
+      incomplete: 3,
+      missingDecisions: 5,
+      unresolved: 2,
+      byProvider: {
+        sample: {
+          labeled: {
+            missingDecisions: 1,
+            unresolved: 1,
+            unresolvedOutcomes: { unmatched: 1 },
+          },
+          unlabeled: {
+            missingDecisions: 1,
+            unresolved: 1,
+            unresolvedOutcomes: { deferred: 1 },
+          },
+        },
+        another: { unlabeled: { missingDecisions: 3, unresolved: 0 } },
+      },
+    },
+  });
+});
+
+test("legacy positions can prove gaps but cannot prove complete coverage", () => {
+  const data = digest();
+  const first = data.events[0];
+  delete first.expectedCards;
+  expect(intakeReport(data).cardCoverage).toMatchObject({
+    status: "incomplete",
+    missingDecisions: 1,
+  });
+  first.cards[1].position = 1;
+  expect(intakeReport(data).cardCoverage).toMatchObject({
+    status: "unknown",
+    unknown: 1,
+    missingDecisions: 0,
+  });
+  data.events.push({
+    ...first,
+    expectedCards: 2,
+    processed: date(5),
+    labeled: false,
+    cards: [{ position: 1, id: "2", outcome: "deferred", reason: "review" }],
+  });
+  expect(intakeReport(data)).toMatchObject({
+    mentions: 2,
+    retries: 1,
+    outcomes: { imported: 1, deferred: 1 },
+    cardCoverage: {
+      status: "complete",
+      byProvider: { sample: { unlabeled: { complete: 1, unresolved: 1 } } },
+    },
+  });
+});
+
+test("rejects inconsistent counts and positions even when a total arrives on retry", () => {
+  const data = digest();
+  const first = data.events[0];
+  for (const n of [-1, 0, 2, 2.5, 101]) {
+    first.expectedCards = n;
+    expect(() => intakeReport(data)).toThrow("Invalid intake ledger");
+  }
+  first.expectedCards = 3;
+  for (const position of [-1, 0, 0.5, 3]) {
+    first.cards[1].position = position;
+    expect(() => intakeReport(data)).toThrow("Invalid intake ledger");
+  }
+  first.cards[1].position = 2;
+  const retry = {
+    ...first,
+    processed: date(8),
+    expectedCards: 4,
+    cards: [first.cards[0]],
+  };
+  data.events.push(retry);
+  expect(() => intakeReport(data)).toThrow("Invalid intake ledger");
+  delete first.expectedCards;
+  retry.expectedCards = 2;
+  expect(() => intakeReport(data)).toThrow("Invalid intake ledger");
+});
+
+test("portal comparison cannot claim completeness for missing or unknown card coverage", () => {
+  const data = digest();
+  data.comparison = {
+    end: date(1440),
+    coverage: {
+      idealista: "complete",
+      fotocasa: "complete",
+      habitaclia: "complete",
+      yaencontre: "complete",
+    },
+  };
+  const event = data.events[0];
+  event.provider = "yaencontre";
+  event.cards[1].unit = "uniqueB";
+  data.inventory = ["yaencontre:1", "yaencontre:2"];
+  expect(intakeReport(data).comparison?.complete).toBe(false);
+  event.cards[1].position = 1;
+  delete event.expectedCards;
+  expect(intakeReport(data).comparison?.complete).toBe(false);
+  event.expectedCards = 2;
+  expect(intakeReport(data).comparison?.complete).toBe(true);
+});
