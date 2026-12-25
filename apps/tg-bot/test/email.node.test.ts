@@ -201,6 +201,8 @@ test("rejects unverified Promo IDs in intake and listing links", () => {
 
 test("keeps unparseable and conflicting cards without following or exposing links", () => {
   const broken = [
+    null,
+    [ordinary],
     promoA.replace("https:", "http:"),
     promoA.replace(".com/", ".com.example/"),
     promoA.replace("/piso/", "/piso/../piso/"),
@@ -214,8 +216,15 @@ test("keeps unparseable and conflicting cards without following or exposing link
     { kind: "property", links: [] },
     { kind: "property", links: [ordinary, promoB] },
     { kind: "property", links: [ordinary, base + "22"] },
+    {
+      kind: "property",
+      links: [
+        ordinary,
+        "https://www.habitaclia.com/alquiler/piso/centro/example/aaaaaaaa-1111-4111-8111-111111111111/d",
+      ],
+    },
   ]);
-  expect(result.expectedCards).toBe(broken.length + 3);
+  expect(result.expectedCards).toBe(broken.length + 4);
   for (const [position, card] of result.cards.entries())
     expect(card).toEqual({
       position,

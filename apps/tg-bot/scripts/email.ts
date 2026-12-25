@@ -26,7 +26,7 @@ const promo =
 export function yaencontreDigest(
   blocks: readonly {
     kind: "property" | "navigation";
-    links: readonly string[];
+    links: readonly unknown[];
   }[],
 ) {
   const properties = blocks.filter((block) => block.kind === "property");
@@ -35,10 +35,11 @@ export function yaencontreDigest(
     const ids = new Set<string>();
     let ambiguous = false;
     for (const link of links) {
+      if (typeof link !== "string") continue;
       const detail = rentalDetail(link);
       if (detail?.provider === "yaencontre")
         ids.add(detail.listing.split(":")[1]);
-      else if (promo.test(link)) ambiguous = true;
+      else if (detail || promo.test(link)) ambiguous = true;
     }
     if (ambiguous || ids.size > 1)
       return { position, outcome: "unmatched", reason: "identity" } as const;
