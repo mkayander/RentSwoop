@@ -9,6 +9,8 @@
     "./review": "./src/review.ts",
     "./evidence": "./src/evidence.ts",
     "./ranking": "./src/ranking.ts",
+    "./terms": "./src/terms.ts",
+    "./parking": "./src/parking.ts",
     "./promising": "./src/promising.ts",
     "./verified": "./src/verified.ts",
     "./observation": "./src/observation.ts",
