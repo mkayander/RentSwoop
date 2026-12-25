@@ -162,35 +162,36 @@ export async function vote(
   )
     return;
   const [, page, rating] = m;
-  const match = await e.DB.prepare(
-    "SELECT page FROM alerts WHERE page=? AND message=? AND state='sent'",
+  let delivery = await e.DB.prepare(
+    "SELECT listing FROM alerts WHERE page=? AND message=? AND state='sent'",
   )
     .bind(page, q.message.message_id)
-    .first();
-  if (!match) {
-    if (!e.PROMISING) return;
-    const delivery = await e.DB.prepare(
+    .first<{ listing: string }>();
+  if (!delivery && e.PROMISING) {
+    delivery = await e.DB.prepare(
       "SELECT listing FROM promising_alerts WHERE page=? AND message=? AND state='sent' AND room=?",
     )
       .bind(page, q.message.message_id, e.CHAT)
       .first<{ listing: string }>();
-    if (!delivery) return;
-    const current = await notion<
-      Apartment & { parent?: { data_source_id?: string } }
-    >(e, "pages/" + page, undefined, "GET");
-    if (
-      current.archived ||
-      current.in_trash ||
-      current.id.replaceAll("-", "") !== page ||
-      current.parent?.data_source_id?.replaceAll("-", "") !==
-        e.NOTION_SOURCE.replaceAll("-", "") ||
-      current.properties["Listing ID"]?.rich_text
-        ?.map((t) => t.plain_text)
-        .join("")
-        .trim() !== delivery.listing
-    )
-      return;
   }
+  if (!delivery?.listing) return;
+  // A delivered card can outlive its listing or a move to a different source.
+  const current = await notion<
+    Apartment & { parent?: { data_source_id?: string } }
+  >(e, "pages/" + page, undefined, "GET");
+  const compact = (id: string) => id.replaceAll("-", "").toLowerCase();
+  if (
+    current.archived ||
+    current.in_trash ||
+    compact(current.id) !== page ||
+    !current.parent?.data_source_id ||
+    compact(current.parent.data_source_id) !== compact(e.NOTION_SOURCE) ||
+    current.properties["Listing ID"]?.rich_text
+      ?.map((t) => t.plain_text)
+      .join("")
+      .trim() !== delivery.listing
+  )
+    return;
   await saveVote(e, u.update_id, q.id, page, +rating);
 }
 export default {
