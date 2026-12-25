@@ -28,7 +28,7 @@ type Finding = {
 type Input = { observations?: Sample[]; previous?: { findings: Finding[] } };
 const cents = (n: number | null | undefined) =>
   n == null ? null : Math.round(n * 100);
-function validate(sample: Sample, now: number) {
+export function validateObservation(sample: Sample, now: number) {
   const at = Date.parse(sample.observed);
   if (
     !Number.isFinite(at) ||
@@ -159,7 +159,7 @@ export function recheck(
     )
       throw Error("Invalid previous report");
   const samples = new Map(
-    observations.map((s) => [key(s), { s, at: validate(s, now) }]),
+    observations.map((s) => [key(s), { s, at: validateObservation(s, now) }]),
   );
   if (samples.size !== observations.length)
     throw Error("Duplicate observation");

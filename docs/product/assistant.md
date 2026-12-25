@@ -55,6 +55,67 @@ Use **today** for “What should we look at today?” or “Что сегодн�
 
 **What-if** reranks the same snapshot with temporary overrides. Use --budget for an absolute ceiling or --budget-delta for a change in euros. Set --office-minutes or --beach-minutes to a whole number. Check entered, left and previousTop in private details. A better provisional score may leave eligibility unchanged.
 
+### Verified top N
+
+For a fresh, private comparison, record the run start in UTC before checking any pages. Refresh the inventory and queue using `pnpm assistant status --live`. Use `pnpm assistant recheck --live --limit 50 --details` for Verified references and due checks. Respect safety holds, provider stops and retry windows in the [verification protocol](verification.md). For other discovery leads, pair the exact inventory page with its full Listing ID. Never reuse a previous rank number. Read public details only within the authorized scope. These commands do not fetch adverts, enqueue work, change Checked or contact anyone.
+
+Save sanitized JSON outside the checkout. Use an absolute path, at most 256 KiB and 50 primary observations. The example uses fixture identities. For an offline rehearsal replace both timestamps with the actual current UTC time including milliseconds and omit `--live`.
+
+```json
+{
+  "version": 1,
+  "startedAt": "2026-03-07T10:00:00.000Z",
+  "observations": [
+    {
+      "page": "00000000000000000000000000000000",
+      "providerId": "demo:0",
+      "observed": "2026-03-07T10:05:00.000Z",
+      "observedId": "demo:0",
+      "status": 200,
+      "destination": "detail",
+      "rental": true,
+      "areaMatches": true,
+      "layoutMatches": true,
+      "rent": 1200,
+      "estimates": { "beach": { "car": [20, 35], "transit": [15, 25] } }
+    }
+  ]
+}
+```
+
+- Use one compact lowercase 32-hex page and provider-qualified ID per home. Identify the observed listing independently. The run must start within 24 hours and each check must fall between start and report time. A changed identity requires a refresh. Record numeric HTTP status (0 on network failure), destination (`detail`, `search`, `challenge`, `copy`, `other`) and any explicit `notice` (`suspicious`, `warning`, `withdrawn`). Keep a safety notice even without a price. Failed access leaves availability unknown. Supply EUR monthly rent, with optional observed `fees` and `parking`. The report checks prices itself. Supply an optional `moveInDate` (YYYY-MM-DD) only if the listing gives a date. A review reporting availability cannot supply this date.
+- Add [cross-post terms](cross-post-terms.md) under `terms` before recommending. Carry forward unresolved evidence. List confirmed aliases under a single primary. Include any separate garage as `garage` below. Never put message bodies, notes, tokens or account links in this file.
+- Run `pnpm assistant top --live --file /private/run.json --limit 10 --details` (1–50, default 5). Use the same file with `compare` or `recommend` for three or one by default. Omit `--details` for counts only. Without a file, ordinary compare and recommend retain their discovery behavior.
+- Read `ranked` in descending inventory fit order. Current evidence filters that order. A Pending lead can pass a current matching detail check. Blocked sources, open reviews, existing exclusions and material disagreements stay out. Separate publication, review-time availability, actual move-in date, pet permission and readiness to contact. A published advert alone confirms none of the last four. Show the observation time, monthly floor and unresolved questions. Respect `do_not_contact`.
+- Measured car or transit times win per destination, followed by current estimates, then valid stored review ranges. Supply positive integer minutes up to 360. For each enabled destination at least one mode must fit at the upper end. At a 30-minute cap, 20–35 alone is borderline and 15–25 by another mode passes. A missing journey stays unknown.
+- State the observed sample size and shortfall. List `borderline` and `unverified` separately with reasons. Never fill gaps from discovery. If `complete` is false, inventory or queue evidence is incomplete and the shortfall is unknown. Use the connected view fallback above to identify gaps, preserve any safety warnings and repeat the report with refreshed evidence when coverage is restored. A complete read applies only to the supplied sample and does not verify unchecked inventory.
+
+### Garage estimates
+
+The apartment's `costs.known`, `monthly` breakdown and `lowerBound` retain the ranking calculation in EUR. Show included parking, landlord parking (`Extra` or a known surcharge) and unknown parking separately. A nearby advert belongs only in the optional `garage` field of a check. Use a direct public HTTPS listing without query, credentials or tracking. A synthetic example follows.
+
+```json
+{
+  "source": "https://example.test/garage/14",
+  "observed": "2026-03-07T10:05:00.000Z",
+  "monthly": 100,
+  "tax": "extra",
+  "taxPercent": 21,
+  "available": true,
+  "vehicleFits": true,
+  "maxHeightCm": 190,
+  "vehicleHeightCm": 165,
+  "access": "full",
+  "overnightRequired": true,
+  "deposit": 200,
+  "brokerage": 75
+}
+```
+
+Use `null` for unresolved availability or vehicle fit, and `full`, `daytime` or `unknown` for access. Heights in cm are optional. A stale quote (over 24 hours), uncertain fit or unresolved access needs confirmation. Use `included`, `extra` or `unknown` for tax. Supply a percentage only when explicitly quoted as extra. Missing tax information leaves a conditional floor. With €1,500 rent and unknown housing fees this example gives €1,621 before fees. The refundable deposit and one-time brokerage charge stay outside monthly arithmetic.
+
+Show `costs.separate` with its source, check time and restrictions. Quote `scenario.total` and `scenario.remaining` together with any conditions. Negative remaining budget means the scenario exceeds the cap. Incompatible, unavailable and daytime-only spaces requiring overnight access leave parking unresolved. No second charge is added to bundled or landlord parking. A scenario never updates a listing, score, eligibility or delivery history.
+
 ### Verified alert eligibility
 
 Unfiltered status also includes the [daily recovery check](recovery.md#independent-status-check). Replace the example timestamp with the next scheduled review in UTC.

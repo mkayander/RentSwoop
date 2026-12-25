@@ -1,4 +1,5 @@
 import { recoveryReport } from "./preview-metrics.ts";
+import { checkedReport, readRun } from "./checked.ts";
 import { recheck } from "./recheck.ts";
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -188,6 +189,7 @@ export async function assistant(args: string[], now = Date.now()) {
       "recheck",
       "verify",
       "pick",
+      "top",
       "compare",
       "recommend",
       "analyze",
@@ -272,12 +274,30 @@ export async function assistant(args: string[], now = Date.now()) {
     const rating = profile.RATING_PROPERTY || "Rating";
     if (policy.budget <= 0) throw Error("Invalid budget");
     let snapshot: unknown;
-    if (mode === "preview" || (mode === "recheck" && values.file)) {
+    const checked =
+      mode === "top" ||
+      (["compare", "recommend"].includes(mode) && values.file !== undefined);
+    if (checked || mode === "preview" || (mode === "recheck" && values.file)) {
       if (
         !values.file ||
         ids.length ||
         Object.keys(values).some(
-          (key) => !["live", "details", "file", "start"].includes(key),
+          (key) =>
+            ![
+              "live",
+              "details",
+              "file",
+              ...(checked
+                ? [
+                    "limit",
+                    "budget",
+                    "budget-delta",
+                    "office-minutes",
+                    "beach-minutes",
+                    "workspace-exception",
+                  ]
+                : ["start"]),
+            ].includes(key),
         )
       )
         throw Error("Select an evidence file");
@@ -287,6 +307,7 @@ export async function assistant(args: string[], now = Date.now()) {
       snapshot = JSON.parse(readFileSync(values.file, "utf8"));
     } else if (values.file !== undefined)
       throw Error("Unexpected evidence file");
+    const run = checked ? readRun(snapshot, now) : undefined;
     stage = "Notion credentials";
     const source = values.live
       ? {
@@ -309,12 +330,13 @@ export async function assistant(args: string[], now = Date.now()) {
           true,
           mode === "promising" || policy.workspaceException,
         ).catch((error) => {
-          if (mode !== "promising" && mode !== "recheck") throw error;
+          if (!checked && mode !== "promising" && mode !== "recheck")
+            throw error;
           incomplete = true;
           return [];
         })
       : examples(now);
-    if (!source && (mode === "promising" || mode === "recheck"))
+    if (!source && (checked || mode === "promising" || mode === "recheck"))
       for (const [i, row] of rows.entries()) {
         row.id = String(i).repeat(32);
         row.properties["Housing facts"] = {
@@ -363,7 +385,7 @@ export async function assistant(args: string[], now = Date.now()) {
               .includes(values.query.toLowerCase())),
       );
     const matches = filter(ranked);
-    const picks = shortlist(matches);
+    const picks = checked ? [] : shortlist(matches);
     const start = values.start ?? profile.START;
     const cutoff = start ? scanCutoff(start, now) : undefined;
     const since = cutoff ?? now - 7 * day;
@@ -460,6 +482,19 @@ export async function assistant(args: string[], now = Date.now()) {
       source: values.live ? "notion" : "fixture",
       modelVersion,
       diagnostics,
+      checked: run
+        ? checkedReport(ranked, run, {
+            now,
+            since,
+            policy,
+            limit,
+            mode,
+            details: !!values.details,
+            source: source ? "notion" : "fixture",
+            complete,
+            busy: evidence?.status === "ok" ? evidence.busy : new Set(),
+          })
+        : undefined,
       recheck:
         mode === "recheck"
           ? recheck(
@@ -662,7 +697,8 @@ if (
     const result = await assistant(process.argv.slice(2));
     console.log(
       JSON.stringify(
-        result.recheck ??
+        result.checked ??
+          result.recheck ??
           result.promising ??
           result.preparation ??
           result.preview ??
