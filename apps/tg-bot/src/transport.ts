@@ -26,6 +26,7 @@ export type Env = {
   PROMISING_ZONE?: string;
   START: string;
 };
+export const requestTimeoutMs = 12_000;
 function outbound(
   body: unknown,
   headers: Record<string, string>,
@@ -36,7 +37,7 @@ function outbound(
     redirect: "manual",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(requestTimeoutMs),
   };
 }
 
@@ -78,6 +79,29 @@ export function failureCategory(error: unknown) {
   return failures.get(error) ?? "worker";
 }
 
+// Only a real HTTP response can release a Notion create claim. Never infer a
+// rejection from a transport exception's message or expose the response body.
+export class NotionRateLimit extends Error {
+  readonly retryAt: number;
+  constructor(header: string | null) {
+    super("HTTP 429");
+    const now = Date.now();
+    const value = header?.trim() ?? "";
+    const date = Date.parse(value);
+    if (/^\d+$/.test(value)) {
+      const deadline = now + Number(value) * 1000;
+      if (Number.isSafeInteger(deadline) && deadline <= 8.64e15) {
+        this.retryAt = deadline;
+        return;
+      }
+    } else if (date > now && new Date(date).toUTCString() === value) {
+      this.retryAt = date;
+      return;
+    }
+    this.retryAt = now + 900_000;
+  }
+}
+
 async function api<T>(
   url: string,
   body: unknown,
@@ -87,6 +111,8 @@ async function api<T>(
   try {
     const r = await fetch(url, outbound(body, headers, method));
     if (!r.ok) {
+      if (r.status === 429 && url.startsWith("https://api.notion.com/"))
+        throw new NotionRateLimit(r.headers.get("Retry-After"));
       if (
         r.status === 400 &&
         (url.endsWith("/sendPhoto") || url.endsWith("/editMessageMedia"))

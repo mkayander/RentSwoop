@@ -5,6 +5,16 @@ import {
 import { freshReview } from "@rentswoop/housing/evidence";
 import type { Ranked } from "@rentswoop/housing/ranking";
 import { verifiedWindow } from "@rentswoop/housing/verified";
+import {
+  accessHold,
+  key,
+  readHistory,
+  reviewAction,
+  validIdentity,
+  type Finding,
+  type Access,
+} from "./recheck-history.ts";
+import { alternatives, blockedHome, recoverySummary } from "./blocked.ts";
 
 const day = 86400000;
 type Sample = Observation & {
@@ -15,31 +25,26 @@ type Sample = Observation & {
   once?: number;
   restriction?: "pets" | "lease" | "none";
 };
-type Finding = {
-  page: string;
-  providerId: string;
-  observedId?: string;
-  at: number;
-  kind: string;
-  facts: object;
-  priority: number;
-  retryAfter?: number;
+type Input = {
+  observations?: Sample[];
+  previous?: unknown;
+  alternatives?: unknown;
 };
-type Input = { observations?: Sample[]; previous?: { findings: Finding[] } };
 const cents = (n: number | null | undefined) =>
   n == null ? null : Math.round(n * 100);
-function validate(sample: Sample, now: number) {
+export function validateObservation(sample: Sample, now: number) {
   const at = Date.parse(sample.observed);
   if (
     !Number.isFinite(at) ||
     new Date(at).toISOString() !== sample.observed ||
     at > now ||
     at < now - day ||
-    ![sample.page, sample.providerId].every(
-      (v) => typeof v === "string" && v.length > 0 && v.length <= 200,
-    ) ||
+    !validIdentity(sample) ||
+    sample.status < 0 ||
+    sample.status > 599 ||
     (sample.observedId !== undefined &&
-      typeof sample.observedId !== "string") ||
+      (typeof sample.observedId !== "string" ||
+        sample.observedId.length > 200)) ||
     !Number.isInteger(sample.status) ||
     ![undefined, 1, 2].includes(sample.attempt) ||
     ![undefined, "warning", "withdrawn", "suspicious"].includes(
@@ -70,10 +75,10 @@ function validate(sample: Sample, now: number) {
     throw Error("Invalid observation");
   return at;
 }
-function finding(x: Ranked, s: Sample, at: number): Finding {
+function finding(x: Ranked | undefined, s: Sample, at: number): Finding {
   const result = classifyObservation({ ...s, rentMatches: true });
   const published = result.outcome === "published";
-  const old = cents(x.monthly.rent),
+  const old = cents(x?.monthly.rent),
     rent = cents(s.rent);
   const price =
     published && old !== null && rent !== null && old !== rent
@@ -91,8 +96,8 @@ function finding(x: Ranked, s: Sample, at: number): Finding {
   const changed =
     costs &&
     (price ||
-      (costs.fees !== null && costs.fees !== cents(x.monthly.fees)) ||
-      (costs.parking !== null && costs.parking !== cents(x.monthly.parking)) ||
+      (costs.fees !== null && costs.fees !== cents(x?.monthly.fees)) ||
+      (costs.parking !== null && costs.parking !== cents(x?.monthly.parking)) ||
       costs.once ||
       ["pets", "lease"].includes(s.restriction ?? ""));
   const kind = changed ? "terms" : result.outcome;
@@ -106,9 +111,22 @@ function finding(x: Ranked, s: Sample, at: number): Finding {
           : published
             ? 4
             : 3;
+  const access: Access | undefined =
+    priority === 3
+      ? {
+          kind: kind as Access["kind"],
+          status: s.status,
+          at,
+          attempt: s.attempt ?? 1,
+          retryAfter: result.retryAfterSeconds
+            ? at + Math.ceil(1000 * result.retryAfterSeconds)
+            : undefined,
+        }
+      : undefined;
   return {
+    access,
     page: s.page,
-    providerId: x.id,
+    providerId: s.providerId,
     observedId: s.observedId,
     at,
     kind,
@@ -119,13 +137,7 @@ function finding(x: Ranked, s: Sample, at: number): Finding {
       status: s.status,
       costs,
     },
-    retryAfter:
-      at +
-      (result.retryAfterSeconds
-        ? 1000 * result.retryAfterSeconds
-        : priority === 3
-          ? 7 * day
-          : day),
+    retryAfter: access ? access.retryAfter : at + day,
   };
 }
 export function recheck(
@@ -138,32 +150,57 @@ export function recheck(
   details: boolean,
   input: unknown,
 ) {
-  const { observations = [], previous } = (input ?? {}) as Input;
+  const file = (input === undefined ? {} : input) as Input;
   if (
-    !Array.isArray(observations) ||
-    observations.length > limit ||
-    (previous && !Array.isArray(previous.findings))
+    !file ||
+    typeof file !== "object" ||
+    Array.isArray(file) ||
+    Object.keys(file).some(
+      (k) => !["observations", "previous", "alternatives"].includes(k),
+    )
   )
     throw Error("Invalid recheck file");
-  const key = (s: { page: string; providerId: string }) =>
-    JSON.stringify([s.page, s.providerId]);
-  const prior = new Map((previous?.findings ?? []).map((f) => [key(f), f]));
-  for (const f of prior.values())
-    if (
-      !Number.isSafeInteger(f.at) ||
-      f.at > now ||
-      typeof f.facts !== "object" ||
-      !Number.isInteger(f.priority) ||
-      f.priority < 0 ||
-      f.priority > 4
-    )
-      throw Error("Invalid previous report");
+  const { observations = [], previous } = file;
+  if (!Array.isArray(observations) || observations.length > limit)
+    throw Error("Invalid recheck file");
+  const prior = readHistory(previous, now);
+  const { groups, aliases } = alternatives(file.alternatives, now);
   const samples = new Map(
-    observations.map((s) => [key(s), { s, at: validate(s, now) }]),
+    observations.map((s) => [key(s), { s, at: validateObservation(s, now) }]),
   );
   if (samples.size !== observations.length)
     throw Error("Duplicate observation");
   const findings = new Map(prior);
+  // A missing inventory page cannot erase an explicit warning or an access stop.
+  let premature = 0;
+  const ignored = new Set<string>();
+  for (const [id, { s, at }] of samples) {
+    const old = prior.get(id);
+    const hold = accessHold(old?.access, at);
+    const outcome = classifyObservation({ ...s, rentMatches: true }).outcome;
+    if (outcome === "suspicious") {
+      if (old?.priority !== 0 || old.at < at)
+        findings.set(id, { ...finding(undefined, s, at), access: old?.access });
+    } else if (
+      (outcome === "blocked" && old?.access?.kind !== "blocked") ||
+      (!hold &&
+        !["published", "withdrawn"].includes(outcome) &&
+        at > Math.max(old?.at ?? 0, old?.access?.at ?? 0))
+    ) {
+      const stop = finding(
+        undefined,
+        old?.access?.kind === "transient" ? { ...s, attempt: 2 } : s,
+        at,
+      );
+      findings.set(
+        id,
+        old && old.priority < 3 ? { ...old, access: stop.access } : stop,
+      );
+    } else if (hold) {
+      ignored.add(id);
+      if (hold === "retry_pending" && at > old!.access!.at) premature++;
+    }
+  }
   const changes = { new: 0, changed: 0, resolved: 0, open: 0 };
   const queue = [],
     references = [];
@@ -179,9 +216,9 @@ export function recheck(
       providerId = x.id;
     if (
       x.check !== "Verified" ||
+      !validIdentity({ page, providerId }) ||
       x.row.archived ||
       x.row.in_trash ||
-      !/^[a-f0-9]{32}$/.test(page) ||
       x.blockers.some((b) =>
         ["duplicate", "inactive", "invalid_identity"].includes(b),
       )
@@ -202,12 +239,21 @@ export function recheck(
       window,
     };
     references.push(ref);
-    const safety = x.risks.includes("safety");
+    const aliasWarning = groups
+      .get(id)
+      ?.find(
+        (a) =>
+          a.kind === "alias" && findings.get(key(a.source))?.priority === 0,
+      );
+    const safety = x.risks.includes("safety") || !!aliasWarning;
     if (safety) {
       findings.set(id, {
         page,
         providerId,
-        at: x.review!.at,
+        at: aliasWarning
+          ? findings.get(key(aliasWarning.source))!.at
+          : x.review!.at,
+        access: findings.get(id)?.access,
         priority: 0,
         kind: "suspicious",
         facts: { kind: "suspicious" },
@@ -228,35 +274,39 @@ export function recheck(
     else if (!freshReview(x.review, now)) stale++;
     if (
       sample &&
+      !ignored.has(id) &&
       complete &&
       sample.at >= (x.review?.at ?? 0) &&
-      sample.at > (priorFinding?.at ?? 0)
+      sample.at > Math.max(priorFinding?.at ?? 0, priorFinding?.access?.at ?? 0)
     ) {
       const next = finding(x, sample.s, sample.at);
       reviewed++;
-      if (next.priority === 3) unknown++;
-      // Inconclusive checks cannot clear a material finding, and a publication cannot clear safety.
+      // Stops and warnings were recorded before checking coverage.
+      if (next.priority === 3) {
+        unknown++;
+        continue;
+      }
+      if (next.priority === 0 || priorFinding?.priority === 0) continue;
       if (
-        !priorFinding ||
-        (priorFinding.priority !== 0 &&
-          (next.priority !== 3 || priorFinding.priority >= 3) &&
-          !(
-            priorFinding.priority === 2 &&
-            next.priority === 4 &&
-            (!sample.s.restriction ||
-              sample.s.fees == null ||
-              sample.s.parking == null ||
-              sample.s.once == null)
-          ))
-      )
-        findings.set(id, next);
+        priorFinding?.priority === 2 &&
+        next.priority === 4 &&
+        (!sample.s.restriction ||
+          sample.s.fees == null ||
+          sample.s.parking == null ||
+          sample.s.once == null)
+      ) {
+        findings.set(id, { ...priorFinding, access: undefined });
+      } else findings.set(id, next);
       continue;
     }
+    const current = findings.get(id);
     if (
       !complete ||
-      priorFinding?.priority === 0 ||
-      (priorFinding?.retryAfter ?? 0) > now ||
-      freshReview(x.review, now)
+      current?.priority === 0 ||
+      aliases.has(id) ||
+      (current?.access
+        ? accessHold(current.access, now)
+        : (current?.retryAfter ?? 0) > now || freshReview(x.review, now))
     ) {
       avoided++;
       continue;
@@ -292,24 +342,49 @@ export function recheck(
               ? "open"
               : "changed";
       if (change !== "unchanged") changes[change]++;
-      return {
-        ...f,
-        change,
-        next: [
-          "do_not_contact",
-          "hold",
-          "review_terms",
-          "respect_backoff",
-          "availability_unknown",
-        ][f.priority],
-      };
+      return { ...f, change, next: reviewAction(f) };
     });
+  const recovery = rows.flatMap((x) => {
+    const id = key({
+      page: x.row.id.replaceAll("-", "").toLowerCase(),
+      providerId: x.id,
+    });
+    const f = findings.get(id);
+    const stop = f?.access;
+    if (
+      (x.check !== "Blocked" && stop?.kind !== "blocked") ||
+      x.row.archived ||
+      x.row.in_trash ||
+      x.blockers.some((b) =>
+        ["inactive", "duplicate", "invalid_identity"].includes(b),
+      )
+    )
+      return [];
+    const reason =
+      stop?.kind !== "blocked"
+        ? "stored_block"
+        : [401, 403].includes(stop.status)
+          ? "http_" + stop.status
+          : "challenge";
+    return [
+      blockedHome(
+        x,
+        reason,
+        f?.priority === 0 || x.risks.includes("safety"),
+        now,
+        groups.get(id),
+      ),
+    ];
+  });
   const material = changes.new + changes.changed + changes.resolved;
   return {
     complete,
     limit,
     homes: references.length,
     requests: samples.size,
+    premature,
+    do_not_contact: results.filter((f) => f.priority === 0).length,
+    ...recoverySummary(recovery, details),
     reviewed,
     unknown,
     skipped,
@@ -322,7 +397,12 @@ export function recheck(
     changes,
     rechecksPerChange: material ? reviewed / material : null,
     ...(details
-      ? { plan: queue.slice(0, limit), findings: results, references }
+      ? {
+          historyVersion: 1,
+          plan: queue.slice(0, limit),
+          findings: results,
+          references,
+        }
       : {}),
   };
 }

@@ -1,6 +1,12 @@
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+import {
+  comparePortals,
+  type WindowOptions,
+  type Observation,
+} from "./portals.ts";
+
 const reasons = {
   unmatched: ["parse", "identity"],
   rejected: ["seasonal", "suspect", "policy"],
@@ -11,11 +17,6 @@ const reasons = {
   unknown: ["missing_history"],
 };
 type Outcome = keyof typeof reasons;
-import {
-  comparePortals,
-  type WindowOptions,
-  type Observation,
-} from "./portals.ts";
 type Card = Observation & {
   position: number;
   id?: string;
@@ -29,6 +30,7 @@ type Event = {
   received: string;
   processed: string;
   labeled: boolean;
+  expectedCards?: number;
   cards: Card[];
 };
 type Ledger = {
@@ -51,6 +53,21 @@ function token(value: string) {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
 }
 
+function coverageCounts() {
+  const unresolvedOutcomes: Partial<Record<Outcome, number>> = {};
+  return {
+    complete: 0,
+    incomplete: 0,
+    unknown: 0,
+    missingDecisions: 0,
+    unresolved: 0,
+    unresolvedOutcomes,
+  };
+}
+function providerCounts() {
+  return { labeled: coverageCounts(), unlabeled: coverageCounts() };
+}
+
 export function intakeReport(data: Ledger) {
   check(
     data.version === 1 &&
@@ -70,7 +87,7 @@ export function intakeReport(data: Ledger) {
   }
   const arrival = new Map<string, Event>();
   const messages = new Map<string, Event>(),
-    latest = new Map<string, Card>();
+    latest = new Map<string, Map<number, Card>>();
   const units = new Map<string, { received: number; confirmed?: number }>();
   const aliases = new Map<string, string>();
   let late = 0,
@@ -82,7 +99,6 @@ export function intakeReport(data: Ledger) {
         /^[a-z][a-z0-9_-]{0,24}$/.test(e.provider) &&
         typeof e.labeled === "boolean" &&
         Array.isArray(e.cards) &&
-        e.cards.length > 0 &&
         e.cards.length <= 100,
     );
     const received = time(e.received),
@@ -93,7 +109,18 @@ export function intakeReport(data: Ledger) {
     const prior = messages.get(e.key);
     if (prior)
       check(prior.provider === e.provider && prior.received === e.received);
-    if (!prior || processed > time(prior.processed)) messages.set(e.key, e);
+    if (e.expectedCards !== undefined)
+      check(
+        Number.isSafeInteger(e.expectedCards) &&
+          e.expectedCards >= 0 &&
+          e.expectedCards <= 100 &&
+          (prior?.expectedCards === undefined ||
+            prior.expectedCards === e.expectedCards),
+      );
+    messages.set(e.key, {
+      ...(!prior || processed >= time(prior.processed) ? e : prior),
+      expectedCards: e.expectedCards ?? prior?.expectedCards,
+    });
     const positions = new Set<number>();
     for (const c of e.cards) {
       check(
@@ -101,6 +128,7 @@ export function intakeReport(data: Ledger) {
           c.position >= 0 &&
           c.position < 100 &&
           !positions.has(c.position) &&
+          typeof c.outcome === "string" &&
           Object.hasOwn(reasons, c.outcome) &&
           reasons[c.outcome].includes(c.reason),
       );
@@ -127,43 +155,77 @@ export function intakeReport(data: Ledger) {
   )) {
     const received = time(e.received),
       processed = time(e.processed);
+    // Any attempt can supply the message total, even in an unordered replay.
+    check(
+      e.cards.length > 0 || messages.get(e.key)?.expectedCards !== undefined,
+    );
+    const cards = latest.get(e.key) ?? new Map<number, Card>();
+    latest.set(e.key, cards);
     for (const c of e.cards) {
-      const key = e.key + ":" + c.position;
-      const prior = latest.get(key);
+      const prior = cards.get(c.position);
       if (prior) {
         check(!prior.id || prior.id === c.id);
         retries++;
       }
-      latest.set(key, c);
-      if (!c.id) continue;
+      if (!c.id) {
+        cards.set(c.position, c);
+        continue;
+      }
       const id = e.provider + ":" + c.id;
-      const alias = aliases.get(id) ?? id;
+      const confirmed = aliases.get(id);
+      cards.set(c.position, confirmed ? { ...c, unit: confirmed } : c);
+      const alias = confirmed ?? id;
       const unit = units.get(alias) ?? { received };
       unit.received = Math.min(unit.received, received);
       if (c.outcome === "imported") unit.confirmed ??= processed;
       units.set(alias, unit);
     }
   }
-  const grouped = new Map<string, Card[]>();
-  for (const [key, c] of latest) {
-    const message = key.split(":")[0];
-    const provider = messages.get(message)!.provider;
-    const cards = grouped.get(message) ?? [];
-    cards.push(c);
-    grouped.set(message, cards);
-    outcomes[c.outcome] = (outcomes[c.outcome] ?? 0) + 1;
-    const count = c.id ? (inventory.get(provider + ":" + c.id) ?? 0) : 0;
-    if (c.id && count === 0) {
-      if (data.inventoryComplete) missing++;
-      else unknown++;
+  const coverage = coverageCounts();
+  const byProvider = new Map<string, ReturnType<typeof providerCounts>>();
+  let mentions = 0;
+  for (const { key, provider, labeled, expectedCards } of messages.values()) {
+    const cards = latest.get(key)!;
+    mentions += cards.size;
+    // Without a total, the last observed position proves only a lower bound.
+    const observed = Math.max(-1, ...cards.keys()) + 1;
+    check(expectedCards === undefined || observed <= expectedCards);
+    const gaps = (expectedCards ?? observed) - cards.size;
+    const status = gaps
+      ? "incomplete"
+      : expectedCards === undefined
+        ? "unknown"
+        : "complete";
+    const groups = byProvider.get(provider) ?? providerCounts();
+    byProvider.set(provider, groups);
+    const group = labeled ? groups.labeled : groups.unlabeled;
+    const totals = [coverage, group];
+    for (const total of totals) {
+      total[status]++;
+      total.missingDecisions += gaps;
     }
-    if (count > 1) conflicts++;
-    if (
-      ["unmatched", "unknown", "deferred", "ambiguous"].includes(c.outcome) ||
-      count > 1 ||
-      (c.outcome === "imported" && count !== 1)
-    )
-      unresolved.set(provider, (unresolved.get(provider) ?? 0) + 1);
+    for (const c of cards.values()) {
+      outcomes[c.outcome] = (outcomes[c.outcome] ?? 0) + 1;
+      const count = c.id ? (inventory.get(provider + ":" + c.id) ?? 0) : 0;
+      if (c.id && count === 0) {
+        if (data.inventoryComplete) missing++;
+        else unknown++;
+      }
+      if (count > 1) conflicts++;
+      if (
+        ["unmatched", "unknown", "deferred", "ambiguous"].includes(c.outcome) ||
+        count > 1 ||
+        (c.outcome === "imported" && count !== 1)
+      ) {
+        unresolved.set(provider, (unresolved.get(provider) ?? 0) + 1);
+        for (const total of totals) {
+          total.unresolved++;
+          const { unresolvedOutcomes } = total;
+          unresolvedOutcomes[c.outcome] =
+            (unresolvedOutcomes[c.outcome] ?? 0) + 1;
+        }
+      }
+    }
   }
   let high = -Infinity,
     labeled = 0;
@@ -180,6 +242,11 @@ export function intakeReport(data: Ledger) {
     )
     .sort((a, b) => a - b);
   const n = times.length;
+  const status = coverage.incomplete
+    ? "incomplete"
+    : coverage.unknown || !messages.size
+      ? "unknown"
+      : "complete";
   return {
     ...(data.comparison
       ? {
@@ -187,9 +254,11 @@ export function intakeReport(data: Ledger) {
             data.comparison,
             [...messages.values()].map((e) => ({
               ...e,
-              cards: grouped.get(e.key) ?? [],
+              cards: [...latest.get(e.key)!.values()],
             })),
-            data.mailComplete && data.inventoryComplete,
+            data.mailComplete &&
+              data.inventoryComplete &&
+              status === "complete",
           ),
         }
       : {}),
@@ -199,7 +268,12 @@ export function intakeReport(data: Ledger) {
     labeled,
     unlabeled: messages.size - labeled,
     late,
-    mentions: latest.size,
+    mentions,
+    cardCoverage: {
+      status,
+      ...coverage,
+      byProvider: Object.fromEntries(byProvider),
+    },
     retries,
     unique: units.size,
     outcomes,

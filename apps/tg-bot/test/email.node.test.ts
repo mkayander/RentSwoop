@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { URL, fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { parseBatch, summarize } from "../scripts/email.ts";
+import { validPortalPair } from "@rentswoop/housing";
+import { parseBatch, summarize, yaencontreDigest } from "../scripts/email.ts";
+import { intakeReport } from "../scripts/intake-report.ts";
 
 const url = "https://rentals.example/listing/42";
 const first = ["42", url, "Example apartment", "2026-01-03", "1500", "2"].join(
@@ -114,4 +116,119 @@ test("validates direct rental identity before joining digests", () => {
     "yaencontre:123-456",
   ]);
   expect(data).toMatchObject({ duplicates: 2, rejected: 6 });
+});
+
+const base = "https://www.yaencontre.com/alquiler/piso/inmueble-12345-";
+const ordinary = base + "987654321";
+const promoA = base + "Promo-1-987654321";
+const promoB = base + "Promo-2-987654321";
+
+test("counts Yaencontre cards before parsing, preserving ambiguous units across replay", () => {
+  const event = {
+    key: "digest",
+    received: "2026-01-03T00:00:00.000Z",
+    processed: "2026-01-03T00:01:00.000Z",
+    labeled: true,
+    ...yaencontreDigest([
+      { kind: "property", links: [ordinary] },
+      { kind: "property", links: [promoA, promoA] },
+      {
+        kind: "navigation",
+        links: ["https://www.yaencontre.com/alquiler/pisos"],
+      },
+      { kind: "property", links: [promoB] },
+    ]),
+  };
+  expect(event.expectedCards).toBe(3);
+  expect(event.cards).toEqual([
+    {
+      position: 0,
+      id: "12345-987654321",
+      outcome: "deferred",
+      reason: "review",
+    },
+    { position: 1, outcome: "unmatched", reason: "identity" },
+    { position: 2, outcome: "unmatched", reason: "identity" },
+  ]);
+  const report = intakeReport({
+    version: 1,
+    mailComplete: true,
+    inventoryComplete: true,
+    inventory: ["yaencontre:12345-987654321"],
+    events: [
+      event,
+      event,
+      {
+        ...event,
+        processed: "2026-01-03T00:02:00.000Z",
+        cards: [
+          {
+            position: 0,
+            id: "12345-987654321",
+            outcome: "imported",
+            reason: "read_back",
+          },
+        ],
+      },
+    ],
+  });
+  expect(report).toMatchObject({
+    messages: 1,
+    mentions: 3,
+    unique: 1,
+    retries: 4,
+    outcomes: { imported: 1, unmatched: 2 },
+    unresolved: { yaencontre: 2 },
+    cardCoverage: { status: "complete", missingDecisions: 0 },
+  });
+  expect(JSON.stringify(report)).not.toMatch(/https|987654321|Promo/);
+});
+
+test("rejects unverified Promo IDs in intake and listing links", () => {
+  for (const id of [
+    "yaencontre:12345-Promo-1-987654321",
+    "yaencontre:12345-987654321",
+    "idealista:987654321",
+  ]) {
+    expect(validPortalPair(id, promoA)).toBe(false);
+    expect(parseBatch([id, promoA, "", "", "", ""].join("\t"))).toMatchObject({
+      rows: [],
+      rejected: 1,
+    });
+  }
+  expect(validPortalPair("yaencontre:12345-987654321", ordinary)).toBe(true);
+});
+
+test("keeps unparseable and conflicting cards without following or exposing links", () => {
+  const broken = [
+    null,
+    [ordinary],
+    promoA.replace("https:", "http:"),
+    promoA.replace(".com/", ".com.example/"),
+    promoA.replace("/piso/", "/piso/../piso/"),
+    promoA.replace("Promo-1", "Promo-0"),
+    promoA.replace("Promo", "%50romo"),
+    promoA + "?action=private",
+    "https://www.yaencontre.com/account/unsubscribe",
+  ];
+  const result = yaencontreDigest([
+    ...broken.map((link) => ({ kind: "property" as const, links: [link] })),
+    { kind: "property", links: [] },
+    { kind: "property", links: [ordinary, promoB] },
+    { kind: "property", links: [ordinary, base + "22"] },
+    {
+      kind: "property",
+      links: [
+        ordinary,
+        "https://www.habitaclia.com/alquiler/piso/centro/example/aaaaaaaa-1111-4111-8111-111111111111/d",
+      ],
+    },
+  ]);
+  expect(result.expectedCards).toBe(broken.length + 4);
+  for (const [position, card] of result.cards.entries())
+    expect(card).toEqual({
+      position,
+      outcome: "unmatched",
+      reason: position <= broken.length ? "parse" : "identity",
+    });
 });

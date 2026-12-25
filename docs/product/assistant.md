@@ -14,6 +14,17 @@ Open a new Codex chat and try “$rentswoop compare the best three this week” 
 
 The CLI reads the existing ignored Worker target in apps/tg-bot/wrangler.live.json and uses its SEARCH_POLICY, rating key and data source. Keep deployed variables aligned with this target. It uses the encrypted Notion cache or RENTSWOOP_NOTION. Keep the optional local brief in ~/.config/rentswoop/brief.md for search geography, contract requirements and personal context. Mirror those instructions in the remote reviewer when preferences change. The Worker cannot read local files. The CLI uses VERIFICATION_SOURCE from the environment or local vars, otherwise it looks for exactly one accessible data source matching the queue fields. Set it explicitly if more than one matches.
 
+## Connected Notion view fallback
+
+If live status reports a missing or invalid profile, use the existing private target when available. Do not initialize a new installation or substitute demo output. Missing Notion credentials require the existing cache or environment. An interrupted inventory cannot establish a total. A failed queue read leaves inventory available but queue counts unknown and ranking limited to listing fields.
+
+For an explicit queue check when the CLI cannot read it, use this single read-only fallback in the connected workspace. If SQL or rows reports an exhausted allowance, stop those requests until reset. View mode can still work independently. Honor any workspace-wide restriction and [reconciliation limits](reconciliation.md#build-a-bounded-snapshot).
+
+1. Fetch the Verification Queue database and source schema. Confirm `Request` is the title, `State` is a select and `Batch`, `Apartment`, `Listing ID` and `Result` are rich text. Verify the saved unfiltered view belongs to that exact source and has no hidden filters. An ambiguous source or filtered view leaves coverage unknown.
+2. Use `notion_query_data_sources` with `data.mode` set to `view`, the verified `view_url`, `archive_status` set to `active`, `page_size` 100 and only those six names in `filter_properties`. Keep the same scope, fields and order. While `has_more` is true, pass each fresh `next_cursor` as `start_cursor`. Stop on missing, inconsistent or repeated cursors, scope changes, interrupted reads, an exhausted view allowance or incomplete coverage after 20 pages or 15 minutes. Only an explicit terminal page with no next cursor establishes totals. Discard partial counts and report unknown on failure. Keep identifiers, contents and cursors private.
+3. Count Queued and Working separately. Break down Done, Blocked, Manual, Failed and Expired separately from open work. Flag missing Listing IDs, duplicate or invalid keys and empty terminal results for reconciliation. Each unique Request must equal Batch (1–48 alphanumeric characters), a colon and the compact lowercase 32-hex Apartment ID. Check the listing identity against the matching inventory page when available. In CLI status, `queue.states` counts observed states, `queue.pending` counts validated open requests, and `invalidKeys` and `emptyResults` flag potential gaps.
+4. Report Pending and Blocked homes independently via `recovery` or a separately verified complete inventory view with Stage and Check for active New, Review and Shortlist homes. Two terminal queue pages can show zero open requests even with homes awaiting recovery. A broken second page leaves open counts unknown. Without access to the D1 submission ledger, unmirrored submissions and delivery remain unknown. Never claim requests, edit rows or send notifications during this check.
+
 ## Read-only commands
 
 Use [prepare and preview](field-preview.md) for private evidence collection. Read the [withdrawal guard diagnostics](../operations.md#withdrawal-guard) before considering activation. For an approved time-limited comparison follow the [local pilot ledger](discovery-pilot.md#local-pilot-ledger).
@@ -43,6 +54,67 @@ Use **today** for “What should we look at today?” or “Что сегодн�
 **Recommend** includes the decisive difference from the runner-up. **Compare** includes differences among eligible choices plus per-home gaps, conflicts and blockers. **Status** counts gaps among picks and risk signals and blockers across matching inventory. Verification needs are separate from submitted queue requests.
 
 **What-if** reranks the same snapshot with temporary overrides. Use --budget for an absolute ceiling or --budget-delta for a change in euros. Set --office-minutes or --beach-minutes to a whole number. Check entered, left and previousTop in private details. A better provisional score may leave eligibility unchanged.
+
+### Verified top N
+
+For a fresh, private comparison, record the run start in UTC before checking any pages. Refresh the inventory and queue using `pnpm assistant status --live`. Use `pnpm assistant recheck --live --limit 50 --details` for Verified references and due checks. Respect safety holds, provider stops and retry windows in the [verification protocol](verification.md). For other discovery leads, pair the exact inventory page with its full Listing ID. Never reuse a previous rank number. Read public details only within the authorized scope. These commands do not fetch adverts, enqueue work, change Checked or contact anyone.
+
+Save sanitized JSON outside the checkout. Use an absolute path, at most 256 KiB and 50 primary observations. The example uses fixture identities. For an offline rehearsal replace both timestamps with the actual current UTC time including milliseconds and omit `--live`.
+
+```json
+{
+  "version": 1,
+  "startedAt": "2026-03-07T10:00:00.000Z",
+  "observations": [
+    {
+      "page": "00000000000000000000000000000000",
+      "providerId": "demo:0",
+      "observed": "2026-03-07T10:05:00.000Z",
+      "observedId": "demo:0",
+      "status": 200,
+      "destination": "detail",
+      "rental": true,
+      "areaMatches": true,
+      "layoutMatches": true,
+      "rent": 1200,
+      "estimates": { "beach": { "car": [20, 35], "transit": [15, 25] } }
+    }
+  ]
+}
+```
+
+- Use one compact lowercase 32-hex page and provider-qualified ID per home. Identify the observed listing independently. The run must start within 24 hours and each check must fall between start and report time. A changed identity requires a refresh. Record numeric HTTP status (0 on network failure), destination (`detail`, `search`, `challenge`, `copy`, `other`) and any explicit `notice` (`suspicious`, `warning`, `withdrawn`). Keep a safety notice even without a price. Failed access leaves availability unknown. Supply EUR monthly rent, with optional observed `fees` and `parking`. The report checks prices itself. Supply an optional `moveInDate` (YYYY-MM-DD) only if the listing gives a date. A review reporting availability cannot supply this date.
+- Add [cross-post terms](cross-post-terms.md) under `terms` before recommending. Carry forward unresolved evidence. List confirmed aliases under a single primary. The report checks their identities against available inventory and lists stored restrictions and unresolved reviews in `aliasHolds`. A later blocked or withdrawn check on the primary updates `publication` and `publicationAt`. An unavailable alias alone cannot withdraw the primary. Include any separate garage as `garage` below. Never put message bodies, notes, tokens or account links in this file.
+- Run `pnpm assistant top --live --file /private/run.json --limit 10 --details` (1–50, default 5). Use the same file with `compare` or `recommend` for three or one by default. Omit `--details` for counts only. Without a file, ordinary compare and recommend retain their discovery behavior.
+- Read `ranked` in descending inventory fit order. Current evidence filters that order. A Pending lead can pass a current matching detail check. Blocked sources, open reviews, existing exclusions and material disagreements stay out. Separate publication, review-time availability, actual move-in date, pet permission and readiness to contact. A published advert alone confirms none of the last four. Show the observation time, monthly floor and unresolved questions. Respect `do_not_contact`.
+- Measured car or transit times win per destination, followed by current estimates, then valid stored review ranges. Supply positive integer minutes up to 360. For each enabled destination at least one mode must fit at the upper end. At a 30-minute cap, 20–35 alone is borderline and 15–25 by another mode passes. A missing journey stays unknown.
+- State the observed sample size and shortfall. List `borderline` and `unverified` separately with reasons. Never fill gaps from discovery. If `complete` is false, inventory or queue evidence is incomplete and the shortfall is unknown. Use the connected view fallback above to identify gaps, preserve any safety warnings including `unmatchedWarnings` for missing rows and repeat the report with refreshed evidence when coverage is restored. A complete read applies only to the supplied sample and does not verify unchecked inventory.
+
+### Garage estimates
+
+The apartment's `costs.known`, `monthly` breakdown and `lowerBound` retain the ranking calculation in EUR. Show included parking, landlord parking (`Extra` or a known surcharge) and unknown parking separately. A nearby advert belongs only in the optional `garage` field of a check. Use a direct public HTTPS listing without query, credentials or tracking. A synthetic example follows.
+
+```json
+{
+  "source": "https://example.test/garage/14",
+  "observed": "2026-03-07T10:05:00.000Z",
+  "monthly": 100,
+  "tax": "extra",
+  "taxPercent": 21,
+  "available": true,
+  "vehicleFits": true,
+  "maxHeightCm": 190,
+  "vehicleHeightCm": 165,
+  "access": "full",
+  "overnightRequired": true,
+  "deposit": 200,
+  "brokerage": 75
+}
+```
+
+Use `null` for unresolved availability or vehicle fit, and `full`, `daytime` or `unknown` for access. Heights in cm are optional. A stale quote (over 24 hours), uncertain fit or unresolved access needs confirmation. Use `included`, `extra` or `unknown` for tax. Supply a percentage only when explicitly quoted as extra. Missing tax information leaves a conditional floor even if the tax field is omitted. Resolve disputed apartment costs before proposing a garage total. With €1,500 rent and unknown housing fees this example gives €1,621 before fees. The refundable deposit and one-time brokerage charge stay outside monthly arithmetic.
+
+Show `costs.separate` with its source, check time and restrictions. Quote `scenario.total` and `scenario.remaining` together with any conditions. Negative remaining budget means the scenario exceeds the cap. Incompatible, unavailable and daytime-only spaces requiring overnight access leave parking unresolved. No second charge is added to bundled or landlord parking. A scenario never updates a listing, score, eligibility or delivery history.
 
 ### Verified alert eligibility
 
@@ -106,3 +178,13 @@ Use the [private acceptance checklist](acceptance.md) to trace a naturally occur
 After due queue work, run `pnpm assistant recheck --live --limit 5`. Use `--details` privately to see the capped plan, references, evidence ages and findings. Keep the report outside the repository. Follow the [verification protocol](verification.md) for primary sources and provider stops. Stop on access restrictions. Do not retry redirects on queue ticks.
 
 Repeat with `--file /absolute/private/path.json`. Supply an object with optional `previous` (the last detailed output) and `observations` (at most the limit, one per planned identity). Use the [observation fields](../../packages/housing/src/observation.ts) with the exact plan page and providerId, actual observedId, final destination, HTTP status, rental, areaMatches, layoutMatches and observed UTC ISO timestamp with milliseconds from the last day. Supply known euro values separately as rent, fees, parking and once, plus restriction pets, lease or none. Omit unknowns. Report money in cents. Compare only matching primary details and confirm changes manually. A publication cannot establish availability. Findings do not change Checked, suppress alerts, enqueue work or send anything. Carry the last private report forward even on partial coverage.
+
+### Carry a private review between commands
+
+Keep the complete JSON from the **latest** `recheck --details` as the value of `previous`. Use the same `--limit` (1–50) for planning and submission. A recheck file can contain only `previous`, `observations` and the optional [blocked-source alternatives](recovery.md#blocked-source-evidence). Use an empty observations array with the last report to see what is due. Keep private files under 256 KiB. Discard them securely after review.
+
+For `top`, `compare` and `recommend`, put the same `previous` object next to `version: 1`, `startedAt` and the current observations in the [run file](#verified-top-n). Copy only compatible current-run fields from observations, omitting recheck-only `once`. A finding, plan or old observation cannot stand in for a current check. Summaries and checked rankings cannot serve as history. No history is loaded implicitly.
+
+The reader accepts `historyVersion: 1` and earlier unversioned detailed recheck output. It validates up to 2,000 findings using the compact lowercase page and full provider ID. Identical repetitions count once. Unsupported versions, conflicting duplicates, invalid keys and future findings stop the command with a sanitized diagnostic. Keep any warning for that exact identity visible as `do_not_contact`, even when prices, inventory or queue evidence are missing. An ordinary publication cannot release it. Resolve warnings through separate manual safety review.
+
+For a transient error, `access.retryAfter` is the earliest permitted UTC epoch millisecond. An early observation counts as premature and cannot resolve the finding. Replaying a timestamp consumes no attempt. The first permitted retry ends the retry allowance even when its counter is omitted or reset. A second failure, denied access, redirect, copy or inconclusive result stops that check for manual review. Continue only on independently authorized sources. Never discard an open report to restart retries.

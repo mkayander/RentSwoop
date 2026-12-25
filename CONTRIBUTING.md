@@ -29,7 +29,9 @@ Use Bash and Linux versions of Git, Node and pnpm. On WSL 2, keep the checkout u
 
 - **housing** runs `packages/housing/test/*.test.ts` on Node. Include budget and time boundaries, missing fields and a sample that should be rejected.
 - **worker** runs `apps/tg-bot/test/*.worker.test.ts` in the Cloudflare runtime with a local D1 binding and the checked-in SQL schema. Stub outbound HTTP calls.
-- **setup** runs `apps/tg-bot/test/*.node.test.ts` on Node. The credential cache test uses an isolated configuration directory and skips hosts without working `systemd-creds --user`. Istanbul does not count setup code executed in a separate process.
+- **setup** runs `apps/tg-bot/test/*.node.test.ts` on Node. Istanbul does not count setup code executed in a separate process.
+
+The setup suite runs portable cache recovery checks in `pnpm check` on every Linux host. A temporary test process on an isolated PATH handles dummy credentials. This covers setup failures, retries, redaction and atomic replacement. Only the separate native encryption round trip requires working `systemd-creds --user`. CI logs whether that test runs or skips. On a supported Linux host, run `pnpm test --project setup credentials.node --reporter=verbose` in a user session and confirm the native test passes before claiming encryption coverage.
 
 Coverage thresholds for matching and delivery live in [vitest.config.ts](vitest.config.ts). CI runs the full check on Ubuntu.
 

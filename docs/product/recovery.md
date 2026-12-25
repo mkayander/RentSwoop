@@ -88,3 +88,33 @@ Run `pnpm assistant status --live` without a search filter. To measure urgency a
 Compare `recovery.pages` with Recovery and `recovery.excluded.missingDate` with Missing dates. The latter is a subset. Page counts preserve duplicate provider IDs so that mismatches are visible. Investigate `identityGaps` (missing or repeated keys), `missingChecks` and `otherChecks` (values outside Pending, Blocked, Verified and Conflict) in the source. Never infer view membership from the delivery scan. The CLI reads active records independently and cannot attest to the saved filters or the task run.
 
 Only current pages contribute to actions. Each has one primary action. The `due` counts and each action's `expiring` count include the exact deadline. A missing setup date leaves the seven-day estimate provisional. Compare exact keys privately before treating matching counts as verified.
+
+### Blocked source evidence
+
+After a 401, 403 or challenge, stop the restricted check. Use the private [recheck report](assistant.md#carry-a-private-review-between-commands) to review other independently accessible homes and the blocked home's original seven-day deadline. A safety hold comes first. Never contact anyone on a held home. A missing deadline requires checking First seen. Expiry never restarts from an email, copy or blocked visit.
+
+Supply only already authorized, dated evidence in the optional top-level `alternatives` array (up to 200 entries). Reattach it on each run. The report carries access decisions forward separately. For example, an independently confirmed listing for the same unit can expose a restriction.
+
+```json
+{
+  "observations": [],
+  "alternatives": [
+    {
+      "page": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "providerId": "demo:1",
+      "kind": "alias",
+      "source": {
+        "page": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "providerId": "other:9"
+      },
+      "observed": "2026-03-07T10:00:00.000Z",
+      "rent": 1450,
+      "pets": "forbidden"
+    }
+  ]
+}
+```
+
+Add the previous detailed report when the denial was observed during recheck. For a dated saved-search card (`email`) or owner-provided document (`owner_copy`), repeat the primary identity in `source`. Reserve `alias` for the confirmed same dwelling on another portal. Use `possible` for unconfirmed links. An address or similar numeric suffix alone never establishes identity. Possible matches contribute no facts. Omit unknown values. Use euros for rent, `allowed` or `forbidden` for pets and `residential` or `seasonal` for lease. Never include contact details, message bodies or credentials.
+
+The private `recovery` section cites source, age, confidence, conflicts, open questions and the next manual action. Evidence older than 24 hours is historical. Check price conflicts, pet bans and seasonal restrictions with authorized evidence before the deadline. The original publication and availability remain unknown. A confirmed copy cannot establish consent, replace the original rent or earn a second recommendation. Summaries count blocked homes and homes with recovered information separately from qualified results. The CLI never opens mail, retries a site, changes a listing or sends a message.

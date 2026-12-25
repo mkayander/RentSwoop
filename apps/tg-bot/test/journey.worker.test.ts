@@ -5,6 +5,7 @@ import {
   rentalDetail,
   type Apartment,
 } from "@rentswoop/housing";
+import { parkingScenario } from "@rentswoop/housing/parking";
 import { rank, rankingText, shortlist } from "@rentswoop/housing/ranking";
 import schema from "../schema.sql?raw";
 import worker, { scan } from "../src/worker.ts";
@@ -210,7 +211,38 @@ test("discovery, digest, RS2, overlapping reconciliation, confirmed fields and a
   });
   expect(confirmedHome?.estimates).toEqual({});
   await scan(e);
+  const receipts = async () =>
+    (await DB.prepare("SELECT * FROM alerts").all()).results;
+  const delivered = await receipts();
+  expect(delivered).toHaveLength(1);
+  const snapshot = structuredClone(row);
+  const baseline = parkingScenario(
+    confirmedHome!,
+    defaultPolicy.budget,
+    Date.now(),
+  );
+  const scenario = parkingScenario(
+    confirmedHome!,
+    defaultPolicy.budget,
+    Date.now(),
+    {
+      source: "https://example.test/garage/14",
+      observed: new Date(current).toISOString(),
+      monthly: 100,
+      tax: "included",
+      available: true,
+      vehicleFits: true,
+      access: "full",
+      overnightRequired: true,
+    },
+  );
+  expect(scenario).toMatchObject({ separate: { quotedTotal: 100 } });
+  expect(
+    parkingScenario(confirmedHome!, defaultPolicy.budget, Date.now()),
+  ).toEqual(baseline);
   await scan(e);
+  expect(row).toEqual(snapshot);
+  expect(await receipts()).toEqual(delivered);
   expect(sends).toHaveLength(2);
   expect(sends[1]).toContain(page + ":4");
   expect(sends[1]).toContain(link);

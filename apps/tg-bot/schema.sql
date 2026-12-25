@@ -74,3 +74,6 @@ CREATE TABLE IF NOT EXISTS availability_claim (
  PRIMARY KEY(workspace,room,watch,period)
 );
 CREATE INDEX IF NOT EXISTS catalog_watermark ON catalog_events(workspace,seq);
+CREATE TABLE IF NOT EXISTS verification_submission (
+ id INTEGER PRIMARY KEY CHECK(id=1), retry_at INTEGER NOT NULL, busy_until INTEGER NOT NULL
+);

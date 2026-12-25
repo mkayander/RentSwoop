@@ -41,6 +41,7 @@ export type SkipReason =
   | "invalid_first_seen"
   | "too_old"
   | "invalid_rent"
+  | "invalid_number"
   | "garage_conflict"
   | "pets_forbidden"
   | "over_budget"
@@ -67,6 +68,15 @@ export type MatchDecision =
       card: { listing: string; text: string; url: string };
     };
 
+// Round to currency precision before comparing against either budget.
+export function monthlyCost(
+  rent: number,
+  fees?: number | null,
+  parking?: number | null,
+) {
+  return Math.round((rent + (fees ?? 0) + (parking ?? 0)) * 100) / 100;
+}
+
 function inspect(row: Apartment, since: number, policy: SearchPolicy) {
   const blockers: SkipReason[] = [];
   const p = row.properties;
@@ -78,6 +88,7 @@ function inspect(row: Apartment, since: number, policy: SearchPolicy) {
     .join("")
     .slice(0, 160);
   const url = p.URL?.url;
+  const link = url && URL.parse(url);
   const listing = p["Listing ID"]?.rich_text
     ?.map((t) => t.plain_text)
     .join("")
@@ -87,8 +98,10 @@ function inspect(row: Apartment, since: number, policy: SearchPolicy) {
     !listing ||
     !url ||
     !validPortalPair(listing, url) ||
-    !URL.canParse(url) ||
-    new URL(url).protocol !== "https:"
+    !link ||
+    link.protocol !== "https:" ||
+    link.username ||
+    link.password
   )
     blockers.push("invalid_identity");
   if (
@@ -103,11 +116,28 @@ function inspect(row: Apartment, since: number, policy: SearchPolicy) {
   const rent = n("Rent"),
     fees = n("Fees"),
     park = select("Garage") === "Included" ? 0 : n("Parking");
-  if (!rent || rent <= 0) blockers.push("invalid_rent");
+  if (!rent || !Number.isFinite(rent) || rent <= 0)
+    blockers.push("invalid_rent");
+  if (
+    [
+      "Parking",
+      "Fees",
+      "Office car",
+      "Office transit",
+      "Beach car",
+      "Beach transit",
+      "Beds",
+      "Useful",
+    ].some((field) => {
+      const value = n(field);
+      return value !== null && (!Number.isFinite(value) || value < 0);
+    })
+  )
+    blockers.push("invalid_number");
   if (select("Garage") === "Conflict") blockers.push("garage_conflict");
   if (policy.requirePets && select("Pets") === "No")
     blockers.push("pets_forbidden");
-  const total = rent && rent > 0 ? rent + (fees ?? 0) + (park ?? 0) : null;
+  const total = rent && rent > 0 ? monthlyCost(rent, fees, park) : null;
   const office = Math.min(
     n("Office car") ?? Infinity,
     n("Office transit") ?? Infinity,

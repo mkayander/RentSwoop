@@ -26,6 +26,17 @@ The [website workflow](../../.github/workflows/website.yml) runs for changes to 
 
 For a local domain-specific dry run, export `SITE_URL` and run `pnpm build && node scripts/deploy.mjs` from this directory. The production flag is reserved for intentional publication. Roll back with a revert of the site changes on main.
 
+## Browser smoke test
+
+With local Chrome or Chromium installed, run these commands from the repository root. Set `CHROME_PATH` to the executable if it is outside the standard Linux paths.
+
+```bash
+pnpm --filter @rentswoop/website build
+pnpm --filter @rentswoop/website smoke
+```
+
+The Website workflow runs this check on the production build before Lighthouse. The test serves `dist/` on an ephemeral loopback port, changes the fictional demo sliders by keyboard at desktop and mobile widths and follows a Pagefind result after resizing. It blocks external requests and fails on unexpected writes, missing assets and uncaught client errors. No login, running preview or service credentials are needed.
+
 ## Lighthouse CI
 
 Build first, then run these commands from the repository root with Chrome installed. Set `CHROME_PATH` to a Chrome executable if discovery fails.

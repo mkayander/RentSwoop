@@ -2,6 +2,7 @@ import { rentalDetail } from "./portal.ts";
 import type { VerifiedReport } from "./verified.ts";
 import {
   eligibilityBlockers,
+  monthlyCost,
   type Apartment,
   type SearchPolicy,
 } from "./index.ts";
@@ -274,7 +275,7 @@ export function renderDashboard(
         " · " +
         (fees == null || parking == null ? t("from ", "от ") : "") +
         "€" +
-        (rent + (fees ?? 0) + (parking ?? 0))
+        monthlyCost(rent, fees, parking)
       : "",
     "\n🗓 " +
       (Number.isFinite(end)
@@ -304,6 +305,7 @@ const reasonLabels: Record<string, [string, string]> = {
   office_too_far: ["Office too far", "Далеко до офиса"],
   beach_missing: ["Beach route missing", "Нет пути до пляжа"],
   beach_too_far: ["Beach too far", "Далеко до пляжа"],
+  invalid_number: ["Check numeric fields", "Проверьте числовые поля"],
   invalid_rent: ["Rent missing or invalid", "Нет цены или цена неверна"],
   over_budget: ["Over budget", "Выше бюджета"],
   invalid_identity: [

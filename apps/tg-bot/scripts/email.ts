@@ -5,7 +5,7 @@ import {
   type SkipReason,
 } from "@rentswoop/housing";
 
-// Synthetic TSV only. A real provider's message format has not been validated.
+// Synthetic inputs only. A real provider's message format has not been validated.
 const limit = 64 * 1024;
 const fields = ["Listing ID", "URL", "Apartment", "First seen", "Rent", "Beds"];
 const enrichment = [
@@ -16,6 +16,44 @@ const enrichment = [
   "Score",
   "Check",
 ];
+
+// A Promo link can point at a development. Its suffix does not identify a unit.
+const promo =
+  /^https:\/\/(?:www\.)?yaencontre\.com\/alquiler\/piso\/inmueble-[1-9]\d{0,19}-Promo-[1-9]\d{0,19}-[1-9]\d{0,19}\/?$/;
+
+// The synthetic template supplies structural boundaries before link extraction.
+// Return only redacted ledger fields. Even a direct detail still needs review.
+export function yaencontreDigest(
+  blocks: readonly {
+    kind: "property" | "navigation";
+    links: readonly unknown[];
+  }[],
+) {
+  const properties = blocks.filter((block) => block.kind === "property");
+  if (properties.length > 100) throw Error("Too many digest cards");
+  const cards = properties.map(({ links }, position) => {
+    const ids = new Set<string>();
+    let ambiguous = false;
+    for (const link of links) {
+      if (typeof link !== "string") continue;
+      const detail = rentalDetail(link);
+      if (detail?.provider === "yaencontre")
+        ids.add(detail.listing.split(":")[1]);
+      else if (detail || promo.test(link)) ambiguous = true;
+    }
+    if (ambiguous || ids.size > 1)
+      return { position, outcome: "unmatched", reason: "identity" } as const;
+    if (!ids.size)
+      return { position, outcome: "unmatched", reason: "parse" } as const;
+    return {
+      position,
+      id: [...ids][0],
+      outcome: "deferred",
+      reason: "review",
+    } as const;
+  });
+  return { provider: "yaencontre", expectedCards: properties.length, cards };
+}
 
 function parseRow(line: string): Apartment | undefined {
   const parts = line.split("\t");

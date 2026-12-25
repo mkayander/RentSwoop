@@ -1,4 +1,6 @@
 import { recoveryReport } from "./preview-metrics.ts";
+import { checkedReport, readRun } from "./checked.ts";
+import { HistoryError } from "./recheck-history.ts";
 import { recheck } from "./recheck.ts";
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -111,6 +113,54 @@ export function daily(picks: Ranked[], matches: Ranked[], now: number) {
 }
 
 class DiagnosticFailure extends Error {}
+const fallback =
+  "For a read-only check, use the connected Notion view in docs/product/assistant.md.";
+
+function liveProfile(): Profile {
+  try {
+    const profile: Profile = JSON.parse(
+      readFileSync("wrangler.live.json", "utf8"),
+    ).vars;
+    const verification =
+      process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE;
+    const compact = (id: string) => id.replaceAll("-", "").toLowerCase();
+    if (
+      typeof profile.NOTION_SOURCE !== "string" ||
+      !/^[a-zA-Z0-9-]+$/.test(profile.NOTION_SOURCE) ||
+      !compact(profile.NOTION_SOURCE) ||
+      (verification !== undefined &&
+        (typeof verification !== "string" ||
+          !/^[a-zA-Z0-9-]+$/.test(verification) ||
+          !compact(verification) ||
+          compact(verification) === compact(profile.NOTION_SOURCE))) ||
+      (profile.RATING_PROPERTY !== undefined &&
+        (typeof profile.RATING_PROPERTY !== "string" ||
+          !profile.RATING_PROPERTY.trim() ||
+          isScanProperty(profile.RATING_PROPERTY))) ||
+      (profile.SEARCH_POLICY !== undefined &&
+        (!profile.SEARCH_POLICY ||
+          typeof profile.SEARCH_POLICY !== "object" ||
+          Array.isArray(profile.SEARCH_POLICY))) ||
+      (profile.START !== undefined &&
+        (typeof profile.START !== "string" ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(profile.START) ||
+          new Date(profile.START).toISOString().slice(0, 10) !== profile.START))
+    )
+      throw Error("Invalid profile");
+    const policy = { ...defaultPolicy, ...profile.SEARCH_POLICY };
+    validatePolicy(policy);
+    if (policy.budget <= 0) throw Error("Invalid budget");
+    return profile;
+  } catch (error) {
+    const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT";
+    throw new DiagnosticFailure(
+      (missing ? "Missing" : "Invalid or unreadable") +
+        " live profile. Check the existing wrangler.live.json. " +
+        fallback,
+    );
+  }
+}
+
 export async function assistant(args: string[], now = Date.now()) {
   const {
     values,
@@ -149,6 +199,7 @@ export async function assistant(args: string[], now = Date.now()) {
       "recheck",
       "verify",
       "pick",
+      "top",
       "compare",
       "recommend",
       "analyze",
@@ -191,7 +242,7 @@ export async function assistant(args: string[], now = Date.now()) {
   let stage = "configuration";
   try {
     const profile: Profile = values.live
-      ? JSON.parse(readFileSync("wrangler.live.json", "utf8")).vars
+      ? liveProfile()
       : { NOTION_SOURCE: "fixture" };
     if (
       values.start !== undefined &&
@@ -202,7 +253,6 @@ export async function assistant(args: string[], now = Date.now()) {
     )
       throw Error("Invalid setup date");
     const baseline = { ...defaultPolicy, ...profile.SEARCH_POLICY };
-    validatePolicy(baseline);
     const policy = { ...baseline };
     if (values["workspace-exception"]) policy.workspaceException = true;
     if (
@@ -232,19 +282,34 @@ export async function assistant(args: string[], now = Date.now()) {
     if (values.budget !== undefined) policy.budget = Number(values.budget);
     validatePolicy(policy);
     const rating = profile.RATING_PROPERTY || "Rating";
-    if (
-      !/^[a-zA-Z0-9-]+$/.test(profile.NOTION_SOURCE || "") ||
-      isScanProperty(rating) ||
-      policy.budget <= 0
-    )
-      throw Error("Invalid profile");
+    if (policy.budget <= 0) throw Error("Invalid budget");
     let snapshot: unknown;
-    if (mode === "preview" || (mode === "recheck" && values.file)) {
+    const checked =
+      mode === "top" ||
+      (["compare", "recommend"].includes(mode) && values.file !== undefined);
+    if (checked || mode === "preview" || (mode === "recheck" && values.file)) {
       if (
         !values.file ||
         ids.length ||
         Object.keys(values).some(
-          (key) => !["live", "details", "file", "start"].includes(key),
+          (key) =>
+            ![
+              "live",
+              "details",
+              "file",
+              ...(checked
+                ? [
+                    "limit",
+                    "budget",
+                    "budget-delta",
+                    "office-minutes",
+                    "beach-minutes",
+                    "workspace-exception",
+                  ]
+                : mode === "recheck"
+                  ? ["limit"]
+                  : ["start"]),
+            ].includes(key),
         )
       )
         throw Error("Select an evidence file");
@@ -254,6 +319,7 @@ export async function assistant(args: string[], now = Date.now()) {
       snapshot = JSON.parse(readFileSync(values.file, "utf8"));
     } else if (values.file !== undefined)
       throw Error("Unexpected evidence file");
+    const run = checked ? readRun(snapshot, now) : undefined;
     stage = "Notion credentials";
     const source = values.live
       ? {
@@ -263,9 +329,10 @@ export async function assistant(args: string[], now = Date.now()) {
             process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE,
           NOTION:
             process.env.RENTSWOOP_NOTION?.trim().replace(/^Bearer\s+/i, "") ||
-            credentialStore().load("notion"),
+            credentialStore().load("notion").trim(),
         }
       : undefined;
+    if (source && !source.NOTION) throw Error("Missing token");
     stage = "Notion inventory";
     let incomplete = false;
     const rows = source
@@ -275,12 +342,13 @@ export async function assistant(args: string[], now = Date.now()) {
           true,
           mode === "promising" || policy.workspaceException,
         ).catch((error) => {
-          if (mode !== "promising" && mode !== "recheck") throw error;
+          if (!checked && mode !== "promising" && mode !== "recheck")
+            throw error;
           incomplete = true;
           return [];
         })
       : examples(now);
-    if (!source && (mode === "promising" || mode === "recheck"))
+    if (!source && (checked || mode === "promising" || mode === "recheck"))
       for (const [i, row] of rows.entries()) {
         row.id = String(i).repeat(32);
         row.properties["Housing facts"] = {
@@ -329,7 +397,7 @@ export async function assistant(args: string[], now = Date.now()) {
               .includes(values.query.toLowerCase())),
       );
     const matches = filter(ranked);
-    const picks = shortlist(matches);
+    const picks = checked ? [] : shortlist(matches);
     const start = values.start ?? profile.START;
     const cutoff = start ? scanCutoff(start, now) : undefined;
     const since = cutoff ?? now - 7 * day;
@@ -426,6 +494,19 @@ export async function assistant(args: string[], now = Date.now()) {
       source: values.live ? "notion" : "fixture",
       modelVersion,
       diagnostics,
+      checked: run
+        ? checkedReport(ranked, run, {
+            now,
+            since,
+            policy,
+            limit,
+            mode,
+            details: !!values.details,
+            source: source ? "notion" : "fixture",
+            complete,
+            busy: evidence?.status === "ok" ? evidence.busy : new Set(),
+          })
+        : undefined,
       recheck:
         mode === "recheck"
           ? recheck(
@@ -516,6 +597,16 @@ export async function assistant(args: string[], now = Date.now()) {
       queue: evidence
         ? {
             status: evidence.status,
+            states: evidence.status === "ok" ? evidence.states : null,
+            invalidKeys: evidence.status === "ok" ? evidence.invalidKeys : null,
+            emptyResults:
+              evidence.status === "ok" ? evidence.emptyResults : null,
+            submissions: "unknown",
+            diagnostic:
+              evidence.status === "unavailable"
+                ? "Verification queue unavailable. Open requests are unknown. " +
+                  fallback
+                : undefined,
             formats: evidence.formats,
             total: evidence.status === "ok" ? evidence.total : null,
             pending: evidence.status === "ok" ? evidence.pending : null,
@@ -590,9 +681,20 @@ export async function assistant(args: string[], now = Date.now()) {
           }),
     };
   } catch (error) {
+    if (error instanceof DiagnosticFailure) throw error;
+    if (stage === "Notion credentials")
+      throw new DiagnosticFailure(
+        "Notion credentials unavailable. Check RENTSWOOP_NOTION or the encrypted cache. " +
+          fallback,
+      );
     if (mode === "status" && error instanceof IncompleteInventory)
       throw new DiagnosticFailure(
-        "Incomplete report. Notion inventory pagination failed.",
+        "Incomplete report. Notion inventory pagination failed. " + fallback,
+      );
+    if (mode === "status" && stage === "Notion inventory")
+      throw new DiagnosticFailure(
+        "Unable to read Notion inventory. Check source access and connectivity. " +
+          fallback,
       );
     if (mode === "doctor")
       throw new DiagnosticFailure("Unable to check " + stage + ".");
@@ -607,7 +709,8 @@ if (
     const result = await assistant(process.argv.slice(2));
     console.log(
       JSON.stringify(
-        result.recheck ??
+        result.checked ??
+          result.recheck ??
           result.promising ??
           result.preparation ??
           result.preview ??
@@ -623,7 +726,7 @@ if (
       process.exitCode = 1;
   } catch (error) {
     console.error(
-      error instanceof DiagnosticFailure
+      error instanceof DiagnosticFailure || error instanceof HistoryError
         ? error.message
         : "Check command, unique IDs, local profile, cached Notion access and connectivity. See docs/product/assistant.md.",
     );

@@ -10,15 +10,23 @@ import {
 import { defaultPolicy } from "@rentswoop/housing";
 import { dashboard, reviewLeads } from "@rentswoop/housing/dashboard";
 import { apartments } from "./scan-query.ts";
-import { emphasis, assertGroup, notion, tg, type Env } from "./transport.ts";
+import {
+  emphasis,
+  assertGroup,
+  notion,
+  NotionRateLimit,
+  requestTimeoutMs,
+  tg,
+  type Env,
+} from "./transport.ts";
 
 type Lead = { page: string; listing: string };
 type Entry = Lead & { batch: string; terminal: string | null };
 const lang = (e: Env) => (e.SEARCH_POLICY?.language === "ru" ? 1 : 0);
 const key = (r: Entry) => r.batch + ":" + r.page;
 
+const normalize = (s: string) => s.replaceAll("-", "").toLowerCase();
 function enabled(e: Env) {
-  const normalize = (s: string) => s.replaceAll("-", "").toLowerCase();
   return (
     e.VERIFICATION_SOURCE &&
     normalize(e.VERIFICATION_SOURCE) !== normalize(e.NOTION_SOURCE)
@@ -82,6 +90,13 @@ export async function enqueue(
   return inserted.meta.changes;
 }
 
+// Each installation uses one D1 database and one Notion connection.
+function hasSubmissionTable(e: Env) {
+  return e.DB.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='verification_submission'",
+  ).first();
+}
+
 export async function progress(e: Env) {
   const pending = await e.DB.prepare(
     "SELECT COUNT(*) queued, COUNT(CASE WHEN created<=? THEN 1 END) stalled FROM verification_requests JOIN verification_batches USING(batch) WHERE terminal IS NULL",
@@ -91,7 +106,16 @@ export async function progress(e: Env) {
   const last = await e.DB.prepare(
     "SELECT batch,completed FROM verification_batches WHERE completed IS NOT NULL ORDER BY completed DESC,rowid DESC LIMIT 1",
   ).first<{ batch: string; completed: number }>();
+  const retryAt =
+    pending?.queued && (await hasSubmissionTable(e))
+      ? await e.DB.prepare(
+          "SELECT retry_at FROM verification_submission WHERE id=1 AND retry_at>?",
+        )
+          .bind(Date.now())
+          .first<number>("retry_at")
+      : null;
   return {
+    ...(retryAt ? { retryAt } : {}),
     queued: pending?.queued ?? 0,
     stalled: pending?.stalled ?? 0,
     latest: last?.batch ?? "",
@@ -109,8 +133,12 @@ export async function isSummary(e: Env, batch: string, message: number) {
 
 type Part = { plain_text: string };
 type QueueRecord = {
+  parent?: { data_source_id?: string };
+  archived?: boolean;
+  in_trash?: boolean;
   properties: {
     Request: { title: Part[] };
+    Batch: { rich_text: Part[] };
     Apartment: { rich_text: Part[] };
     "Listing ID": { rich_text: Part[] };
     State: { select: { name: string } | null };
@@ -118,27 +146,44 @@ type QueueRecord = {
   };
 };
 const plain = (parts: Part[]) => parts.map((p) => p.plain_text).join("");
-const fields = ["Request", "Apartment", "Listing ID", "State", "Result"]
+const fields = [
+  "Request",
+  "Batch",
+  "Apartment",
+  "Listing ID",
+  "State",
+  "Result",
+]
   .map((field) => "filter_properties=" + encodeURIComponent(field))
   .join("&");
 
 async function lookup(e: Env, entries: Entry[]) {
-  const response = await notion<{ results: QueueRecord[]; has_more: boolean }>(
-    e,
-    "data_sources/" + e.VERIFICATION_SOURCE + "/query?" + fields,
-    {
-      filter: {
-        or: entries.map((r) => ({
-          property: "Request",
-          title: { equals: key(r) },
-        })),
-      },
+  const response = await notion<{
+    results: QueueRecord[];
+    has_more: boolean;
+    next_cursor?: string | null;
+  }>(e, "data_sources/" + e.VERIFICATION_SOURCE + "/query?" + fields, {
+    filter: {
+      or: entries.map((r) => ({
+        property: "Request",
+        title: { equals: key(r) },
+      })),
     },
-  );
-  if (response.has_more) throw Error("Ambiguous verification records");
+  });
+  if (
+    response.has_more !== false ||
+    response.next_cursor != null ||
+    !Array.isArray(response.results)
+  )
+    throw Error("Ambiguous verification records");
   const found = new Map<string, QueueRecord["properties"]>();
   const seen = new Set<string>();
-  for (const { properties: p } of response.results) {
+  for (const {
+    properties: p,
+    parent,
+    archived,
+    in_trash,
+  } of response.results) {
     const id = plain(p.Request.title);
     if (seen.has(id)) {
       found.delete(id);
@@ -148,6 +193,12 @@ async function lookup(e: Env, entries: Entry[]) {
     const entry = entries.find((r) => key(r) === id);
     if (
       entry &&
+      !archived &&
+      !in_trash &&
+      (parent === undefined ||
+        normalize(parent?.data_source_id ?? "") ===
+          normalize(e.VERIFICATION_SOURCE!)) &&
+      plain(p.Batch?.rich_text ?? []) === entry.batch &&
       plain(p.Apartment.rich_text) === entry.page &&
       plain(p["Listing ID"].rich_text) === entry.listing
     )
@@ -187,12 +238,14 @@ export async function results(e: Env, batch: string, index: number) {
   };
 }
 
-async function submit(e: Env, r: Entry) {
+async function submit(e: Env, r: Entry, lease: number) {
   // Claim before POST. Even a timeout can mean the page already exists.
+  const now = Date.now();
   const claim = await e.DB.prepare(
-    "UPDATE verification_requests SET submitted=? WHERE batch=? AND page=? AND submitted IS NULL",
+    `UPDATE verification_requests SET submitted=? WHERE batch=? AND page=? AND submitted IS NULL AND terminal IS NULL
+     AND EXISTS (SELECT 1 FROM verification_submission WHERE id=1 AND busy_until=? AND busy_until>? AND retry_at<=?)`,
   )
-    .bind(Date.now(), r.batch, r.page)
+    .bind(now, r.batch, r.page, lease, now + requestTimeoutMs, now)
     .run();
   if (!claim.meta.changes) return;
   const rich = (content: string) => ({ rich_text: [{ text: { content } }] });
@@ -209,16 +262,53 @@ async function submit(e: Env, r: Entry) {
       },
     });
   } catch (error) {
-    // Retry an explicit rate-limit rejection on the next scheduled run.
-    // Unknown outcomes remain claimed and are reconciled by request key.
-    if (error instanceof Error && error.message === "HTTP 429") {
-      await e.DB.prepare(
-        "UPDATE verification_requests SET submitted=NULL WHERE batch=? AND page=? AND terminal IS NULL",
-      )
-        .bind(r.batch, r.page)
-        .run();
+    // Never release the claim without also persisting the connection deadline.
+    if (error instanceof NotionRateLimit) {
+      await e.DB.batch([
+        e.DB.prepare(
+          "UPDATE verification_submission SET retry_at=MAX(retry_at,?) WHERE id=1",
+        ).bind(error.retryAt),
+        e.DB.prepare(
+          "UPDATE verification_requests SET submitted=NULL WHERE batch=? AND page=? AND submitted=? AND terminal IS NULL",
+        ).bind(r.batch, r.page, now),
+      ]);
     }
     throw error;
+  }
+}
+
+async function submitWaiting(e: Env) {
+  const { results: waiting } = await e.DB.prepare(
+    "SELECT * FROM verification_requests WHERE submitted IS NULL AND terminal IS NULL ORDER BY rowid LIMIT 3",
+  ).all<Entry>();
+  if (!waiting.length) return;
+  // Support installations upgraded before the additive migration runs.
+  if (!(await hasSubmissionTable(e)))
+    await e.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS verification_submission (
+ id INTEGER PRIMARY KEY CHECK(id=1), retry_at INTEGER NOT NULL, busy_until INTEGER NOT NULL
+)`,
+    ).run();
+  // Serialize creates, including the very first POST before a 429 is known.
+  // The lease covers three 12s timeouts. A crash leaves individual claims intact.
+  const now = Date.now(),
+    lease = now + 60_000;
+  const claim = await e.DB.prepare(
+    `INSERT INTO verification_submission(id,retry_at,busy_until) VALUES(1,0,?)
+     ON CONFLICT(id) DO UPDATE SET busy_until=excluded.busy_until
+     WHERE retry_at<=? AND busy_until<=?`,
+  )
+    .bind(lease, now, now)
+    .run();
+  if (!claim.meta.changes) return;
+  try {
+    for (const r of waiting) await submit(e, r, lease);
+  } finally {
+    await e.DB.prepare(
+      "UPDATE verification_submission SET busy_until=0 WHERE id=1 AND busy_until=?",
+    )
+      .bind(lease)
+      .run();
   }
 }
 
@@ -314,10 +404,7 @@ export async function reconcile(e: Env, scheduled?: number, m = newMetrics()) {
   if (!enabled(e)) return;
   await synchronize(e, m);
   await summarize(e, m);
-  const { results: waiting } = await e.DB.prepare(
-    "SELECT * FROM verification_requests WHERE submitted IS NULL ORDER BY rowid LIMIT 3",
-  ).all<Entry>();
-  for (const r of waiting) await submit(e, r);
+  await submitWaiting(e);
   if (e.EMAIL_REVIEW_UTC && scheduled !== undefined)
     await scheduleEmail(e, scheduled);
 }

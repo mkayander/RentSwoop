@@ -7,7 +7,8 @@ import {
   type Review,
 } from "@rentswoop/housing/evidence";
 import { rank } from "@rentswoop/housing/ranking";
-import { notion, type Env } from "./transport.ts";
+import type { Env } from "./transport.ts";
+import { readPages } from "./scan-query.ts";
 
 type Source = Pick<Env, "NOTION" | "NOTION_SOURCE" | "VERIFICATION_SOURCE">;
 type RecordPage = Apartment & {
@@ -22,32 +23,17 @@ const fields = [
   "State",
   "Result",
 ];
-async function pages<T>(e: Source, path: string, query: object) {
-  const all: T[] = [];
-  const cursors = new Set<string>();
-  let start_cursor: string | undefined;
-  for (let i = 0; i < 20; i++) {
-    const page: {
-      results: T[];
-      has_more: boolean;
-      next_cursor: string | null;
-    } = await notion(e, path, { ...query, page_size: 100, start_cursor });
-    if (!Array.isArray(page.results) || page.results.length > 100) break;
-    all.push(...page.results);
-    if (page.has_more === false && !page.next_cursor) return all;
-    if (page.has_more !== true || typeof page.next_cursor !== "string") break;
-    if (!page.next_cursor || cursors.has(page.next_cursor)) break;
-    start_cursor = page.next_cursor;
-    cursors.add(start_cursor);
-  }
-  throw Error("Incomplete queue");
-}
 // Local installs may have the queue bound only as a Worker secret.
 async function discover(e: Source) {
   const candidates = (
-    await pages<Apartment>(e, "search", {
-      filter: { property: "object", value: "data_source" },
-    })
+    await readPages<Apartment>(
+      e,
+      "search",
+      {
+        filter: { property: "object", value: "data_source" },
+      },
+      Error("Incomplete queue"),
+    )
   ).filter((row) => fields.every((field) => row.properties[field]));
   if (candidates.length !== 1) throw Error("Ambiguous queue");
   return candidates[0].id;
@@ -55,6 +41,17 @@ async function discover(e: Source) {
 const plain = (parts?: { plain_text: string }[]) =>
   parts?.map((p) => p.plain_text).join("") ?? "";
 export function collect(rows: Apartment[], records: RecordPage[], now: number) {
+  const states = {
+    Queued: 0,
+    Working: 0,
+    Done: 0,
+    Blocked: 0,
+    Manual: 0,
+    Failed: 0,
+    Expired: 0,
+  };
+  let invalidKeys = 0,
+    emptyResults = 0;
   const formats = { legacy: 0, rs1: 0, rs2: 0, malformed: 0, missing: 0 };
   const reviews = new Map<string, Review>();
   // Index once for the scan, including inventory pages not yet fetched.
@@ -80,12 +77,25 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
     const target = inventory.get(page);
     const time = Date.parse(row.created_time);
     const body = plain(p.Result?.rich_text).trim();
+    // Report observed states separately from valid requests usable for ranking.
+    if (state && Object.hasOwn(states, state)) {
+      states[state as keyof typeof states]++;
+      if (state !== "Queued" && state !== "Working" && !body) emptyResults++;
+    }
     if (
       !/^[a-f0-9]{32}$/.test(page) ||
       !id.trim() ||
       !/^[a-zA-Z0-9]{1,48}$/.test(batch) ||
       request(row) !== batch + ":" + page ||
       counts.get(request(row)) !== 1 ||
+      (target &&
+        plain(target.properties["Listing ID"]?.rich_text).trim() !== id)
+    ) {
+      invalidKeys++;
+      invalid++;
+      continue;
+    }
+    if (
       !Number.isFinite(time) ||
       !/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z)?$/.test(
         row.created_time,
@@ -93,9 +103,7 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
       new Date(time).toISOString().slice(0, 10) !==
         row.created_time.slice(0, 10) ||
       time > now ||
-      time < 0 ||
-      (target &&
-        plain(target.properties["Listing ID"]?.rich_text).trim() !== id)
+      time < 0
     ) {
       invalid++;
       continue;
@@ -126,10 +134,26 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
   }
   const latest = new Map<string, Review>();
   for (const [key, entries] of history) {
-    for (const [i, { time, review }] of entries.entries()) {
-      if (entries[i - 1]?.time === time || entries[i + 1]?.time === time) {
-        if (entries[i - 1]?.time === time) invalid++;
-        continue;
+    for (let i = 0; i < entries.length;) {
+      const start = i;
+      const { time } = entries[i];
+      let review = entries[i].review;
+      while (entries[i]?.time === time) i++;
+      if (i - start > 1) {
+        // No ordering is trustworthy within a tie. Preserve warnings, but no
+        // prices, routes or resolutions from any of the competing reviews.
+        invalid += i - start - 1;
+        const risks = new Set(
+          entries.slice(start, i).flatMap((entry) => entry.review.risks),
+        );
+        if (!risks.size) continue;
+        review = {
+          at: time,
+          body: "",
+          malformed: true,
+          estimates: {},
+          risks: [...risks].sort(),
+        };
       }
       const previous = latest.get(key);
       latest.set(key, previous ? inheritRisks(review, previous) : review);
@@ -161,6 +185,9 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
     reason,
     busy,
     formats,
+    states,
+    invalidKeys,
+    emptyResults,
     total: records.length,
     pending,
     invalid,
@@ -176,7 +203,13 @@ export async function reviewRecords(e: Source) {
   const query = fields
     .map((k) => "filter_properties=" + encodeURIComponent(k))
     .join("&");
-  return pages<RecordPage>(e, "data_sources/" + source + "/query?" + query, {});
+  return readPages<RecordPage>(
+    e,
+    "data_sources/" + source + "/query?" + query,
+    {},
+    Error("Incomplete queue"),
+    source,
+  );
 }
 export async function loadEvidence(
   e: Source,

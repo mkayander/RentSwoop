@@ -36,7 +36,7 @@ export type Review = {
   risks: string[];
   estimates: Routes;
 };
-function valid(value: unknown): value is Range {
+export function validRange(value: unknown): value is Range {
   return (
     Array.isArray(value) &&
     value.length === 2 &&
@@ -63,7 +63,7 @@ function legacy(text: string) {
         );
       if (!time || (!time[1] && !time[4])) break;
       const pair = [Number(time[2]), Number(time[3])];
-      if (valid(pair)) estimates[key] = earlier(estimates[key], pair);
+      if (validRange(pair)) estimates[key] = earlier(estimates[key], pair);
     }
   }
   return estimates;
@@ -109,7 +109,7 @@ export function parseReview(text: string, at: number, state: string): Review {
         throw Error();
       for (const k of ["o", "b"] as const) {
         if (data[k] === undefined) continue;
-        if (!valid(data[k])) throw Error();
+        if (!validRange(data[k])) throw Error();
         estimates[k === "o" ? "office" : "beach"] = data[k];
       }
       risks.push(...data.r);

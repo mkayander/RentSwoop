@@ -53,6 +53,16 @@ The migration reapplies `schema.sql` remotely using additive `IF NOT EXISTS` sta
 
 Only the specified group member gets the default English and Russian menus. The commands are `/status`, `/pending`, `/blocked`, `/verify`, `/results` and `/help`. Use `/help@your_bot` in a dedicated test group to verify delivery. Other group members can see bot replies. Menu visibility does not grant authorization. The Worker checks the actual paired owner. Existing unrelated menus in either target scope stop setup.
 
+### Verification submissions after a Notion rate limit
+
+If Notion rejects a verification page creation with HTTP 429, the paired owner's `/status` shows the earliest retry time in UTC while work is pending. The Worker saves the deadline in D1 for all pending creates on the installation's Notion connection. It accepts `Retry-After` in whole seconds or as a future HTTP date in GMT. A missing or invalid value gives a 15-minute pause. Another rejection can extend the pause. The first scheduled run at or after the deadline may submit up to three requests. No Worker waits in memory.
+
+Each run claims the right to submit for up to one minute so overlapping runs cannot shift the burst to other requests. A crash leaves the individual request claimed. Only an explicit 429 releases that request for retry. After a timeout or other uncertain result, reconcile by the exact request key and original batch, page and listing. Never clear a claim to force a resend. Synchronization of prior submissions and summaries can continue during the pause.
+
+**Upgrade.** Back up the bound D1 database and apply the additive [verification submission migration](../apps/tg-bot/migrations/0004_verification_submission.sql) to the existing installation. The script is safe to repeat and preserves outstanding claims. New installations include the table in `schema.sql`. If the Worker upgrades first, it creates this table on the first waiting submission. A database error stops creates until storage is available. The single row holds UTC epoch milliseconds for the retry deadline and the submission lease.
+
+**Rollback.** Pause scheduled submissions, let in-flight work finish and wait until both deadlines have passed before resuming with the previous Worker. Earlier versions ignore these deadlines. Retain the additive table and all verification, delivery and summary records. Confirm outstanding requests against the queue before resuming.
+
 ### Disable commands or recover an interrupted upgrade
 
 Use the same original group and owner IDs with the Telegram credential. Run `bash setup.sh commands disable` to check, then `bash setup.sh commands disable --apply` to revert. This rotates the primary `HOOK` because its old value is unreadable, verifies callback-only delivery settings and then removes the optional secrets and scoped menus. Keep the additive D1 tables and existing Notion records for reconciliation. If downgrading after disabling, deploy the prior **code** with current secrets preserved. A saved Worker version with an older webhook secret can break delivery.
