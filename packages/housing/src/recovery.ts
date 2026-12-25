@@ -20,6 +20,7 @@ export type RecoveryAction = (typeof recoveryActions)[number];
 
 const actionFor: Record<SkipReason, Exclude<RecoveryAction, "eligible">> = {
   invalid_identity: "evidence_conflict",
+  invalid_number: "evidence_conflict",
   garage_conflict: "evidence_conflict",
   score_invalid: "evidence_conflict",
   ineligible_check: "source_review",
