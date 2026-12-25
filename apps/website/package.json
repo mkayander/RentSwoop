@@ -8,6 +8,7 @@
     "build": "node --test scripts/demo.test.mjs && astro build && node scripts/check.mjs",
     "typecheck": "astro check",
     "preview": "astro preview",
+    "smoke": "node scripts/smoke.mjs",
     "lighthouse": "bash scripts/lighthouse.sh"
   },
   "dependencies": {
@@ -27,6 +28,8 @@
     "wrangler": "4.176.0"
   },
   "devDependencies": {
-    "@lhci/cli": "0.18.0"
+    "@lhci/cli": "0.18.0",
+    "puppeteer-core": "26.3.0",
+    "serve-static": "1.16.3"
   }
 }
