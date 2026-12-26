@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/mkayander/RentSwoop/compare/v1.18.0...v1.19.0) (2026-12-25)
+
+
+### Features
+
+* **assistant:** verify rental shortlists, preserve holds and reconcile digest cards ([#137](https://github.com/mkayander/RentSwoop/issues/137)) ([0a71d39](https://github.com/mkayander/RentSwoop/commit/0a71d393eb9d68193a70f280bf352173a2057de3)), refs [#131](https://github.com/mkayander/RentSwoop/issues/131) [#132](https://github.com/mkayander/RentSwoop/issues/132) [#133](https://github.com/mkayander/RentSwoop/issues/133) [#134](https://github.com/mkayander/RentSwoop/issues/134) [#135](https://github.com/mkayander/RentSwoop/issues/135) [#136](https://github.com/mkayander/RentSwoop/issues/136) [#138](https://github.com/mkayander/RentSwoop/issues/138) [#139](https://github.com/mkayander/RentSwoop/issues/139) [#140](https://github.com/mkayander/RentSwoop/issues/140) [#141](https://github.com/mkayander/RentSwoop/issues/141) [#142](https://github.com/mkayander/RentSwoop/issues/142) [#143](https://github.com/mkayander/RentSwoop/issues/143) [#144](https://github.com/mkayander/RentSwoop/issues/144)
+
 ## [1.18.0](https://github.com/mkayander/RentSwoop/compare/v1.17.0...v1.18.0) (2026-12-24)
 
 
