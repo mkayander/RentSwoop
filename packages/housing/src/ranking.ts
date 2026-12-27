@@ -7,7 +7,7 @@ import {
   type SearchPolicy,
 } from "./index.ts";
 
-export const modelVersion = 4;
+export const modelVersion = 5;
 const day = 86400000;
 const ratio = (n: number) => Math.max(0, Math.min(1, n));
 const key = (r: Apartment) =>
@@ -98,7 +98,9 @@ function traits(
   // to the same seven-day horizon as the recommendation.
   const usable =
     review &&
-    !review.malformed &&
+    (!review.malformed ||
+      review.rejection === "source" ||
+      review.rejection === "terms") &&
     review.at <= now &&
     review.at >= now - 7 * day;
   if (usable && knownOffice === null && review.estimates.office)
@@ -257,6 +259,7 @@ export function rank(
   now: number,
   ratingKey = "Rating",
   reviews?: ReadonlyMap<string, Review>,
+  frozenFeedback?: ReadonlyMap<Apartment, number>,
 ) {
   const facts = rows.map((r) =>
     traits(r, policy, ratingKey, now, reviews?.get(r.id)),
@@ -312,9 +315,9 @@ export function rank(
       blockers.push("beds");
     return { ...x, blockers };
   });
-  const adjust = learn(
-    evaluated.filter((x) => x.blockers.every((b) => b === "too_old")),
-  );
+  const adjust = frozenFeedback
+    ? (x: Facts) => frozenFeedback.get(x.row) ?? 0
+    : learn(evaluated.filter((x) => x.blockers.every((b) => b === "too_old")));
   return evaluated
     .map((x) => {
       const learned = adjust(x);
@@ -327,14 +330,19 @@ export function rank(
       const confidence =
         x.conflict || x.check === "Blocked" || x.gaps.length >= 3
           ? "low"
-          : estimated || x.gaps.length || x.risks.length
+          : estimated ||
+              !x.available ||
+              !x.residential ||
+              x.gaps.length ||
+              x.risks.length
             ? "medium"
             : "high";
       const ready =
         !x.review?.malformed &&
         !x.gaps.length &&
         !x.risks.length &&
-        (!estimated || (x.available && x.residential));
+        x.available &&
+        x.residential;
       const action = x.blockers.length
         ? "exclude"
         : x.rating !== null && x.rating <= 2
@@ -382,7 +390,7 @@ export function shortlist(rows: Ranked[]) {
 }
 
 type Language = SearchPolicy["language"];
-function labels(language: Language): Record<string, string> {
+export function labels(language: Language): Record<string, string> {
   const t = (en: string, ru: string) => (language === "ru" ? ru : en);
   return {
     cost: t("monthly total", "полная цена"),
@@ -456,19 +464,34 @@ export function advantage(a: Ranked, b: Ranked, language: Language) {
     t("", "»")
   );
 }
-export function rankingText(
-  choices: Ranked[],
-  view: string,
-  i: number,
-  language: Language,
-) {
+
+export function decisionAction(x: Ranked | undefined) {
+  if (!x) return "expand_search";
+  if (x.blockers.length) return "resolve_blockers";
+  if (x.action === "pass") return "pass";
+  if (x.conflict) return "resolve_review_risks";
+  if (x.check === "Blocked") return "check_alternative";
+  if (x.action === "contact") return "arrange_visit";
+  const missing = x.gaps.find((k) =>
+    ["office", "beach", "beds", "layout"].includes(k),
+  );
+  if (missing) return "verify_" + missing;
+  if (!x.available)
+    return x.partial ? "confirm_availability_and_cost" : "confirm_availability";
+  if (!x.residential) return "confirm_lease";
+  if (x.partial) return "confirm_total_cost";
+  return x.gaps.length ? "verify_" + x.gaps[0] : "compare_tradeoffs";
+}
+
+export function cardLabels(language: Language) {
   const t = (en: string, ru: string) => (language === "ru" ? ru : en);
   const names = labels(language);
   const title = (x: Ranked) =>
-    x.row.properties.Apartment.title!.map((v) => v.plain_text)
+    (x.row.properties.Apartment?.title ?? [])
+      .map((v) => v.plain_text)
       .join("")
       .replace(/[\p{C}\s]+/gu, " ")
-      .slice(0, 72);
+      .slice(0, 72) || t("Untitled home", "Без названия");
   const cost = (x: Ranked) =>
     [
       "💶 €" + x.cost + (x.partial ? "+" : "") + t(" / month", " / мес."),
@@ -488,7 +511,16 @@ export function rankingText(
     );
   };
   const checks = (x: Ranked) =>
-    [...new Set([...x.risks, ...x.gaps])]
+    [
+      ...new Set([
+        ...x.risks,
+        ...x.gaps,
+        ...(!x.available ? ["availability"] : []),
+        ...(!x.residential && !x.risks.includes("contract")
+          ? ["lease_unknown"]
+          : []),
+      ]),
+    ]
       .map((k) => {
         if (k === "pets" && x.risks.includes(k))
           return t("pet restriction", "ограничения на животных");
@@ -509,6 +541,70 @@ export function rankingText(
           : x.check === "Blocked"
             ? t("Source blocked", "Источник недоступен")
             : t("Needs more evidence", "Нужны данные");
+  const confidence = (x: Ranked) =>
+    x.confidence === "high"
+      ? t("🟢 High", "🟢 высокая")
+      : x.confidence === "medium"
+        ? t("🟡 Medium", "🟡 средняя")
+        : t("🔴 Low", "🔴 низкая");
+
+  const next = (x: Ranked) => {
+    const key = decisionAction(x);
+    switch (key) {
+      case "arrange_visit":
+        return t("Arrange a visit", "Договориться о просмотре");
+      case "confirm_availability_and_cost":
+        return t(
+          "Check availability and total monthly cost",
+          "Уточнить наличие и полную цену в месяц",
+        );
+      case "confirm_availability":
+        return t("Check availability", "Уточнить наличие");
+      case "confirm_lease":
+        return t(
+          "Confirm a residential lease",
+          "Уточнить договор для проживания",
+        );
+      case "confirm_total_cost":
+        return t(
+          "Check the total monthly cost",
+          "Уточнить полную цену в месяц",
+        );
+      case "pass":
+        return t("Skip", "Пропустить");
+      case "resolve_blockers":
+        return t("Do not contact", "Не связываться");
+      case "resolve_review_risks":
+        return (
+          t("Resolve first · ", "Сначала уточнить · ") + names[questions(x)[0]]
+        );
+      case "check_alternative":
+        return t("Check an independent source", "Проверить другой источник");
+      case "compare_tradeoffs":
+        return t(
+          "Compare fit with the next option",
+          "Сравнить с другими вариантами",
+        );
+      default:
+        return (
+          t("Verify before contacting", "Сначала проверить") +
+          " · " +
+          names[key.slice("verify_".length)]
+        );
+    }
+  };
+  return { title, cost, route, priority, checks, confidence, next };
+}
+export function rankingText(
+  choices: Ranked[],
+  view: string,
+  i: number,
+  language: Language,
+) {
+  const t = (en: string, ru: string) => (language === "ru" ? ru : en);
+  const names = labels(language);
+  const { title, cost, route, priority, checks, confidence, next } =
+    cardLabels(language);
   const lead =
     choices.length > 1
       ? t("Ahead of #2: ", "Выше №2: ") +
@@ -535,13 +631,8 @@ export function rankingText(
       .filter(Boolean)
       .join("\n\n");
   const x = choices[i];
-  if (view === "check") return checkText(x, title(x), language);
-  const confidence =
-    x.confidence === "high"
-      ? t("🟢 High", "🟢 высокая")
-      : x.confidence === "medium"
-        ? t("🟡 Medium", "🟡 средняя")
-        : t("🔴 Low", "🔴 низкая");
+  if (view === "check" || view === "follow")
+    return checkText(x, title(x), language, view === "check");
   const strengths = [
     x.points.space >= 17 && t("Roomy for this search", "Много места"),
     x.points.cost >= 14 &&
@@ -554,33 +645,6 @@ export function rankingText(
   ]
     .filter(Boolean)
     .slice(0, 2);
-  const next =
-    x.action === "contact"
-      ? t(
-          "Confirm availability and arrange a visit",
-          "Уточнить наличие и договориться о просмотре",
-        )
-      : x.pursue && !x.available
-        ? x.partial
-          ? t(
-              "Check availability and total monthly cost",
-              "Уточнить наличие и полную цену в месяц",
-            )
-          : t("Check availability", "Уточнить наличие")
-        : t("Verify before contacting", "Сначала проверить") +
-          " · " +
-          (x.conflict
-            ? names[
-                x.risks.find(
-                  (k) =>
-                    !["availability", "lease_unknown", "stale_terms"].includes(
-                      k,
-                    ),
-                )!
-              ]
-            : x.partial
-              ? names.cost
-              : names[x.gaps[0] ?? "availability"]);
   return [
     (view === "recommend"
       ? t("👉 First pick", "👉 Первый выбор")
@@ -594,7 +658,7 @@ export function rankingText(
       t("Fit ", "Оценка ") +
       x.score +
       "/100 · " +
-      confidence +
+      confidence(x) +
       t(" confidence", " уверенность"),
     x.layout === "suitable" &&
       t(
@@ -630,7 +694,7 @@ export function rankingText(
         : t("🔎 Confirm", "🔎 Уточнить")) +
         "\n" +
         checks(x),
-    "👉 " + next,
+    "👉 " + next(x),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -754,10 +818,15 @@ function monthlyText(x: Ranked, language: Language) {
     .filter(Boolean)
     .join("\n");
 }
-function checkText(x: Ranked, title: string, language: Language) {
+function checkText(
+  x: Ranked,
+  title: string,
+  language: Language,
+  includeDraft: boolean,
+) {
   const t = (en: string, ru: string) => (language === "ru" ? ru : en);
   const names = labels(language);
-  const draft = draftQuestions(x);
+  const draft = includeDraft ? draftQuestions(x) : [];
   return [
     "🔎 " + title + " · " + x.score + "/100",
     "💶 €" +

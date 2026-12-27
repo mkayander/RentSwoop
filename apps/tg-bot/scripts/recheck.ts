@@ -266,7 +266,11 @@ export function recheck(
       else skipped++;
       continue;
     }
-    if (busy.has(page) || x.risks.includes("unavailable")) {
+    if (
+      busy.has(page) ||
+      x.review?.malformed ||
+      x.risks.includes("unavailable")
+    ) {
       skipped++;
       continue;
     }

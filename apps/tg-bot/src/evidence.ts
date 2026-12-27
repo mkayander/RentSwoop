@@ -4,6 +4,8 @@ import {
   inheritRisks,
   parseReview,
   reviewTerms,
+  validReviewKey,
+  type Rejection,
   type Review,
 } from "@rentswoop/housing/evidence";
 import { rank } from "@rentswoop/housing/ranking";
@@ -40,7 +42,50 @@ async function discover(e: Source) {
 }
 const plain = (parts?: { plain_text: string }[]) =>
   parts?.map((p) => p.plain_text).join("") ?? "";
-export function collect(rows: Apartment[], records: RecordPage[], now: number) {
+function diagnostics() {
+  return {
+    assessed: 0,
+    rejected: 0,
+    reasons: {
+      identity: 0,
+      history: 0,
+      envelope: 0,
+      range: 0,
+      source: 0,
+      terms: 0,
+    },
+    recovered: { reviews: 0, office: 0, beach: 0 },
+  };
+}
+
+export function collect(
+  rows: Apartment[],
+  records: RecordPage[],
+  now: number,
+  since?: number,
+) {
+  const validation = diagnostics();
+  const recent = since === undefined ? undefined : diagnostics();
+  // One decision per row, after duplicate and timestamp checks. Recovered
+  // ranges here describe parser output, before age and stored-route filters.
+  function assess(time: number, reason?: Rejection, review?: Review) {
+    for (const result of [
+      validation,
+      since !== undefined && time >= since && time <= now ? recent : undefined,
+    ]) {
+      if (!result) continue;
+      result.assessed++;
+      if (!reason) continue;
+      result.rejected++;
+      result.reasons[reason]++;
+      const estimates = review?.estimates;
+      if (estimates?.office || estimates?.beach) {
+        result.recovered.reviews++;
+        if (estimates.office) result.recovered.office++;
+        if (estimates.beach) result.recovered.beach++;
+      }
+    }
+  }
   const states = {
     Queued: 0,
     Working: 0,
@@ -61,6 +106,8 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
   for (const row of records)
     counts.set(request(row), (counts.get(request(row)) ?? 0) + 1);
   const busy = new Set<string>();
+  const busyListings = new Set<string>();
+  const stops = new Map<string, number>();
   let pending = 0,
     invalid = 0;
   const inventory = new Map(rows.map((row) => [normalize(row.id), row]));
@@ -83,14 +130,12 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
       if (state !== "Queued" && state !== "Working" && !body) emptyResults++;
     }
     if (
-      !/^[a-f0-9]{32}$/.test(page) ||
-      !id.trim() ||
-      !/^[a-zA-Z0-9]{1,48}$/.test(batch) ||
-      request(row) !== batch + ":" + page ||
+      !validReviewKey(request(row), batch, page, id) ||
       counts.get(request(row)) !== 1 ||
       (target &&
         plain(target.properties["Listing ID"]?.rich_text).trim() !== id)
     ) {
+      assess(time, "identity");
       invalidKeys++;
       invalid++;
       continue;
@@ -105,27 +150,40 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
       time > now ||
       time < 0
     ) {
+      assess(time, "history");
       invalid++;
       continue;
     }
     if (state === "Queued" || state === "Working") {
       busy.add(page);
+      busyListings.add(id);
       pending++;
       continue;
     }
-    if (state === "Failed" || state === "Expired") continue;
     if (row.archived || row.in_trash) continue;
+    if (state === "Failed" || state === "Blocked") stops.set(page, time);
+    if (state === "Failed" || state === "Expired") continue;
     if (!state || !["Blocked", "Manual", "Done"].includes(state)) {
+      assess(time, "envelope");
       invalid++;
       continue;
     }
-    if (!body || body.length > 4000) {
-      formats[body ? "malformed" : "missing"]++;
-      invalid++;
-      continue;
-    }
-    const review = parseReview(body, time, state);
-    formats[review.format ?? "legacy"]++;
+    // A missing result still competes for the latest request timestamp.
+    // Ignoring it could promote an older or tied positive review.
+    const review: Review =
+      body && body.length <= 4000
+        ? parseReview(body, time, state)
+        : {
+            at: time,
+            body: "",
+            reviewState: state,
+            format: "malformed",
+            malformed: true,
+            rejection: "envelope",
+            estimates: {},
+            risks: ["conflict"],
+          };
+    formats[body ? (review.format ?? "legacy") : "missing"]++;
     if (review.malformed) invalid++;
     const key = page + ":" + id;
     const entries = history.get(key) ?? [];
@@ -142,19 +200,23 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
       if (i - start > 1) {
         // No ordering is trustworthy within a tie. Preserve warnings, but no
         // prices, routes or resolutions from any of the competing reviews.
-        invalid += i - start - 1;
-        const risks = new Set(
-          entries.slice(start, i).flatMap((entry) => entry.review.risks),
+        const tied = entries.slice(start, i);
+        invalid += Math.max(
+          0,
+          tied.filter((entry) => !entry.review.malformed).length - 1,
         );
-        if (!risks.size) continue;
+        for (const entry of tied) assess(entry.time, "history");
+        const risks = new Set(tied.flatMap((entry) => entry.review.risks));
+        if (!risks.size && !latest.has(key)) continue;
         review = {
+          rejection: "history",
           at: time,
           body: "",
           malformed: true,
           estimates: {},
           risks: [...risks].sort(),
         };
-      }
+      } else assess(time, review.rejection, review);
       const previous = latest.get(key);
       latest.set(key, previous ? inheritRisks(review, previous) : review);
     }
@@ -173,7 +235,16 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
   const withdrawals = new Set<string>();
   for (const row of rows) {
     const review = lookup(row);
-    if (review) reviews.set(row.id, review);
+    if (review) {
+      reviews.set(row.id, review);
+      const page = normalize(row.id);
+      if (
+        review.reviewState === "Done" &&
+        !review.malformed &&
+        review.at > (stops.get(page) ?? Infinity)
+      )
+        stops.delete(page);
+    }
     const hold = reason(row);
     if (hold === "withdrawal" || hold === "both") withdrawals.add(row.id);
   }
@@ -184,7 +255,11 @@ export function collect(rows: Apartment[], records: RecordPage[], now: number) {
     held,
     reason,
     busy,
+    busyListings,
+    providerStops: new Set(stops.keys()),
     formats,
+    validation,
+    recent,
     states,
     invalidKeys,
     emptyResults,
@@ -215,15 +290,18 @@ export async function loadEvidence(
   e: Source,
   rows: Apartment[],
   now = Date.now(),
+  since?: number,
 ) {
   try {
-    return collect(rows, await reviewRecords(e), now);
+    return collect(rows, await reviewRecords(e), now, since);
   } catch {
     return {
       status: "unavailable" as const,
       reviews: new Map<string, Review>(),
       withdrawals: new Set<string>(),
       formats: null,
+      validation: null,
+      recent: since === undefined ? undefined : null,
       total: 0,
       pending: 0,
       invalid: 0,

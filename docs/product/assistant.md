@@ -49,11 +49,15 @@ Without --live every example runs offline. Live output defaults to counts. Use -
 
 ### Decision workflows
 
-Use **today** for “What should we look at today?” or “Что сегодня появилось интересного?” The private brief groups the top three, eligible leads first seen in the last 24 hours, risks from reviews edited in that window, and picks leaving the seven-day window in the next 24 hours. An edit does not establish when a risk first arose. A shortlist deadline says nothing about rental availability. Check the suggested next action against the latest evidence.
+Use **today** for “What should we look at today?” or “Что сегодня появилось интересного?” The Telegram **Today / Сегодня** button and private CLI output (`brief.text` and `brief.priorities` under `--details`) share the same top three, trade-offs and next checks. New arrivals are promising homes first seen within 24 hours. Recent warnings are attached to reviews requested in that window. Edits cannot extend freshness. Shortlist deadlines in the next day only indicate when a home leaves the seven-day ranking. Open a numbered option for details, evidence, questions, rating or verification. A changed identity requires refreshing the list. Opening the brief sends no alerts and queues nothing.
+
+When the review history is unreadable, treat the daily brief as provisional. An isolated source or terms rejection keeps that apartment on hold in checked rankings and outside the automatic recheck plan. Other homes remain reviewable. An incomplete read or ambiguous history still prevents a complete report. See [priority checks](verification-planning.md) to review the next requests before confirming.
 
 **Recommend** includes the decisive difference from the runner-up. **Compare** includes differences among eligible choices plus per-home gaps, conflicts and blockers. **Status** counts gaps among picks and risk signals and blockers across matching inventory. Verification needs are separate from submitted queue requests.
 
-**What-if** reranks the same snapshot with temporary overrides. Use --budget for an absolute ceiling or --budget-delta for a change in euros. Set --office-minutes or --beach-minutes to a whole number. Check entered, left and previousTop in private details. A better provisional score may leave eligibility unchanged.
+**What-if** compares the same inventory and evidence with the original owner feedback adjustment frozen. For “Which homes become worth pursuing with €200 extra?” use `pnpm assistant what-if --budget-delta 200`. For “Что изменится, если ехать в офис до часа?” use `pnpm assistant what-if --office-minutes 60`. Combine a whole-minute `--beach-minutes` or `--office-minutes` with an absolute `--budget` or a change in euros. Telegram **What if? / Что если?** previews one temporary ceiling at a time (+€200 or ten extra minutes for an enabled destination). No changes are saved.
+
+Read `scenarioSummary` first. Gains and losses in pursuit include visit-ready homes. Visit counts track that stricter decision separately. A change in Fit or order alone adds no actionable home. With `--live --details`, inspect `scenario.changes` by identity. Compare the old and new tiers, original binding limits (`required`), limits still exceeded (`remaining`) and other blockers. A single-limit visit gain can have a higher `visitMinimum` because Fit must also qualify. Several binding limits require a combined change. A cost marked `lowerBound` only covers known charges. Use the high end of approximate trips. If review history is inaccessible, retry after restoring access.
 
 ### Verified top N
 
@@ -130,7 +134,7 @@ Use `--details` privately to see the per-home blockers and next action, optional
 
 **Doctor** runs offline with fictional inventory by default. With --live it validates the local profile, queries Notion, reads Telegram getWebhookInfo and uses Wrangler for a single aggregate D1 SELECT. It needs operator access to those services. It reports no tokens, webhook addresses or listing identities. A Telegram error in the past hour can reflect a recovered incident. D1 stalled counts jobs outstanding for at least 24 hours. Access failures from the operator account do not prove a Worker outage. When queue access is unavailable, counts from that source are unknown and decisions fall back to listing fields.
 
-## Ranking v4
+## Ranking v5
 
 The same library powers /pick (five), /compare (three) and /recommend (one) from the owner's Telegram dashboard. Each action refreshes results. Verify on a pick queues that specific lead using the existing identity checks. No database migration or new secrets are required.
 
@@ -149,7 +153,7 @@ Stored route values take priority over review estimates. Provisional scoring use
 
 Normalize over enabled factors. A rating adjusts fit by two points per star relative to three. One or two stars remove a home from picks. With at least two liked and two disliked eligible active examples, including older ones, similarity to the two groups adjusts fit by at most four more points. No external model or persistent training state is involved. Scores stay within 0–100. Ties favor fewer gaps, newer homes and then ID.
 
-A Verified home with no remaining gaps or risks and at least 75 points can lead as contact-ready. When relying on estimated travel, this also requires fresh, matching primary confirmation of availability and a residential lease. Confidence stays at most medium with estimates. Blocked sources or three gaps imply low confidence. Other incomplete cases are medium. Confidence reflects record completeness. Always check actual availability and recent reviews. Stored Score, Rating, alerts and listing fields are unchanged.
+A Verified home with no remaining gaps or risks and at least 75 points can lead as contact-ready. Every visit recommendation also requires availability and a residential lease confirmed directly in a valid Done review at the stored rent within 24 hours, even with both trip limits disabled. Queue creation time sets that deadline. Edits cannot extend it. Without those confirmations an otherwise suitable home remains worth pursuing at most, with at most medium confidence. Confidence stays at most medium with estimates. Blocked sources or three gaps imply low confidence. Other incomplete cases are medium. Confidence reflects record completeness. Always check actual availability and recent reviews. Stored Score, Rating, alerts and listing fields are unchanged.
 
 The CLI uses VERIFICATION_SOURCE from the environment or local target. Without it, discovery requires exactly one accessible source with the queue fields. The Worker uses only its configured queue. Both skip incomplete pagination and apply the [review format](verification.md#structured-evidence-for-ranking). Travel estimates from valid reviews up to seven days old satisfy enabled trips for recommendations using the upper bound. They never earn public transit credit. Availability and lease evidence still expire after 24 hours. An over-limit range leaves a risk. Unknown trips stay visible.
 
@@ -183,7 +187,35 @@ Repeat with `--file /absolute/private/path.json`. Supply an object with optional
 
 Keep the complete JSON from the **latest** `recheck --details` as the value of `previous`. Use the same `--limit` (1–50) for planning and submission. A recheck file can contain only `previous`, `observations` and the optional [blocked-source alternatives](recovery.md#blocked-source-evidence). Use an empty observations array with the last report to see what is due. Keep private files under 256 KiB. Discard them securely after review.
 
-For `top`, `compare` and `recommend`, put the same `previous` object next to `version: 1`, `startedAt` and the current observations in the [run file](#verified-top-n). Copy only compatible current-run fields from observations, omitting recheck-only `once`. A finding, plan or old observation cannot stand in for a current check. Summaries and checked rankings cannot serve as history. No history is loaded implicitly.
+For `top`, `compare` and `recommend`, pass the latest full v1 recheck report directly with `--history` and keep fresh observations in a separate file. Capture the actual UTC start **before** checking any pages. The following example uses synthetic data. Replace the sample timestamps with the real run times.
+
+```bash
+pnpm assistant top --history /private/latest.json --observations /private/current.json --started-at 2026-03-07T10:00:00.000Z --limit 3
+```
+
+`current.json` contains only `observations` and optional `alternatives`. Each observation follows the [current-run format](#verified-top-n). A validated one-off `once` in euros is excluded from monthly costs. The report's historical amounts stay in cents.
+
+```json
+{
+  "observations": [
+    {
+      "page": "00000000000000000000000000000000",
+      "providerId": "demo:0",
+      "observedId": "demo:0",
+      "observed": "2026-03-07T10:05:00.000Z",
+      "status": 200,
+      "destination": "detail",
+      "rental": true,
+      "areaMatches": true,
+      "layoutMatches": true,
+      "rent": 1200,
+      "once": 50
+    }
+  ]
+}
+```
+
+Use absolute file paths, each up to 256 KiB. Only use `--first-run` in place of `--history` when no history exists. Never bypass an unreadable or incomplete report. With `partialHistory`, refresh the recheck with prior findings before ranking. Resolve withdrawals and changed terms in recheck first. Empty observations produce zero checked picks. Add `--live` for current inventory and `--details` for private output. A finding, plan, summary or public copy cannot substitute for a fresh primary observation. The original `--file` workflow still accepts embedded `previous` and omits `once`. No history is loaded implicitly.
 
 The reader accepts `historyVersion: 1` and earlier unversioned detailed recheck output. It validates up to 2,000 findings using the compact lowercase page and full provider ID. Identical repetitions count once. Unsupported versions, conflicting duplicates, invalid keys and future findings stop the command with a sanitized diagnostic. Keep any warning for that exact identity visible as `do_not_contact`, even when prices, inventory or queue evidence are missing. An ordinary publication cannot release it. Resolve warnings through separate manual safety review.
 

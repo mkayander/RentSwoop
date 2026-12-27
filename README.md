@@ -6,7 +6,7 @@ Check [daily recovery](docs/product/recovery.md#independent-status-check) with `
 
 Use the [Verified field preview](docs/product/field-preview.md) to check which independently supported facts could unlock regular alerts before changing any records.
 See the [Promising trial](docs/product/promising.md) for optional early recommendations and the [acceptance checklist](docs/product/acceptance.md) for delivery verification.
-Open Top picks, Compare or Recommend in Telegram to see estimated journeys, risks and the next check. Use Why this score for details or rate a home directly. The daily brief and budget or commute scenarios are available in the CLI and Codex skill.
+Open Top picks, Compare or Recommend in Telegram to see estimated journeys, risks and the next check. Use Why this score for details or rate a home directly. Choose **Today** for three priorities and the next check, **Priority checks** to preview a verification request or **What if?** to try a different budget or commute limit. The CLI and Codex skill use the same decisions.
 
 A Cloudflare Worker checks the database every five minutes. It filters listings by monthly cost, travel time and verification status. Cloudflare D1 tracks deliveries and votes. One paired account can vote, and everyone in the group can read the cards.
 
@@ -75,4 +75,4 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents should read [AGENTS
 
 ## Test the rental decision flow
 
-Run `pnpm test:flow` with the pinned tools. It exercises synthetic inventory, review estimates, CLI and Telegram recommendations, delivery, votes and isolated catalog access without accounts. The default `pnpm check` and CI include these tests. See [flow coverage](docs/product/acceptance.md) and [how picks use estimates](docs/product/assistant.md#ranking-v4).
+Run `pnpm test:flow` with the pinned tools. It exercises synthetic inventory, review estimates, CLI and Telegram recommendations, delivery, votes and isolated catalog access without accounts. The default `pnpm check` and CI include these tests. See [flow coverage](docs/product/acceptance.md) and [how picks use estimates](docs/product/assistant.md#ranking-v5).

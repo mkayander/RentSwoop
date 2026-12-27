@@ -725,3 +725,118 @@ test("only an explicitly confirmed independent copy can flag a blocked primary f
     expect(checked.recovery?.[0].safety).toBe(kind === "alias");
   }
 });
+
+test("separate current observations and the complete private recheck report match the manual path", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "separate-"));
+  const file = join(dir, "current.json"),
+    history = join(dir, "latest.json"),
+    manual = join(dir, "manual.json");
+  const save = (path: string, data: unknown) =>
+    writeFileSync(path, JSON.stringify(data));
+  const split = ["--observations", file, "--started-at", observed];
+  try {
+    const current = { ...sample("0"), fees: 30, parking: 0 };
+    save(file, { observations: [{ ...current, once: 456.78 }] });
+    const pending = await assistant(
+      ["top", ...split, "--first-run", "--details"],
+      now,
+    );
+    expect(pending.checked).toMatchObject({
+      returned: 1,
+      historyFindings: 0,
+      ranked: [{ costs: { known: 1230 } }],
+    });
+    for (const patch of [
+      { status: 403 },
+      { notice: "warning" },
+      { status: 429, retryAfterSeconds: 300 },
+      { notice: "withdrawn" },
+      { fees: 0 },
+      undefined,
+    ]) {
+      save(manual, {
+        observations: patch
+          ? [{ ...sample("0"), observed: earlier, ...patch }]
+          : [],
+      });
+      const previous = (
+        await assistant(["recheck", "--details", "--file", manual], now)
+      ).recheck!;
+      for (const complete of [true, false]) {
+        const prior = { ...previous, complete };
+        save(history, prior);
+        save(manual, { ...input([current]), previous: prior });
+        for (const mode of ["top", "compare", "recommend"]) {
+          const args = [mode, ...split, "--history", history];
+          const result = (await assistant([...args, "--details"], now))
+            .checked!;
+          expect(result).toEqual(
+            (await assistant([mode, "--file", manual, "--details"], now))
+              .checked,
+          );
+          expect(result.returned).toBe(!patch && complete ? 1 : 0);
+          expect(result.partialHistory).toBe(!complete);
+          expect(
+            JSON.stringify((await assistant(args, now)).checked),
+          ).not.toMatch(/demo:|456.78|example.org|latest.json/);
+        }
+      }
+    }
+    const clean = (await assistant(["recheck", "--details"], now)).recheck!;
+    save(history, clean);
+    save(file, { observations: [] });
+    const args = ["top", ...split, "--history", history];
+    expect((await assistant(args, now)).checked).toMatchObject({
+      observations: 0,
+      returned: 0,
+      unchecked: 3,
+    });
+    for (const bad of [
+      { observations: [current, current] },
+      { observations: [{ ...current, once: -1 }] },
+      { observations: [{ ...current, once: 1.123 }] },
+      { observations: [{ ...current, surprise: 1 }] },
+      { observations: [{ ...current, observed: earlier }] },
+      { observations: [], previous: clean },
+      clean,
+      { observations: Array(51).fill(current) },
+    ]) {
+      save(file, bad);
+      await expect(assistant(args, now)).rejects.toThrow(
+        "Check the absolute observations",
+      );
+    }
+    save(file, { observations: [{ ...current, providerId: "changed:0" }] });
+    await expect(assistant(args, now)).rejects.toThrow("Refresh exact");
+    save(file, { observations: [] });
+    for (const bad of [
+      null,
+      {},
+      { historyVersion: 1, findings: [] },
+      { ...clean, do_not_contact: 1 },
+      { ...clean, secret: true },
+      { ...clean, findings: [{}] },
+    ]) {
+      save(history, bad);
+      await expect(assistant(args, now)).rejects.toThrow(
+        "Invalid previous report",
+      );
+    }
+    writeFileSync(history, " ".repeat(262145));
+    await expect(assistant(args, now)).rejects.toThrow(
+      "Invalid previous report",
+    );
+    for (const bad of [
+      ["top", ...split],
+      [...args, "--first-run"],
+      [...args, "--file", file],
+      ["top", ...split, "--history", join(dir, "missing.json")],
+      ["pick", ...split, "--first-run"],
+    ])
+      await expect(assistant(bad, now)).rejects.toThrow(
+        /Supply|Invalid previous|Use separate/,
+      );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

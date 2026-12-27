@@ -130,3 +130,75 @@ test("RS2 requires a summary and one marker ahead of any source lines", () => {
     risks: ["availability", "lease_unknown"],
   });
 });
+
+test.each([
+  ["Facts: Direct detail. Public copy inaccessible", "source"],
+  ["Факты: оригинал найден. Публичная копия недоступна", "source"],
+  ["Facts: rent", "terms"],
+])("isolates rejected original claims for %s", (summary, rejection) => {
+  const review = parseReview(
+    summary +
+      "\nRS2:" +
+      JSON.stringify({
+        o: [15, 30],
+        b: [20, 35],
+        r: ["pets"],
+        original: {
+          rent: 1150,
+          fees: rejection === "source" ? 25 : -1,
+          available: true,
+          residential: true,
+          parking: 0,
+          resolved: ["contract"],
+        },
+      }),
+    10,
+    "Done",
+  );
+  expect(review).toMatchObject({
+    rejection,
+    malformed: true,
+    format: "malformed",
+    estimates: { office: [15, 30], beach: [20, 35] },
+    original: undefined,
+    risks: expect.arrayContaining([
+      "pets",
+      "availability",
+      "lease_unknown",
+      "conflict",
+    ]),
+  });
+  expect(review.body).toBe(summary);
+});
+
+test("envelope and range errors never recover either trip, even with conflicting attribution", () => {
+  for (const [marker, reason] of [
+    ['RS2:{"r":[],"o":[10,20],"b":[30,10],"original":{"rent":1}}', "range"],
+    ['RS2:{"r":["other"],"o":[10,20]}', "envelope"],
+    [
+      'RS2:{"r":[],"o":[10,20],"original":{"rent":1,"resolved":["other"]}}',
+      "envelope",
+    ],
+    ['RS2:{"r":[],"o":[10,20]}\nRS2:{}', "envelope"],
+    ['RS3:{"r":[],"o":[10,20]}', "envelope"],
+    ['RS2:{"r":[],"o":[10,20]', "envelope"],
+    ['RS2:{"r":[],"o":[10,20]}\nSource: url\nmore', "envelope"],
+  ])
+    expect(parseReview("Public copy\n" + marker, 123, "Done")).toMatchObject({
+      rejection: reason,
+      malformed: true,
+      estimates: {},
+      original: undefined,
+    });
+  expect(
+    parseReview(
+      'Matched primary. Secondary check inconclusive.\nRS2:{"o":[10,20],"r":[],"original":{"rent":1150}}',
+      123,
+      "Done",
+    ),
+  ).toMatchObject({
+    format: "rs2",
+    estimates: { office: [10, 20] },
+    original: { rent: 1150 },
+  });
+});

@@ -238,3 +238,88 @@ test("a timestamp tie preserves holds in either order without endorsing positive
   expect((await read([safety, blocked, later])).reason(home)).toBe("safety");
   expect((await read([withdrawn, blocked, later])).reason(home)).toBeNull();
 });
+
+test("isolated terms defects recover trips without revoking older holds or counting a review twice", async () => {
+  const now = Date.parse("2026-01-03");
+  const earlier = record("early");
+  earlier.properties.Result = rich(
+    'Safety warning: Do not contact\nRS2:{"r":[],"original":{"rent":1100,"available":false}}',
+  );
+  const current = record("current", 2);
+  current.properties.Result = rich(
+    'Public copy\nRS2:{"r":[],"o":[20,30],"original":{"rent":1100,"available":true,"fees":-5,"resolved":["company"]}}',
+  );
+  const read = async (results: ReturnType<typeof record>[]) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ results, has_more: false }),
+    );
+    const snapshot = await loadEvidence(e, rows, now, now - 86400000);
+    if (snapshot.status !== "ok") throw Error("Incomplete queue");
+    return snapshot;
+  };
+  const report = await read([current, earlier]);
+  expect(report.reason(rows[0])).toBe("both");
+  expect(report.invalid).toBe(1);
+  expect(report.validation).toMatchObject({
+    assessed: 2,
+    rejected: 1,
+    reasons: { source: 1, terms: 0 },
+    recovered: { reviews: 1, office: 1, beach: 0 },
+  });
+  expect(report.recent?.assessed).toBe(1);
+  expect(report.reviews.get(page)).toMatchObject({
+    rejection: "source",
+    estimates: { office: [20, 30] },
+    prior: ["safety", "unavailable"],
+  });
+  const tie = await read([current, record("tie", 2), earlier]);
+  expect(tie.recent).toMatchObject({
+    assessed: 2,
+    rejected: 2,
+    reasons: { history: 2 },
+    recovered: { reviews: 0 },
+  });
+  expect(tie.reviews.get(page)).toMatchObject({
+    rejection: "history",
+    estimates: {},
+  });
+  const empty = record("empty", 2);
+  empty.properties.Result = rich("");
+  const missing = await read([current, empty]);
+  expect(missing.recent?.recovered.reviews).toBe(0);
+  expect(missing.reviews.get(page)?.rejection).toBe("history");
+  const dup = await read([current, current]);
+  expect(dup.validation).toMatchObject({
+    rejected: 2,
+    reasons: { identity: 2 },
+    recovered: { reviews: 0 },
+  });
+  expect(dup.reviews.size).toBe(0);
+  vi.stubGlobal("fetch", async () => Response.json({}, { status: 503 }));
+  expect(await loadEvidence(e, rows, now, now)).toMatchObject({
+    validation: null,
+    recent: null,
+  });
+});
+
+test("planner retains ongoing identity and access stops until a later valid completion", async () => {
+  const results = [
+    record("blocked", 1, "Blocked"),
+    record("pending", 2, "Working"),
+  ];
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ results, has_more: false }),
+  );
+  const read = async () => {
+    const report = await loadEvidence(e, rows);
+    if (report.status !== "ok") throw Error("Incomplete");
+    return report;
+  };
+  const first = await read();
+  expect(first.busyListings.has("demo:1")).toBe(true);
+  expect(first.providerStops.has(page)).toBe(true);
+  results.push(record("good", 3));
+  expect((await read()).providerStops.has(page)).toBe(false);
+  results.push(record("failed", 4, "Failed"));
+  expect((await read()).providerStops.has(page)).toBe(true);
+});

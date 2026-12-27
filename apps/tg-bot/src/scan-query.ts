@@ -85,8 +85,20 @@ export function apartments(
   >,
   email = false,
   personalize = false,
-  facts = false,
-) {
+  facts: boolean | "optional" = false,
+): Promise<Apartment[]> {
+  // Priority checks can run on installations without Housing facts. Retry
+  // only an explicit schema validation error, never a denial or a partial read.
+  if (facts === "optional")
+    return apartments(e, email, personalize, true).catch((error: unknown) => {
+      if (
+        !(error instanceof Error) ||
+        error.message !== "HTTP 400" ||
+        e.SEARCH_POLICY?.workspaceException
+      )
+        throw error;
+      return apartments(e, email, personalize, false);
+    });
   return readPages<Apartment>(
     e,
     "data_sources/" +

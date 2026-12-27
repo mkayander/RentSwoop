@@ -412,6 +412,8 @@ test("RS2 and repeated machine markers remain hidden on Telegram results", async
   expect(detail.text).not.toContain("1150");
   flags.result += '\nRS2:{"r":["availability"]}';
   expect(await results(e, "marker", 0)).toEqual(detail);
+  await reconcile(e);
+  await reconcile(e);
   expect(summaries).toHaveLength(1);
 });
 
@@ -465,4 +467,16 @@ test("only an active row with the original batch and source may complete or disp
   flags.batchOverride = "wrong";
   expect((await results(e, "right", 0)).text).not.toContain(flags.result);
   expect(rows).toHaveLength(1);
+});
+
+test("priority confirmation cannot partially enqueue a contested batch or replay it after completion", async () => {
+  const { rows, summaries } = mock();
+  expect(await enqueue(e, [a], "competing")).toBe(1);
+  expect(await enqueue(e, [a, b], "VP1")).toBe(0);
+  await reconcile(e);
+  rows[0].state = "Done";
+  await reconcile(e);
+  expect(await enqueue(e, [a, b], "VP1")).toBe(0);
+  expect((await progress(e)).queued).toBe(0);
+  expect(summaries).toHaveLength(1);
 });

@@ -1,3 +1,11 @@
+import {
+  compareScenario,
+  scenarioOptions,
+  renderScenario,
+} from "@rentswoop/housing/scenario";
+import { prioritySnapshot } from "./priority.ts";
+import { priorityText } from "@rentswoop/housing/planner";
+import { daily } from "@rentswoop/housing/daily";
 import { healthText } from "./metrics.ts";
 import { rankedInventory, loadEvidence } from "./evidence.ts";
 import { saveVote } from "./votes.ts";
@@ -5,6 +13,7 @@ import {
   shortlist,
   rankingText,
   feedbackProgress,
+  questions,
   followUps,
   followUpList,
 } from "@rentswoop/housing/ranking";
@@ -47,6 +56,10 @@ async function fingerprint(leads: Pick<Lead, "page" | "listing">[]) {
       .map((l) => [l.page, l.listing])
       .sort(([a], [b]) => a.localeCompare(b)),
   );
+  return digest(data);
+}
+
+async function digest(data: string) {
   return Array.from(
     new Uint8Array(
       await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data)),
@@ -81,12 +94,18 @@ async function screen(
     btn(t("⭐ Rate homes", "⭐ Оценить"), "deck"),
     btn(t("🔎 Follow-ups", "🔎 Что уточнить"), "checks"),
   ];
+  const whatIfButton = btn(t("What if?", "Что если?"), "scenario");
+  const dailyButtons = [
+    btn(t("📌 Today", "📌 Сегодня"), "today"),
+    whatIfButton,
+  ];
   const menu = [
     [
       btn(t("Pending", "Ожидают"), "pending"),
       btn(t("Blocked", "Нет доступа"), "blocked"),
     ],
     [
+      btn(t("Priority checks", "Что проверить"), "priority"),
       btn(t("Verify all", "Проверить все"), "verify"),
       btn(t("Results", "Результаты"), "results"),
     ],
@@ -94,6 +113,7 @@ async function screen(
       btn(t("📩 Email leads", "📩 По письмам"), "email"),
       btn(t("Verified alerts", "Проверенные"), "verified"),
     ],
+    dailyButtons,
     rankingButtons,
     decisionButtons,
     [history, btn(t("Help", "Помощь"), "help")],
@@ -125,6 +145,7 @@ async function screen(
         "\n\n/status · /scans · /pending · /blocked · /verify · /results · /help\n/pick · /compare · /recommend",
       keys: [
         ...menu.slice(0, 2),
+        dailyButtons,
         rankingButtons,
         decisionButtons,
         [history, home[0][0]],
@@ -211,7 +232,69 @@ async function screen(
     };
   }
   const [view, at, origin, identity] = action.split(":");
+  if (view === "scenario") {
+    const choices = scenarioOptions(policy);
+    const token = await digest(JSON.stringify(policy));
+    const option = choices.find((o) => o.key === at);
+    if (!option || token !== origin)
+      return {
+        text: at
+          ? t(
+              "Limits changed. Choose again.",
+              "Лимиты изменились. Выберите снова.",
+            )
+          : t(
+              "Try one temporary limit. Your settings stay unchanged.",
+              "Попробуйте один лимит. Настройки не изменятся.",
+            ),
+        keys: [
+          ...choices.map((o) => [
+            btn(o.label, "scenario:" + o.key + ":" + token),
+          ]),
+          [dailyButtons[0], home[0][0]],
+        ],
+      };
+    const rows = await apartments(e, false, true);
+    const evidence = await loadEvidence(e, rows, now);
+    const keys = [
+      [btn(t("← Another limit", "← Другой лимит"), "scenario")],
+      [dailyButtons[0], home[0][0]],
+    ];
+    if (evidence.status === "unavailable")
+      return {
+        text: t(
+          "Review history unavailable. Try again later.",
+          "Нет доступа к истории проверок. Повторите позже.",
+        ),
+        keys,
+      };
+    const result = compareScenario(
+      rows,
+      policy,
+      option.policy,
+      now,
+      e.RATING_PROPERTY || "Rating",
+      evidence.reviews,
+    );
+    return {
+      text: [
+        option.label,
+        evidence.invalid &&
+          t(
+            "Some reviews failed validation.",
+            "Часть проверок содержит ошибки.",
+          ),
+        renderScenario(result, policy.language),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      keys,
+    };
+  }
   const ranking = [
+    "today",
+    "focus",
+    "follow",
     "pick",
     "compare",
     "recommend",
@@ -221,12 +304,14 @@ async function screen(
     "checks",
     "deck",
   ].includes(view);
+  const priority = view === "priority" || view === "prioritize";
   const single = view === "one" || (view === "verify" && !!arg);
   const diagnostics = view === "status" || view === "verified";
   const active = await apartments(
     e,
     view === "email",
-    ranking || diagnostics || single,
+    ranking || diagnostics || single || priority,
+    priority ? "optional" : false,
   );
   const since = scanCutoff(e.START, now);
   const reviewButton = (page: string, token: string) =>
@@ -236,20 +321,59 @@ async function screen(
     );
   const d = dashboard(active, e.START, now, policy);
   if (ranking) {
-    const ranked = await rankedInventory(e, active, policy, now);
-    const detail = view === "why" || view === "evidence";
+    const detail = view === "why" || view === "evidence" || view === "follow";
     const context = detail ? origin : view;
+    const focused = context === "focus";
+    const snapshot =
+      view === "today" || focused
+        ? await loadEvidence(e, active, now)
+        : undefined;
+    const ranked = await rankedInventory(e, active, policy, now, snapshot);
+    if (view === "today") {
+      const brief = daily(
+        ranked,
+        policy,
+        now,
+        snapshot?.status === "unavailable"
+          ? "unavailable"
+          : snapshot?.invalid
+            ? "partial"
+            : "ok",
+      );
+      const buttons = await Promise.all(
+        shortlist(ranked)
+          .slice(0, 3)
+          .map(async (item, index) => {
+            const page = item.row.id.replaceAll("-", "").toLowerCase();
+            const token = await fingerprint([{ page, listing: item.id }]);
+            return btn("#" + (index + 1), "focus:" + index + ":focus:" + token);
+          }),
+      );
+      return {
+        text: brief.text,
+        keys: [
+          ...(buttons.length ? [buttons] : []),
+          [
+            btn(t("Priority checks", "Что проверить"), "priority"),
+            whatIfButton,
+          ],
+          [btn(t("Refresh", "Обновить"), "today"), home[0][0]],
+        ],
+      };
+    }
     const deck = context === "deck";
     const checking = context === "checks" || context === "check";
-    const choices = checking
-      ? followUps(ranked)
-      : deck
-        ? shortlist(ranked).filter(
-            (x) =>
-              x.rating === null &&
-              /^[a-f0-9]{32}$/i.test(x.row.id.replaceAll("-", "")),
-          )
-        : shortlist(ranked).slice(0, 5);
+    const choices = focused
+      ? shortlist(ranked).slice(0, 3)
+      : checking
+        ? followUps(ranked)
+        : deck
+          ? shortlist(ranked).filter(
+              (x) =>
+                x.rating === null &&
+                /^[a-f0-9]{32}$/i.test(x.row.id.replaceAll("-", "")),
+            )
+          : shortlist(ranked).slice(0, 5);
     const progressText = () => {
       const { liked, disliked, ready } = feedbackProgress(ranked);
       return [
@@ -266,6 +390,14 @@ async function screen(
             ),
       ].join("\n");
     };
+    if (!choices.length && focused)
+      return {
+        text: t(
+          "Picks changed. Refresh the list.",
+          "Список изменился. Обновите подборку.",
+        ),
+        keys: [dailyButtons, home[0]],
+      };
     if (!choices.length && deck)
       return info(
         progressText() +
@@ -332,7 +464,7 @@ async function screen(
           "Picks changed. Refresh the list.",
           "Список изменился. Обновите подборку.",
         ),
-        keys: [decisionButtons, rankingButtons, home[0]],
+        keys: [dailyButtons, decisionButtons, rankingButtons, home[0]],
       };
     const { item, page, token } = items[i];
     const source = detail
@@ -360,6 +492,8 @@ async function screen(
       if (view !== "evidence" && review.body)
         tools.push(btn(t("Evidence", "Проверка"), "evidence" + target));
       if (tools.length) keys.push(tools);
+      if (focused && !detail && questions(item).length)
+        keys.push([btn(t("Follow-up", "Что уточнить"), "follow" + target)]);
       if (
         !deck &&
         singleReview(active, { page }, shortlist(ranked), since, now)
@@ -376,7 +510,19 @@ async function screen(
     }
     if (detail)
       keys.push([btn(t("← Back", "← Назад"), source + target), home[0][0]]);
-    else if (deck) {
+    else if (focused) {
+      const step = (index: number) =>
+        btn(
+          index < i ? "←" : "→",
+          "focus:" + index + ":focus:" + items[index].token,
+        );
+      keys.push([
+        ...(i ? [step(i - 1)] : []),
+        btn(t("📌 Today", "📌 Сегодня"), "today"),
+        ...(i + 1 < items.length ? [step(i + 1)] : []),
+        home[0][0],
+      ]);
+    } else if (deck) {
       const next = (i + 1) % choices.length;
       keys.push([
         ...(choices.length > 1
@@ -405,7 +551,12 @@ async function screen(
             t("Evidence unavailable.", "Данные недоступны."))
         : rankingText(choices, detail ? view : source, i, policy.language);
     return {
-      text: view === "deck" ? progressText() + "\n\n" + text : text,
+      text:
+        view === "deck"
+          ? progressText() + "\n\n" + text
+          : snapshot?.status === "unavailable"
+            ? t("Reviews unavailable. ", "Проверки недоступны. ") + text
+            : text,
       photo,
       keys,
     };
@@ -509,7 +660,43 @@ async function screen(
     ),
   );
   let selected: Pick<Lead, "page" | "listing">[];
-  if (single) {
+  if (priority) {
+    const { plan, revision } = await prioritySnapshot(e, active, now);
+    const hash = await digest(JSON.stringify(revision));
+    if (view === "priority")
+      return {
+        text: priorityText(plan, policy.language),
+        keys: [
+          ...(plan.priorities.length
+            ? [
+                [
+                  btn(
+                    t("Confirm checks", "Подтвердить проверки"),
+                    "prioritize:" + hash,
+                  ),
+                ],
+              ]
+            : []),
+          [
+            btn(t("Refresh", "Обновить"), "priority"),
+            btn(t("Verify all", "Проверить все"), "verify"),
+            home[0][0],
+          ],
+        ],
+      };
+    if (!plan.priorities.length || hash !== at)
+      return {
+        ...stale,
+        keys: [
+          [
+            btn(t("Refresh checks", "Обновить проверки"), "priority"),
+            home[0][0],
+          ],
+        ],
+      };
+    selected = plan.priorities;
+    batch = "VP" + batch;
+  } else if (single) {
     const picks = active.some(
       (r) => r.properties.Check?.select?.name === "Verified",
     )

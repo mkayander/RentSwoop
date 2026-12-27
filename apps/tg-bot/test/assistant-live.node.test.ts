@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { URL, fileURLToPath } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
 import { defaultPolicy } from "@rentswoop/housing";
+import { daily } from "@rentswoop/housing/daily";
+import { assessHome } from "@rentswoop/housing/top";
 import { shortlist } from "@rentswoop/housing/ranking";
 import { assistant } from "../scripts/assistant.ts";
 import { rankedInventory } from "../src/evidence.ts";
@@ -320,19 +322,130 @@ test("CLI and Worker share risk-adjusted scoring and keep review text private", 
     confidence: workerPick.confidence,
     next: "confirm_availability_and_cost",
   });
-  expect(
-    (await assistant(["what-if", "--live", "--office-minutes", "29"], now))
-      .pursue,
-  ).toBe(0);
+  const scenarioArgs = ["what-if", "--live", "--office-minutes", "29"];
+  const aggregate = await assistant(scenarioArgs, now);
+  expect(aggregate).toMatchObject({
+    pursue: 0,
+    scenarioSummary: { lost: 1, gained: 0, benefit: false },
+  });
+  expect(aggregate.scenario).toBeUndefined();
+  expect(JSON.stringify(aggregate)).not.toContain("demo:");
+  const scenario = (await assistant([...scenarioArgs, "--details"], now))
+    .scenario;
+  expect(scenario).toMatchObject({
+    entered: [],
+    left: [],
+    changes: [
+      {
+        id: "demo:1",
+        from: "pursue",
+        to: "verify",
+        remaining: [{ minimum: 30, estimated: true }],
+      },
+    ],
+  });
+  expect(scenario?.text).toContain("No new homes");
   expect(
     (await assistant(["today", "--live", "--details"], now)).brief?.pursue,
   ).toEqual(["demo:1"]);
+  queue[0].properties.Result = rich(
+    'Public copy unavailable\nRS2:{"o":[15,30],"b":[10,20],"r":[],"original":{"rent":1200,"fees":0,"parking":0,"available":true,"residential":true}}',
+  );
+  const disputed = (
+    await rankedInventory(
+      {
+        NOTION_SOURCE: "inventory",
+        VERIFICATION_SOURCE: "queue",
+        NOTION: "test",
+      } as Env,
+      rows,
+      defaultPolicy,
+      now,
+    )
+  )[0];
+  const checkpoint = new Date(now - 3600000).toISOString();
+  const partial = await assistant(
+    ["status", "--live", "--reviews-since", checkpoint],
+    now,
+  );
+  expect(partial.queue?.sinceCheckpoint).toMatchObject({
+    assessed: 1,
+    rejected: 1,
+    reasons: { source: 1 },
+    recovered: { reviews: 1, office: 1, beach: 1 },
+  });
+  // An isolated terms failure must not freeze unrelated rechecks.
+  const second = structuredClone(rows[0]);
+  second.id = "b".repeat(32);
+  second.properties.Check.select.name = "Verified";
+  second.properties["Listing ID"] = rich("demo:2");
+  rows[0].properties.Check.select.name = "Verified";
+  rows.push(second);
+  const plan = await assistant(["recheck", "--live", "--details"], now);
+  expect(plan.recheck).toMatchObject({
+    complete: true,
+    backlog: 1,
+    plan: [{ providerId: "demo:2" }],
+  });
+  const old = queue[0].properties.Result;
+  queue[0].properties.Result = rich("Broken\nRS2:{");
+  expect((await assistant(["recheck", "--live"], now)).recheck?.complete).toBe(
+    false,
+  );
+  queue[0].properties.Result = old;
+  rows.pop();
+  rows[0].properties.Check.select.name = "Pending";
+  const cli = await assistant(["score", "--live", "--details"], now);
+  expect(
+    (await assistant(["today", "--live", "--details"], now)).brief?.text,
+  ).toBe(daily([disputed], defaultPolicy, now, "partial").text);
+  expect(disputed).toMatchObject({
+    pursue: false,
+    office: 30,
+    beach: 20,
+    conflict: true,
+    available: false,
+    monthly: { fees: null, parking: null },
+    residential: false,
+  });
+  expect(cli.items?.[0]).toMatchObject({
+    office: 30,
+    beach: 20,
+    score: disputed.score,
+    pursue: false,
+    action: disputed.action,
+  });
+  expect(
+    assessHome(
+      disputed,
+      {
+        page,
+        observed: new Date(now).toISOString(),
+        providerId: "demo:1",
+        observedId: "demo:1",
+        rent: 1200,
+        rental: true,
+        status: 200,
+        areaMatches: true,
+        layoutMatches: true,
+        destination: "detail",
+      },
+      defaultPolicy,
+      now,
+    ),
+  ).toMatchObject({
+    group: "unverified",
+    contact: "hold",
+    reasons: expect.arrayContaining(["malformed_review"]),
+    routes: { office: { routes: [{ mode: "unspecified", range: [15, 30] }] } },
+  });
   const doctor = await assistant(["doctor", "--live"], now);
   expect(doctor.diagnostics).toMatchObject({
     telegram: { status: "unavailable" },
     d1: { status: "unavailable" },
     notion: "ok",
   });
+  expect(doctor.queue?.validation?.recovered.reviews).toBe(1);
   expect(doctor.items).toBeUndefined();
   expect(JSON.stringify(doctor)).not.toContain("demo:1");
   expect(JSON.stringify([result, doctor])).not.toContain("sentinel");
@@ -637,4 +750,71 @@ test("daily recovery covers all pages and keeps unknown dates inside the view", 
   await expect(assistant([...args, "demo:1"], now)).rejects.toThrow(
     "unfiltered",
   );
+});
+
+test("verify prioritizes the same rows as Telegram with optional facts missing and never retries denial", async () => {
+  const now = Date.parse("2026-03-08T12:00Z");
+  vi.stubEnv("RENTSWOOP_NOTION", "synthetic");
+  vi.stubEnv("VERIFICATION_SOURCE", "queue");
+  const rows = ["a", "b", "c", "d"].map((letter) => ({
+    id: letter.repeat(32),
+    url: "https://example.test/",
+    properties: {
+      Apartment: { title: [{ plain_text: "Example" }] },
+      "Listing ID": { rich_text: [{ plain_text: "test:" + letter }] },
+      URL: { url: "https://example.test/" },
+      Stage: { select: { name: "New" } },
+      Check: {
+        select: {
+          name:
+            letter === "b"
+              ? "Verified"
+              : letter === "c"
+                ? "Blocked"
+                : "Pending",
+        },
+      },
+      "First seen": { date: { start: "2026-03-08" } },
+      Rent: { number: 1200 },
+      Beds: { number: 2 },
+      ...(letter === "b"
+        ? {
+            "Beach car": { number: 15 },
+            Useful: { number: 75 },
+            Fees: { number: 0 },
+            Parking: { number: 0 },
+          }
+        : {}),
+    },
+  }));
+  let error = 400;
+  const hits: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    hits.push(url);
+    if (url.includes("Housing%20facts"))
+      return new Response(null, { status: error });
+    return Response.json({
+      results: url.includes("/queue/") ? [] : rows,
+      has_more: false,
+    });
+  });
+  const result = await assistant(["verify", "--live", "--details"], now);
+  expect(result.items?.map((x) => x.id)).toEqual([
+    "test:b",
+    "test:a",
+    "test:d",
+  ]);
+  expect(result.verificationPlan?.details?.[0]).toMatchObject({
+    listing: "test:b",
+    estimates: { abstain: ["office"] },
+  });
+  expect(
+    JSON.stringify(await assistant(["verify", "--live"], now)),
+  ).not.toContain("test:b");
+  hits.length = 0;
+  error = 403;
+  const denied = await assistant(["verify", "--live", "--details"], now);
+  expect(denied.verificationPlan?.complete).toBe(false);
+  expect(denied.items).toEqual([]);
+  expect(hits).toHaveLength(1);
 });
