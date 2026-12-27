@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0](https://github.com/mkayander/RentSwoop/compare/v1.19.0...v1.20.0) (2026-12-27)
+
+
+### Features
+
+* **assistant:** turn review evidence into daily picks and priority checks ([#158](https://github.com/mkayander/RentSwoop/issues/158)) ([060f9ea](https://github.com/mkayander/RentSwoop/commit/060f9eaef06223f56c00bae814819f0c2a88edbe))
+
 ## [1.19.0](https://github.com/mkayander/RentSwoop/compare/v1.18.0...v1.19.0) (2026-12-25)
 
 
