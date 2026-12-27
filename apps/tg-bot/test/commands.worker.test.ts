@@ -1,3 +1,6 @@
+import { daily } from "@rentswoop/housing/daily";
+import { rank } from "@rentswoop/housing/ranking";
+import { collect } from "../src/evidence.ts";
 import { test, vi, expect } from "vitest";
 import { env as bindings } from "cloudflare:workers";
 import { defaultPolicy } from "@rentswoop/housing";
@@ -44,6 +47,7 @@ async function setup() {
   };
   const state = {
     rows: [row("a"), row("b"), row("c", "Blocked")],
+    past: [] as Parameters<typeof collect>[1],
     regular: false,
     badCursor: false,
     badQueue: false,
@@ -54,6 +58,7 @@ async function setup() {
     rejectCallback: false,
     patches: [] as { page: string; properties: unknown }[],
     allowRating: false,
+    priorityNotes: [] as string[],
     evidence: "Evidence checked",
     mediaCalls: [] as {
       method: string;
@@ -147,6 +152,10 @@ async function setup() {
         return Response.json({ results: state.rows.slice(1), has_more: false });
       }
       if (name === "pages" && b.parent.data_source_id === "queue") {
+        if (b.children)
+          state.priorityNotes.push(
+            b.children[0].paragraph.rich_text[0].text.content,
+          );
         const props = b.properties;
         for (const key of ["Request", "Listing ID", "Apartment", "Batch"]) {
           const type = key === "Request" ? "title" : "rich_text";
@@ -163,15 +172,18 @@ async function setup() {
         });
       if (url.includes("/queue/query?"))
         return Response.json({
-          results: queue.map((p) => ({
-            created_time: requestCreated,
-            last_edited_time: new Date().toISOString(),
-            properties: {
-              ...p,
-              State: { select: { name: state.done ? "Done" : "Queued" } },
-              Result: { rich_text: [{ plain_text: state.evidence }] },
-            },
-          })),
+          results: [
+            ...state.past,
+            ...queue.map((p) => ({
+              created_time: requestCreated,
+              last_edited_time: new Date().toISOString(),
+              properties: {
+                ...p,
+                State: { select: { name: state.done ? "Done" : "Queued" } },
+                Result: { rich_text: [{ plain_text: state.evidence }] },
+              },
+            })),
+          ],
           has_more: false,
         });
       throw Error("unknown call");
@@ -900,7 +912,7 @@ test("Verified rechecks bind the pair across rank changes and reuse the open D1 
   expect(home).toEqual(original);
 });
 
-test("reject removed, disputed, changed, ambiguous, expired and complete Verified requests", async () => {
+test("reject removed, disputed, changed, ambiguous or expired Verified requests", async () => {
   const { state, e, send, sent, click } = await setup();
   for (const change of [
     "archived",
@@ -910,7 +922,6 @@ test("reject removed, disputed, changed, ambiguous, expired and complete Verifie
     "conflict",
     "duplicate",
     "expired",
-    "complete",
   ]) {
     const home = row("a", "Verified");
     state.rows = [home];
@@ -930,15 +941,6 @@ test("reject removed, disputed, changed, ambiguous, expired and complete Verifie
     }
     if (change === "expired")
       home.properties["First seen"].date.start = "2021-01-01";
-    if (change === "complete")
-      Object.assign(home.properties, {
-        Score: { number: 90 },
-        Fees: { number: 0 },
-        Parking: { number: 0 },
-        Useful: { number: 80 },
-        "Office car": { number: 15 },
-        "Beach car": { number: 10 },
-      });
     await click(request);
     expect(sent.at(-1)!.text).toContain("Review unavailable");
     await send("/verify test:a");
@@ -1104,4 +1106,268 @@ test("scheduled diagnostics require owner and group and reveal only counters", a
   await send("/scans", 452);
   expect(sent.at(-1)?.text).toContain("Scheduled scans");
   expect(sent.at(-1)?.text).not.toMatch(/Example|test:a|secret/);
+});
+
+test.each(["en", "ru"] as const)(
+  "Today opens only delivered identities, keeps context and labels incomplete evidence in %s",
+  async (language) => {
+    const { state, e, send, click, sent, button, queue } = await setup();
+    const now = Date.parse("2026-03-10T12:00Z");
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    e.SEARCH_POLICY = { ...defaultPolicy, language };
+    for (const [i, r] of state.rows.entries()) {
+      r.properties["First seen"].date.start = "2026-03-10";
+      r.properties.Apartment.title[0].plain_text =
+        (language === "ru" ? "Квартира " : "Home ") + i + " x".repeat(1500);
+    }
+    await send("/status");
+    const stale = button("today");
+    await click(stale);
+    const last = () => sent.at(-1)!;
+    const pick = (key: string) =>
+      last().buttons.find((b) => b.includes("|" + key + ":"))!;
+    expect(last().text).toContain(language === "ru" ? "Сегодня" : "Today");
+    expect(last().text.length).toBeLessThan(4096);
+    expect(last().buttons.filter((b) => b.includes("|focus:"))).toHaveLength(3);
+    const deliveries = sent.length;
+    await click(stale);
+    expect(sent).toHaveLength(deliveries);
+    await click(pick("focus"));
+    expect(last().buttons.some((b) => b.includes("|rate:"))).toBe(true);
+    expect(last().buttons.some((b) => b.includes("|one:"))).toBe(true);
+    expect(last().buttons.every((b) => b.length <= 64)).toBe(true);
+    await click(pick("why"));
+    expect(last().text).toContain(language === "ru" ? "Баллы" : "Fit points");
+    await click(pick("focus"));
+    await click(pick("follow"));
+    expect(last().text).not.toContain("¿");
+    expect(last().text).toContain(language === "ru" ? "Уточнить" : "Confirm");
+    await click(pick("focus"));
+    await click(pick("focus"));
+    expect(last().text).toContain(language === "ru" ? "Квартира 1" : "Home 1");
+    state.badQueue = true;
+    await click(button("today"));
+    expect(last().text).toContain(
+      language === "ru" ? "Проверки недоступны" : "Reviews unavailable",
+    );
+    state.rows[0].properties["Listing ID"].rich_text[0].plain_text =
+      "test:replaced";
+    await click(pick("focus"));
+    expect(last().text).toContain(
+      language === "ru" ? "Список изменился" : "Picks changed",
+    );
+    state.rows = [];
+    await click(button("today"));
+    expect(last().text).toContain(
+      language === "ru" ? "подходящих вариантов нет" : "No eligible homes",
+    );
+    expect(pick("focus")).toBeUndefined();
+    expect(queue).toHaveLength(0);
+    expect(state.patches).toHaveLength(0);
+  },
+);
+
+test.each(["en", "ru"] as const)(
+  "repair a disputed review from Today once and keep costs unknown in %s",
+  async (language) => {
+    const { state, e, send, click, sent, button, queue, tick } = await setup();
+    const now = Date.now() + 1000;
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const policy = { ...defaultPolicy, language };
+    e.SEARCH_POLICY = policy;
+    const home = row("a", "Verified");
+    state.rows = [home];
+    const before = structuredClone(home);
+    const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
+    state.past.push({
+      id: "e".repeat(32),
+      url: "https://example.test/record",
+      created_time: new Date(now - 3600000).toISOString(),
+      properties: {
+        Request: { title: [{ plain_text: "previous:" + home.id }] },
+        Batch: rich("previous"),
+        Apartment: rich(home.id),
+        "Listing ID": rich("test:a"),
+        State: { select: { name: "Done" } },
+        Result: rich(
+          'Public copy\nRS2:{"o":[15,20],"b":[10,15],"r":[],"original":{"rent":1200,"available":true,"residential":true,"fees":0,"parking":0}}',
+        ),
+      },
+    });
+    const past = collect(state.rows, state.past, now);
+    const baseline = rank(state.rows, policy, now, "Rating", past.reviews);
+    expect(baseline[0]).toMatchObject({
+      office: 20,
+      beach: 15,
+      pursue: false,
+      partial: true,
+      available: false,
+    });
+    const last = () => sent.at(-1)!;
+    await send("/status");
+    await click(button("today"));
+    expect(last().text).toBe(daily(baseline, policy, now, "partial").text);
+    await click(button("priority"));
+    expect(last().text).toContain("test:a");
+    const confirm = last().buttons.find((b) => b.includes("|prioritize:"))!;
+    expect(confirm).toBeTruthy();
+    expect((await progress(e)).queued).toBe(0);
+    await click(confirm);
+    await click(confirm);
+    expect((await progress(e)).queued).toBe(1);
+    state.badQueue = true;
+    await expect(tick()).rejects.toThrow("Scheduled operation failed");
+    expect(queue).toHaveLength(0);
+    state.badQueue = false;
+    await tick();
+    expect(queue).toHaveLength(1);
+    state.evidence =
+      'Direct primary check\nRS2:{"o":[15,20],"b":[10,15],"r":[],"original":{"rent":1200,"available":true,"residential":true,"resolved":["conflict"]}}';
+    state.done = true;
+    await Promise.all([tick(), tick()]);
+    await tick();
+    expect(queue).toHaveLength(1);
+    expect(
+      sent.filter((m) => m.buttons.some((b) => b.startsWith("r:"))),
+    ).toHaveLength(1);
+    await send("/status");
+    await click(button("today"));
+    expect(last().text).toContain(
+      language === "ru" ? "Стоит рассмотреть" : "Worth pursuing",
+    );
+    expect(last().text).toContain("€1200+");
+    expect(last().text).toContain(
+      language === "ru"
+        ? "Уточнить полную цену"
+        : "Check the total monthly cost",
+    );
+    await click(last().buttons.find((b) => b.includes("|focus:"))!);
+    await click(last().buttons.find((b) => b.includes("|evidence:"))!);
+    expect(last().text).toContain("Direct primary check");
+    expect(sent.some((m) => m.text.includes("RS2:"))).toBe(false);
+    expect(home).toEqual(before);
+    expect(state.patches).toEqual([]);
+  },
+);
+
+test("owner chooses one temporary limit with CLI parity, stale protection and no writes", async () => {
+  const { state, e, send, sent, button, click, queue, post } = await setup();
+  const { compareScenario, renderScenario } =
+    await import("@rentswoop/housing/scenario");
+  state.rows = [row("a", "Verified")];
+  Object.assign(state.rows[0].properties, {
+    "Office transit": { number: 60 },
+    "Beach car": { number: 20 },
+  });
+  const findOffice = () =>
+    sent.at(-1)!.buttons.find((b) => b.includes("|scenario:officeMinutes:"))!;
+  for (const language of ["en", "ru"] as const) {
+    const policy = { ...defaultPolicy, language };
+    e.SEARCH_POLICY = policy;
+    await send("/status");
+    await click(button("scenario"));
+    const chosen = findOffice();
+    expect(chosen.length).toBeLessThanOrEqual(64);
+    const n = sent.length;
+    await post({
+      callback_query: {
+        data: chosen,
+        message: { message_id: sent.at(-1)!.message, chat: { id: -7 } },
+        from: { id: 99 },
+        id: "wrong",
+      },
+    });
+    expect(sent).toHaveLength(n);
+    await click(chosen);
+    const result = compareScenario(
+      state.rows,
+      policy,
+      { ...policy, officeMinutes: 60 },
+      Date.now(),
+    );
+    expect(result.summary.gained).toBe(1);
+    expect(sent.at(-1)!.text).toContain(renderScenario(result, language));
+    expect(e.SEARCH_POLICY.officeMinutes).toBe(50);
+    await click(chosen);
+    expect(sent).toHaveLength(n + 1);
+    await click(button("scenario"));
+    e.SEARCH_POLICY = { ...policy, budget: 1900 };
+    await click(findOffice());
+    expect(sent.at(-1)!.text).toMatch(/Limits changed|Лимиты изменились/);
+    state.badQueue = true;
+    await click(findOffice());
+    expect(sent.at(-1)!.text).toMatch(
+      /history unavailable|Нет доступа к истории/,
+    );
+    state.badQueue = false;
+    await click(button("status"));
+    expect(button("scenario")).toBeTruthy();
+  }
+  expect(state.patches).toEqual([]);
+  expect(queue).toEqual([]);
+  expect((await progress(e)).queued).toBe(0);
+});
+
+test("priority checks re-read terms and open reservations before any claim or reviewer note", async () => {
+  const { state, e, send, click, sent, button, queue, tick } = await setup();
+  const [home] = state.rows;
+  const verified = row("b", "Verified");
+  state.rows = [home, verified, row("c", "Blocked"), row("d")];
+  Object.assign(verified.properties, {
+    "Beach car": { number: 15 },
+    Useful: { number: 75 },
+    Fees: { number: 0 },
+    Parking: { number: 0 },
+    "Housing facts": {
+      rich_text: [
+        {
+          plain_text: JSON.stringify({
+            version: 1,
+            listing: "test:b",
+            observed: new Date(Date.now() - 1000).toISOString(),
+            precision: "area",
+            basis: "never include this",
+          }),
+        },
+      ],
+    },
+  });
+  const last = () => sent.at(-1)!;
+  const confirm = () => last().buttons.find((b) => b.includes("|prioritize:"))!;
+  await send("/status");
+  await click(button("priority"));
+  expect(last().text).toContain("#1 · test:b");
+  expect(last().text).not.toContain("test:c");
+  expect(queue).toHaveLength(0);
+  home.properties.Rent.number++;
+  await click(confirm());
+  expect(last().text).toContain("changed");
+  await click(button("priority"));
+  const stale = confirm();
+  await send("/verify test:d");
+  await click(stale, sent.at(-2)!.message);
+  expect(last().text).toContain("changed");
+  expect((await progress(e)).queued).toBe(1);
+  state.badQueue = true;
+  await click(button("priority"));
+  expect(last().text).toContain("Incomplete");
+  expect(confirm()).toBeUndefined();
+  state.badQueue = false;
+  await click(button("priority"));
+  expect(last().text).not.toContain("test:d");
+  const accept = confirm();
+  expect(accept.length).toBeLessThanOrEqual(64);
+  await click(accept);
+  await click(accept);
+  expect((await progress(e)).queued).toBe(3);
+  await tick();
+  expect(queue).toHaveLength(3);
+  expect(state.priorityNotes).toHaveLength(2);
+  expect(state.priorityNotes[0]).toContain(
+    "only missing office trips from the supported area",
+  );
+  expect(state.priorityNotes[0]).not.toMatch(/never include this|beach/);
+  expect(state.priorityNotes[1]).toContain("confirm the neighborhood");
+  expect(queue.every((p) => !("Result" in p))).toBe(true);
+  expect(state.patches).toEqual([]);
 });

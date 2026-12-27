@@ -1,3 +1,4 @@
+import { priorityNotes } from "./priority.ts";
 import { newMetrics, trackSend, type ScanMetrics } from "./metrics.ts";
 import { cleanReview } from "@rentswoop/housing/evidence";
 import { reviewMedia, reviewSources } from "./listing-media.ts";
@@ -65,12 +66,22 @@ export async function enqueue(
     return { page: id, listing };
   });
   // A single bound JSON array keeps even 50 leads within D1's parameter budget.
+  const priority = batch.startsWith("VP");
   const insert = e.DB.prepare(
     `
     INSERT OR IGNORE INTO verification_requests(batch,page,listing)
     SELECT ?,json_extract(value,'$.page'),json_extract(value,'$.listing')
     FROM json_each(?) AS candidate
     WHERE NOT EXISTS (SELECT 1 FROM verification_batches WHERE batch=?)
+    ${
+      priority
+        ? `AND NOT EXISTS (
+      SELECT 1 FROM verification_requests AS open JOIN json_each(?) AS chosen
+      ON open.page=json_extract(chosen.value,'$.page') OR open.listing=json_extract(chosen.value,'$.listing')
+      WHERE open.terminal IS NULL
+    )`
+        : ""
+    }
     ${
       automatic
         ? `
@@ -82,7 +93,12 @@ export async function enqueue(
         : ""
     }
   `,
-  ).bind(batch, JSON.stringify(claims), batch);
+  ).bind(
+    batch,
+    JSON.stringify(claims),
+    batch,
+    ...(priority ? [JSON.stringify(claims)] : []),
+  );
   const seal = e.DB.prepare(
     "INSERT OR IGNORE INTO verification_batches(batch,created) VALUES(?,?)",
   ).bind(batch, Date.now());
@@ -238,7 +254,7 @@ export async function results(e: Env, batch: string, index: number) {
   };
 }
 
-async function submit(e: Env, r: Entry, lease: number) {
+async function submit(e: Env, r: Entry, lease: number, note?: string) {
   // Claim before POST. Even a timeout can mean the page already exists.
   const now = Date.now();
   const claim = await e.DB.prepare(
@@ -252,6 +268,19 @@ async function submit(e: Env, r: Entry, lease: number) {
   try {
     await notion(e, "pages", {
       parent: { type: "data_source_id", data_source_id: e.VERIFICATION_SOURCE },
+      ...(note
+        ? {
+            children: [
+              {
+                object: "block",
+                type: "paragraph",
+                paragraph: {
+                  rich_text: [{ type: "text", text: { content: note } }],
+                },
+              },
+            ],
+          }
+        : {}),
       properties: {
         Request: { title: [{ text: { content: key(r) } }] },
         Apartment: rich(r.page),
@@ -302,7 +331,16 @@ async function submitWaiting(e: Env) {
     .run();
   if (!claim.meta.changes) return;
   try {
-    for (const r of waiting) await submit(e, r, lease);
+    const notes = waiting.some((r) => r.batch.startsWith("VP"))
+      ? await priorityNotes(e)
+      : undefined;
+    for (const r of waiting)
+      await submit(
+        e,
+        r,
+        lease,
+        r.batch.startsWith("VP") ? notes?.(r.page, r.listing) : undefined,
+      );
   } finally {
     await e.DB.prepare(
       "UPDATE verification_submission SET busy_until=0 WHERE id=1 AND busy_until=?",

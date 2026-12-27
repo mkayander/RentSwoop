@@ -25,7 +25,13 @@ export type Terms = {
   residential?: boolean;
   resolved?: string[];
 };
+export const reviewWriterLimit = 2000;
+export type Rejection =
+  "identity" | "history" | "envelope" | "range" | "source" | "terms";
 export type Review = {
+  reviewState?: string;
+  rejection?: Rejection;
+  explicitConflict?: boolean;
   format?: "legacy" | "rs1" | "rs2" | "malformed";
   includedParking?: boolean;
   original?: Terms;
@@ -68,6 +74,26 @@ function legacy(text: string) {
   }
   return estimates;
 }
+export function validReviewKey(
+  request: string,
+  batch: string,
+  page: string,
+  listing: string,
+) {
+  return (
+    /^[a-f0-9]{32}$/.test(page) &&
+    listing.trim().length > 0 &&
+    listing.length <= reviewWriterLimit &&
+    /^[a-zA-Z0-9]{1,48}$/.test(batch) &&
+    request === batch + ":" + page
+  );
+}
+
+const disputedSource =
+  /public copy|copy.only|public cross-post|secondary.only|публичн(?:ая|ой|ую) копи|только копия|email evidence|email.only|по письму|propertyNotFound|search redirect|access denied|acceso denegado|доступ (?:закрыт|ограничен|запрещ[её]н)|редирект на поиск/i;
+export const safetyPrefix =
+  /^(?:Safety warning|Предупреждение об опасности|Alerta de seguridad):/iu;
+
 export function cleanReview(text: string) {
   return text
     .split("\n")
@@ -75,21 +101,20 @@ export function cleanReview(text: string) {
     .join("\n")
     .trim();
 }
+const knownRisk = (code: unknown) =>
+  typeof code === "string" && Object.hasOwn(signals, code);
+
 export function parseReview(text: string, at: number, state: string): Review {
   const body = cleanReview(text);
   const markers = text.split("\n").filter((l) => /^\s*RS\d+\s*:/i.test(l));
   const risks = Object.entries(signals)
     .filter(([, re]) => re.test(body))
     .map(([k]) => k);
-  if (
-    /^(?:Safety warning|Предупреждение об опасности|Alerta de seguridad):/imu.test(
-      body,
-    )
-  )
+  if (body.split("\n").some((line) => safetyPrefix.test(line.trim())))
     risks.unshift("safety");
   if (state !== "Done") risks.push("availability");
   let original: Terms | undefined;
-  let malformed = false;
+  let rejection: Rejection | undefined;
   let estimates: Routes = {};
   if (!markers.length) estimates = legacy(body);
   else {
@@ -102,14 +127,18 @@ export function parseReview(text: string, at: number, state: string): Review {
         !data ||
         Object.keys(data).some((k) => !keys.includes(k)) ||
         !Array.isArray(data.r) ||
-        !data.r.every(
-          (v: unknown) => typeof v === "string" && Object.hasOwn(signals, v),
-        )
+        !data.r.every(knownRisk) ||
+        (data.original?.resolved !== undefined &&
+          (!Array.isArray(data.original.resolved) ||
+            !data.original.resolved.every(knownRisk)))
       )
         throw Error();
       for (const k of ["o", "b"] as const) {
         if (data[k] === undefined) continue;
-        if (!validRange(data[k])) throw Error();
+        if (!validRange(data[k])) {
+          rejection = "range";
+          throw Error();
+        }
         estimates[k === "o" ? "office" : "beach"] = data[k];
       }
       risks.push(...data.r);
@@ -125,16 +154,13 @@ export function parseReview(text: string, at: number, state: string): Review {
             )
         )
           throw Error();
+        // A disagreement about the source or its terms does not change
+        // travel time. Keep only the independently validated minute ranges.
         if (data.original !== undefined) {
-          if (
-            state !== "Done" ||
-            !validTerms(data.original) ||
-            /public copy|copy.only|public cross-post|публичная копия|только копия|email evidence|email.only|по письму|propertyNotFound|search redirect|access denied/i.test(
-              body,
-            )
-          )
-            throw Error();
-          original = data.original;
+          if (state !== "Done" || disputedSource.test(body))
+            rejection = "source";
+          else if (!validTerms(data.original)) rejection = "terms";
+          else original = data.original;
           if (original?.available === false) risks.push("unavailable");
           if (original?.residential === false) risks.push("contract");
         }
@@ -143,10 +169,12 @@ export function parseReview(text: string, at: number, state: string): Review {
       }
     } catch {
       estimates = {};
-      malformed = true;
-      risks.push("conflict");
+      rejection ??= "envelope";
     }
   }
+  const explicitConflict = risks.includes("conflict");
+  if (rejection) risks.push("conflict");
+  const malformed = rejection !== undefined;
   const includedParking =
     !markers.length &&
     state === "Done" &&
@@ -160,6 +188,9 @@ export function parseReview(text: string, at: number, state: string): Review {
     body,
     at,
     malformed,
+    rejection,
+    ...(explicitConflict ? { explicitConflict: true } : {}),
+    reviewState: state,
     format: malformed
       ? "malformed"
       : !markers.length
@@ -194,12 +225,7 @@ function validTerms(terms: Terms) {
     [terms.fees, terms.parking].every((v) => v === undefined || amount(v)) &&
     [terms.available, terms.residential].every(
       (v) => v === undefined || typeof v === "boolean",
-    ) &&
-    (terms.resolved === undefined ||
-      (Array.isArray(terms.resolved) &&
-        terms.resolved.every(
-          (k) => typeof k === "string" && Object.hasOwn(signals, k),
-        )))
+    )
   );
 }
 
@@ -211,7 +237,13 @@ export function inheritRisks(latest: Review, previous: Review) {
       k !== "lease_unknown" &&
       !latest.risks.includes(k),
   );
-  return { ...latest, prior: [...new Set(past)] };
+  return {
+    ...latest,
+    ...(latest.malformed && previous.explicitConflict
+      ? { explicitConflict: true }
+      : {}),
+    prior: [...new Set(past)],
+  };
 }
 
 export function freshReview(review: Review | undefined, now: number) {

@@ -87,13 +87,13 @@ test("what-if compares the same inventory and never mutates the baseline", async
 
 test("brief prioritizes picks, separates fresh risks from urgency and explains decisions", async () => {
   const today = await assistant(["today"]);
-  expect(today.brief).toEqual({
+  expect(today.brief).toMatchObject({
     strongest: ["demo:0", "demo:1"],
     pursue: ["demo:0", "demo:1"],
     recent: ["demo:0", "demo:1"],
     newRisks: [],
     urgent: [],
-    next: "ask_availability",
+    next: "confirm_availability",
   });
   const rec = await assistant(["recommend"]);
   expect(rec.items).toHaveLength(1);
@@ -104,8 +104,8 @@ test("brief prioritizes picks, separates fresh risks from urgency and explains d
   });
   expect((await assistant(["compare"])).decisions).toEqual(rec.decisions);
   expect((await assistant(["verify"])).items?.[0]).toMatchObject({
-    id: "demo:1",
-    next: "confirm_availability_and_cost",
+    id: "demo:0",
+    next: "confirm_availability",
   });
   expect((await assistant(["status"])).coverage).toMatchObject({
     incompleteCosts: 2,

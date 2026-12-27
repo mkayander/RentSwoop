@@ -1,11 +1,19 @@
+import { readFileSync, statSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import type { SearchPolicy } from "@rentswoop/housing";
 import type { Ranked } from "@rentswoop/housing/ranking";
 import { assessHome, type CheckSample } from "@rentswoop/housing/top";
 import { classifyObservation } from "@rentswoop/housing/observation";
 import { verifiedWindow } from "@rentswoop/housing/verified";
 import { listingMedia } from "../src/listing-media.ts";
-import { validateObservation } from "./recheck.ts";
-import { accessHold, key, readHistory } from "./recheck-history.ts";
+import { validateObservation, type recheck } from "./recheck.ts";
+import {
+  accessHold,
+  HistoryError,
+  key,
+  readHistory,
+  validIdentity,
+} from "./recheck-history.ts";
 import { alternatives, blockedHome, recoverySummary } from "./blocked.ts";
 
 type Run = {
@@ -15,6 +23,145 @@ type Run = {
   previous?: unknown;
   alternatives?: unknown;
 };
+export class CheckedInputError extends Error {}
+
+function privateInput(path: string) {
+  if (!isAbsolute(path)) throw Error();
+  const file = statSync(path);
+  if (!file.isFile() || file.size > 262144) throw Error();
+  const json = readFileSync(path);
+  if (json.length > 262144) throw Error();
+  return JSON.parse(json.toString("utf8"));
+}
+
+// Use the actual recheck report, never a plan, summary or checked ranking.
+// Only the history validator can turn its findings into holds.
+export function latestHistory(path: string) {
+  try {
+    const report = privateInput(path) as ReturnType<typeof recheck>;
+    if (
+      report?.historyVersion !== 1 ||
+      typeof report.complete !== "boolean" ||
+      !Array.isArray(report.findings) ||
+      !Array.isArray(report.references) ||
+      !Array.isArray(report.plan) ||
+      !report.references.every(validIdentity) ||
+      !report.plan.every(validIdentity) ||
+      report.references.length !== report.homes ||
+      report.findings.filter((f) => f.priority === 0).length !==
+        report.do_not_contact ||
+      Object.keys(report).some(
+        (key) =>
+          ![
+            "complete",
+            "limit",
+            "homes",
+            "requests",
+            "premature",
+            "do_not_contact",
+            "blockedCount",
+            "recoveredInformationCount",
+            "recovery",
+            "reviewed",
+            "unknown",
+            "skipped",
+            "expired",
+            "missing",
+            "stale",
+            "avoided",
+            "backlog",
+            "truncated",
+            "changes",
+            "rechecksPerChange",
+            "historyVersion",
+            "plan",
+            "findings",
+            "references",
+          ].includes(key),
+      )
+    )
+      throw Error();
+    return report;
+  } catch {
+    throw new HistoryError();
+  }
+}
+
+export function separateRun(
+  options: {
+    observations?: string;
+    "started-at"?: string;
+    history?: string;
+    "first-run"?: boolean;
+  },
+  now: number,
+) {
+  const {
+    observations,
+    history,
+    "first-run": first,
+    "started-at": startedAt,
+  } = options;
+  if (!observations || !startedAt || (history !== undefined) === !!first)
+    throw new CheckedInputError(
+      "Supply --observations and --started-at with either --history or --first-run.",
+    );
+  const previous = history === undefined ? undefined : latestHistory(history);
+  try {
+    const file = privateInput(observations);
+    if (
+      Object.keys(file).some(
+        (k) => k !== "observations" && k !== "alternatives",
+      ) ||
+      !Array.isArray(file.observations) ||
+      file.observations.length > 50
+    )
+      throw Error();
+    const current = file.observations.map(
+      (sample: CheckSample & { once?: number }) => {
+        // Check one-off euro amounts, then omit them from recurring costs.
+        validateObservation(sample, now);
+        const { once: _once, ...observation } = sample;
+        return observation;
+      },
+    );
+    const run = readRun(
+      {
+        version: 1,
+        startedAt,
+        observations: current,
+        alternatives: file.alternatives,
+        previous,
+      },
+      now,
+    );
+    // Never let a reassigned page or recycled listing silently evade a hold.
+    const historyRefs = [
+      ...run.prior.values(),
+      ...(previous?.references ?? []),
+    ];
+    for (const sample of run.observations) {
+      if (
+        historyRefs.some(
+          (old) =>
+            (old.page === sample.page) !==
+            (old.providerId === sample.providerId),
+        )
+      )
+        throw new CheckedInputError(
+          "Refresh exact observation keys and recheck history after an identity change.",
+        );
+    }
+    return run;
+  } catch (error) {
+    if (error instanceof HistoryError || error instanceof CheckedInputError)
+      throw error;
+    throw new CheckedInputError(
+      "Check the absolute observations path, 256 KiB limit, UTC run start and up to 50 unique current observations.",
+    );
+  }
+}
+
 export function readRun(input: unknown, now: number) {
   const run = input as Run;
   const start = Date.parse(run?.startedAt);
@@ -92,6 +239,8 @@ export function readRun(input: unknown, now: number) {
     startedAt: run.startedAt,
     observations: run.observations,
     prior: readHistory(run.previous, now),
+    partialHistory:
+      (run.previous as { complete?: boolean } | undefined)?.complete === false,
     ...alternatives(run.alternatives, now),
   };
 }
@@ -112,7 +261,8 @@ export function checkedReport(
   run: ReturnType<typeof readRun>,
   ctx: Context,
 ) {
-  const { now, since, policy, limit, details, complete } = ctx;
+  const { now, since, policy, limit, details } = ctx;
+  const complete = ctx.complete && !run.partialHistory;
   const samples = new Map(run.observations.map((s) => [s.page, s]));
   const byPage = new Map<string, Ranked>();
   const byListing = new Map<string, Ranked>();
@@ -148,7 +298,11 @@ export function checkedReport(
       throw Error("Ambiguous home");
     const holds: string[] = [];
     const id = key(s);
-    const access = run.prior.get(id)?.access;
+    const previous = run.prior.get(id);
+    const access = previous?.access;
+    // Resolve a withdrawal or material terms change in recheck before ranking.
+    if (previous?.kind === "withdrawn") holds.push("prior_withdrawal");
+    if (previous?.kind === "terms") holds.push("review_terms");
     const stop = accessHold(access, Date.parse(s.observed));
     if (stop) holds.push(stop);
     if (run.aliases.has(id)) holds.push("confirmed_alias");
@@ -240,6 +394,8 @@ export function checkedReport(
     requested: limit,
     inventory: complete ? rows.length : null,
     observations: run.observations.length,
+    historyFindings: run.prior.size,
+    partialHistory: run.partialHistory,
     unchecked: complete ? rows.length - results.length : null,
     unmatched: samples.size,
     qualified: qualifying.length,

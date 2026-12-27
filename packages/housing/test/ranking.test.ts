@@ -44,8 +44,9 @@ test("ranking is independent of the external score and separates evidence from p
     rank(rows, { ...defaultPolicy, requirePets: true }, now),
   );
   expect(a).toMatchObject({
-    confidence: "high",
-    action: "contact",
+    confidence: "medium",
+    action: "verify",
+    pursue: true,
     cost: 1190,
     partial: false,
   });
@@ -177,7 +178,8 @@ test("estimates are provisional, respect known modes and never mutate a listing"
     estimates: {},
     office: 20,
     beach: 12,
-    action: "contact",
+    action: "verify",
+    pursue: true,
   });
   const restrictive = rank(
     [a],
@@ -499,5 +501,77 @@ test("prioritize usable estimated trips over unknown ones and separate source bl
     expect(rankingText(picks, "compare", 0, lang)).toContain(
       lang === "en" ? "Source blocked" : "Источник недоступен",
     );
+  }
+});
+
+test("every trip policy requires fresh primary terms to suggest a visit", async () => {
+  const { parseReview, inheritRisks } = await import("../src/evidence.ts");
+  const { decisionAction, questions } = await import("../src/ranking.ts");
+  const full = { rent: 700, available: true, residential: true };
+  const source = (original: object, at = now, body = "Primary detail") =>
+    parseReview(
+      body +
+        "\nRS2:" +
+        JSON.stringify({ r: [], original, o: [5, 10], b: [5, 10] }),
+      at,
+      "Done",
+    );
+  for (const trips of ["stored", "estimated", "disabled"]) {
+    const policy =
+      trips === "disabled"
+        ? { ...defaultPolicy, officeMinutes: null, beachMinutes: null }
+        : defaultPolicy;
+    const row = flat("home", {
+      Rent: n(700),
+      Score: n(100),
+      Rating: n(5),
+      ...(trips !== "stored"
+        ? { "Office transit": n(null), "Beach transit": n(null) }
+        : {}),
+    });
+    const pick = (review?: ReturnType<typeof source>) =>
+      rank(
+        [row],
+        policy,
+        now,
+        "Rating",
+        review ? new Map([[row.id, review]]) : undefined,
+      )[0];
+    const ready = pick(source(full, now - 86400000));
+    expect(ready).toMatchObject({
+      action: "contact",
+      confidence: trips === "estimated" ? "medium" : "high",
+    });
+    expect(questions(ready)).toEqual([]);
+    expect(decisionAction(ready)).toBe("arrange_visit");
+    for (const review of [
+      source({ rent: 700 }),
+      source(full, now - 86400001),
+      source({ rent: 700, residential: true }),
+    ]) {
+      const lead = pick(review);
+      expect(lead).toMatchObject({
+        action: "verify",
+        pursue: true,
+        confidence: "medium",
+      });
+      expect(decisionAction(lead)).toBe("confirm_availability");
+    }
+    const missingLease = pick(source({ rent: 700, available: true }));
+    expect(missingLease).toMatchObject({ action: "verify", pursue: true });
+    expect(questions(missingLease)).toEqual(["lease_unknown"]);
+    expect(decisionAction(missingLease)).toBe("confirm_lease");
+    expect(rankingText([missingLease], "pick", 0, "en")).toContain(
+      "Confirm a residential lease",
+    );
+    expect(pick().action).toBe("verify");
+    for (const r of [
+      source({ ...full, rent: 701 }),
+      source(full, now, "Public copy"),
+      inheritRisks(source(full), parseReview("Company only", now - 1, "Done")),
+    ]) {
+      expect(pick(r)).toMatchObject({ action: "verify", pursue: false });
+    }
+    expect(pick(source({ ...full, available: false })).action).toBe("exclude");
   }
 });

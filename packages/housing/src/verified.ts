@@ -48,8 +48,75 @@ function pair(row: Apartment) {
   };
 }
 
-/** Resolve from the full, freshly read inventory. Pending and Blocked remain
- * individually reviewable regardless of age or ranking. */
+// Only isolated attribution errors are candidates for a correction. Unresolved
+// conflicts from earlier reviews still need manual reconciliation.
+export function repairable(pick: Ranked) {
+  return (
+    (pick.review?.rejection === "source" ||
+      pick.review?.rejection === "terms") &&
+    !pick.review.prior?.includes("conflict") &&
+    !pick.review.explicitConflict &&
+    pick.review.reviewState === "Done" &&
+    pick.risks.every((k) =>
+      ["availability", "lease_unknown", "conflict"].includes(k),
+    )
+  );
+}
+
+/** Index the full inventory once, including rows excluded by Fit. A
+ * duplicate page or Listing ID invalidates both sides of the collision. */
+export function reviewLookup(
+  rows: readonly Apartment[],
+  picks: readonly Ranked[],
+  since: number,
+  now: number,
+) {
+  const pages = new Map<string, Apartment | null>();
+  const listings = new Map<string, Apartment | null>();
+  const chosen = new Map(picks.map((x) => [x.row, x]));
+  for (const row of rows) {
+    if (!active(row)) continue;
+    const { page, listing } = pair(row);
+    pages.set(page, pages.has(page) ? null : row);
+    listings.set(listing, listings.has(listing) ? null : row);
+  }
+  return (target: { page: string } | { listing: string }) => {
+    const row =
+      "page" in target ? pages.get(target.page) : listings.get(target.listing);
+    if (!row) return;
+    const { page, listing } = pair(row);
+    if (
+      !/^[a-f0-9]{32}$/.test(page) ||
+      !listing ||
+      listing.length > 2000 ||
+      pages.get(page) !== row ||
+      listings.get(listing) !== row
+    )
+      return;
+    const check = row.properties.Check?.select?.name;
+    if (check === "Pending" || check === "Blocked") return { page, listing };
+    if (check !== "Verified" || verifiedWindow(row, since, now) !== "current")
+      return;
+    const pick = chosen.get(row);
+    if (
+      !pick ||
+      (pick.risks.some((k) => ["duplicate", "sale", "conflict"].includes(k)) &&
+        !repairable(pick))
+    )
+      return;
+    if (
+      !pick.available ||
+      !pick.residential ||
+      pick.estimated ||
+      pick.gaps.length ||
+      pick.risks.length ||
+      (pick.review && !freshReview(pick.review, now))
+    )
+      return { page, listing };
+  };
+}
+
+/** Pending and Blocked remain individually reviewable regardless of age or ranking. */
 export function singleReview(
   rows: readonly Apartment[],
   target: { page: string } | { listing: string },
@@ -57,38 +124,7 @@ export function singleReview(
   since: number,
   now: number,
 ) {
-  const candidates = rows.filter(active).map((row) => ({ row, ...pair(row) }));
-  const result = candidates.find((x) =>
-    "page" in target ? x.page === target.page : x.listing === target.listing,
-  );
-  if (!result) return;
-  const { row, page, listing } = result;
-  if (
-    !/^[a-f0-9]{32}$/.test(page) ||
-    !listing ||
-    listing.length > 2000 ||
-    candidates.some(
-      (x) => x !== result && (x.page === page || x.listing === listing),
-    )
-  )
-    return;
-  const check = row.properties.Check?.select?.name;
-  if (check === "Pending" || check === "Blocked") return { page, listing };
-  if (check !== "Verified" || verifiedWindow(row, since, now) !== "current")
-    return;
-  const pick = picks.find((x) => x.row === row);
-  if (
-    !pick ||
-    pick.risks.some((k) => ["duplicate", "sale", "conflict"].includes(k))
-  )
-    return;
-  if (
-    pick.estimated ||
-    pick.gaps.length ||
-    pick.risks.length ||
-    (pick.review && !freshReview(pick.review, now))
-  )
-    return { page, listing };
+  return reviewLookup(rows, picks, since, now)(target);
 }
 
 function primary(row: Apartment, blockers: SkipReason[]) {

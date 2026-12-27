@@ -5,7 +5,11 @@ export function housingFacts(row: Apartment, now: number) {
   const raw = row.properties["Housing facts"]?.rich_text
     ?.map((t) => t.plain_text)
     .join("");
-  const unknown = { area: false, layout: "unknown" } as const;
+  const unknown = {
+    area: false,
+    precision: "unknown",
+    layout: "unknown",
+  } as const;
   if (!raw || raw.length > 2000) return unknown;
   try {
     const fact = JSON.parse(raw);
@@ -38,7 +42,12 @@ export function housingFacts(row: Apartment, now: number) {
             fact.separate === true
           ? "suitable"
           : "unknown";
-    return { area, layout };
+    const precision = area
+      ? (fact.precision as "area" | "street" | "building")
+      : fact.conflict
+        ? "conflicting"
+        : "unknown";
+    return { area, layout, precision } as const;
   } catch {
     return unknown;
   }

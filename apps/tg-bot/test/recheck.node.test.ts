@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { rank } from "@rentswoop/housing/ranking";
 import { defaultPolicy } from "@rentswoop/housing";
@@ -241,4 +244,42 @@ test("unversioned detailed reports preserve stops and partial reads preserve att
       findings: [{ ...first.findings![0], next: "do_not_contact" }],
     }),
   ).toThrow("Invalid previous report");
+});
+
+test("verify honors the exact private recheck report, provider stops and retry windows", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "plan-"));
+  try {
+    const path = join(dir, "report.json");
+    const observations = [429, 403].map((status, i) => ({
+      page: String(i).repeat(32),
+      providerId: "demo:" + i,
+      status,
+      destination: "detail",
+      observed: new Date(now).toISOString(),
+    }));
+    const report = recheck([], since, now, new Set(), true, 5, true, {
+      observations,
+    });
+    await writeFile(path, JSON.stringify(report));
+    const run = (time: number) =>
+      assistant(["verify", "--file", path, "--details"], time);
+    const preview = await run(now);
+    expect(preview.verificationPlan).toMatchObject({
+      history: "supplied",
+      reasons: { restricted: 1, delayed: 1 },
+    });
+    expect(preview.selected).toBe(0);
+    expect((await run(now + 60000)).items?.map((x) => x.id)).toEqual([
+      "demo:0",
+    ]);
+    await writeFile(path, JSON.stringify({ ...report, complete: false }));
+    expect((await run(now + 60000)).verificationPlan).toMatchObject({
+      complete: false,
+      priorities: 0,
+    });
+    await writeFile(path, JSON.stringify({ historyVersion: 2 }));
+    await expect(run(now)).rejects.toThrow("Invalid previous report");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

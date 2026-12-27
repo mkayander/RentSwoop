@@ -1,6 +1,21 @@
+import {
+  tripCoverage,
+  verificationPlan,
+  reviewerBrief,
+  type ReviewHold,
+} from "@rentswoop/housing/planner";
+import { planningInputs } from "../src/priority.ts";
+import { compareScenario, renderScenario } from "@rentswoop/housing/scenario";
+import { daily } from "@rentswoop/housing/daily";
 import { recoveryReport } from "./preview-metrics.ts";
-import { checkedReport, readRun } from "./checked.ts";
-import { HistoryError } from "./recheck-history.ts";
+import {
+  CheckedInputError,
+  latestHistory,
+  checkedReport,
+  readRun,
+  separateRun,
+} from "./checked.ts";
+import { accessHold, HistoryError, readHistory } from "./recheck-history.ts";
 import { recheck } from "./recheck.ts";
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -13,6 +28,7 @@ import {
 } from "@rentswoop/housing";
 import {
   advantage,
+  decisionAction as action,
   followUps,
   feedbackProgress,
   questions,
@@ -75,43 +91,6 @@ function counts(keys: string[]) {
       .sort((a, b) => Number(b[1]) - Number(a[1])),
   );
 }
-function action(x: Ranked | undefined) {
-  if (!x) return "expand_search";
-  if (x.action === "pass") return "pass";
-  if (x.conflict) return "resolve_review_risks";
-  if (x.pursue && x.action !== "contact" && !x.available && x.partial)
-    return "confirm_availability_and_cost";
-  if (x.risks.includes("availability")) return "confirm_availability";
-  if (x.action === "contact") return "ask_availability";
-  if (x.partial) return "confirm_total_cost";
-  return "verify_" + (x.gaps[0] ?? "availability");
-}
-export function daily(picks: Ranked[], matches: Ranked[], now: number) {
-  const identities = (xs: Ranked[]) => xs.slice(0, 3).map((x) => x.id);
-  return {
-    strongest: identities(picks),
-    pursue: identities(picks.filter((x) => x.pursue)),
-    recent: identities(picks.filter((x) => x.first >= now - day)),
-    urgent: identities(
-      picks
-        .filter((x) => x.first <= now - 6 * day)
-        .sort((a, b) => a.first - b.first),
-    ),
-    newRisks: matches
-      .filter(
-        (x) =>
-          x.conflict &&
-          x.review &&
-          x.review.at >= now - day &&
-          x.review.at <= now,
-      )
-      .sort((a, b) => b.review!.at - a.review!.at)
-      .slice(0, 3)
-      .map((x) => ({ id: x.id, risks: x.risks })),
-    next: action(picks[0]),
-  };
-}
-
 class DiagnosticFailure extends Error {}
 const fallback =
   "For a read-only check, use the connected Notion view in docs/product/assistant.md.";
@@ -181,13 +160,22 @@ export async function assistant(args: string[], now = Date.now()) {
       cap: { type: "string" },
       query: { type: "string" },
       file: { type: "string" },
+      observations: { type: "string" },
+      "started-at": { type: "string" },
+      history: { type: "string" },
+      "first-run": { type: "boolean" },
       start: { type: "string" },
       "next-review": { type: "string" },
+      "reviews-since": { type: "string" },
     },
   });
   const limit = Number(
     values.limit ??
-      (mode === "recommend" ? 1 : ["compare", "today"].includes(mode) ? 3 : 5),
+      (mode === "recommend"
+        ? 1
+        : ["compare", "today", "verify"].includes(mode)
+          ? 3
+          : 5),
   );
   if (
     !Number.isInteger(limit) ||
@@ -227,6 +215,19 @@ export async function assistant(args: string[], now = Date.now()) {
       ))
   )
     throw Error("Invalid preparation options");
+  const checkpoint = values["reviews-since"];
+  const reviewsSince =
+    checkpoint === undefined ? undefined : Date.parse(checkpoint);
+  if (
+    reviewsSince !== undefined &&
+    (!values.live ||
+      !["doctor", "status"].includes(mode) ||
+      !Number.isFinite(reviewsSince) ||
+      reviewsSince < 0 ||
+      reviewsSince > now ||
+      new Date(reviewsSince).toISOString() !== checkpoint)
+  )
+    throw Error("Use live status or doctor with a past UTC ISO timestamp");
   const next = values["next-review"];
   const deadline = next === undefined ? now + day : Date.parse(next);
   if (
@@ -246,7 +247,9 @@ export async function assistant(args: string[], now = Date.now()) {
       : { NOTION_SOURCE: "fixture" };
     if (
       values.start !== undefined &&
-      (!["status", "promising", "prepare", "preview"].includes(mode) ||
+      (!["status", "promising", "prepare", "preview", "verify"].includes(
+        mode,
+      ) ||
         !/^\d{4}-\d{2}-\d{2}$/.test(values.start) ||
         !Number.isFinite(Date.parse(values.start)) ||
         new Date(values.start).toISOString().slice(0, 10) !== values.start)
@@ -284,12 +287,27 @@ export async function assistant(args: string[], now = Date.now()) {
     const rating = profile.RATING_PROPERTY || "Rating";
     if (policy.budget <= 0) throw Error("Invalid budget");
     let snapshot: unknown;
+    const splitFlags = ["observations", "started-at", "history", "first-run"];
+    const split = Object.keys(values).some((key) => splitFlags.includes(key));
+    if (
+      split &&
+      (!["top", "compare", "recommend"].includes(mode) ||
+        values.file !== undefined)
+    )
+      throw new CheckedInputError(
+        "Use separate inputs only for top, compare or recommend without --file.",
+      );
     const checked =
+      split ||
       mode === "top" ||
       (["compare", "recommend"].includes(mode) && values.file !== undefined);
-    if (checked || mode === "preview" || (mode === "recheck" && values.file)) {
+    if (
+      checked ||
+      mode === "preview" ||
+      (["recheck", "verify"].includes(mode) && values.file)
+    ) {
       if (
-        !values.file ||
+        (!values.file && !split) ||
         ids.length ||
         Object.keys(values).some(
           (key) =>
@@ -297,6 +315,7 @@ export async function assistant(args: string[], now = Date.now()) {
               "live",
               "details",
               "file",
+              ...splitFlags,
               ...(checked
                 ? [
                     "limit",
@@ -306,20 +325,30 @@ export async function assistant(args: string[], now = Date.now()) {
                     "beach-minutes",
                     "workspace-exception",
                   ]
-                : mode === "recheck"
-                  ? ["limit"]
-                  : ["start"]),
+                : mode === "verify"
+                  ? ["limit", "start"]
+                  : mode === "recheck"
+                    ? ["limit"]
+                    : ["start"]),
             ].includes(key),
         )
       )
         throw Error("Select an evidence file");
-      const file = statSync(values.file);
-      if (!file.isFile() || file.size > 262144)
-        throw Error("Invalid evidence file");
-      snapshot = JSON.parse(readFileSync(values.file, "utf8"));
+      if (mode === "verify" && values.file)
+        snapshot = latestHistory(values.file);
+      else if (values.file) {
+        const file = statSync(values.file);
+        if (!file.isFile() || file.size > 262144)
+          throw Error("Invalid evidence file");
+        snapshot = JSON.parse(readFileSync(values.file, "utf8"));
+      }
     } else if (values.file !== undefined)
       throw Error("Unexpected evidence file");
-    const run = checked ? readRun(snapshot, now) : undefined;
+    const run = split
+      ? separateRun(values, now)
+      : checked
+        ? readRun(snapshot, now)
+        : undefined;
     stage = "Notion credentials";
     const source = values.live
       ? {
@@ -340,15 +369,28 @@ export async function assistant(args: string[], now = Date.now()) {
           source,
           false,
           true,
-          mode === "promising" || policy.workspaceException,
+          mode === "verify" && !policy.workspaceException
+            ? "optional"
+            : mode === "promising" || policy.workspaceException,
         ).catch((error) => {
-          if (!checked && mode !== "promising" && mode !== "recheck")
+          if (
+            !checked &&
+            mode !== "promising" &&
+            mode !== "recheck" &&
+            mode !== "verify"
+          )
             throw error;
           incomplete = true;
           return [];
         })
       : examples(now);
-    if (!source && (checked || mode === "promising" || mode === "recheck"))
+    if (
+      !source &&
+      (checked ||
+        mode === "promising" ||
+        mode === "recheck" ||
+        mode === "verify")
+    )
       for (const [i, row] of rows.entries()) {
         row.id = String(i).repeat(32);
         row.properties["Housing facts"] = {
@@ -368,7 +410,7 @@ export async function assistant(args: string[], now = Date.now()) {
     stage = "verification queue";
     const evidence =
       source && !incomplete && mode !== "preview"
-        ? await loadEvidence(source, rows, now)
+        ? await loadEvidence(source, rows, now, reviewsSince)
         : undefined;
     if (
       mode === "prepare" &&
@@ -379,12 +421,6 @@ export async function assistant(args: string[], now = Date.now()) {
         "Resolve queue gaps before preparing evidence.",
       );
     stage = "ranking";
-    const ranked = rank(rows, policy, now, rating, evidence?.reviews);
-    if (
-      !incomplete &&
-      ids.some((id) => ranked.filter((x) => x.id === id).length !== 1)
-    )
-      throw Error("Missing or ambiguous selection");
     const filter = (items: Ranked[]) =>
       items.filter(
         (x) =>
@@ -396,6 +432,29 @@ export async function assistant(args: string[], now = Date.now()) {
               .toLowerCase()
               .includes(values.query.toLowerCase())),
       );
+    if (mode === "what-if" && evidence?.status === "unavailable")
+      throw new DiagnosticFailure(
+        "Review history unavailable. Retry the comparison when queue access returns.",
+      );
+    const comparison =
+      mode === "what-if"
+        ? compareScenario(
+            rows,
+            baseline,
+            policy,
+            now,
+            rating,
+            evidence?.reviews,
+            filter,
+          )
+        : undefined;
+    const ranked =
+      comparison?.ranked ?? rank(rows, policy, now, rating, evidence?.reviews);
+    if (
+      !incomplete &&
+      ids.some((id) => ranked.filter((x) => x.id === id).length !== 1)
+    )
+      throw Error("Missing or ambiguous selection");
     const matches = filter(ranked);
     const picks = checked ? [] : shortlist(matches);
     const start = values.start ?? profile.START;
@@ -427,26 +486,41 @@ export async function assistant(args: string[], now = Date.now()) {
             cutoff,
           )
         : undefined;
-    const before =
-      mode === "what-if"
-        ? shortlist(
-            filter(rank(rows, baseline, now, rating, evidence?.reviews)),
-          )
-        : undefined;
-    const difference = (left: Ranked[], right: Ranked[]) =>
-      left.filter((x) => !right.some((y) => x.id === y.id)).map((x) => x.id);
+
     const pending = matches.filter(
       (x) =>
         x.check === "Pending" || x.check === "Blocked" || x.action === "verify",
     );
-    const priority = (x: Ranked) =>
-      x.action === "verify"
-        ? x.conflict
-          ? 2
-          : x.review && !x.review.malformed
-            ? 1
-            : 0
-        : 3;
+    const holds = new Map<string, ReviewHold>();
+    if (mode === "verify") {
+      for (const [id, f] of readHistory(snapshot, now)) {
+        const stop = accessHold(f.access, now);
+        if (f.priority <= 1) holds.set(id, "unsafe");
+        else if (stop)
+          holds.set(id, stop === "retry_pending" ? "delayed" : "restricted");
+        else if (f.priority === 2) holds.set(id, "manual");
+        else if (!f.access && (f.retryAfter ?? 0) > now)
+          holds.set(id, "delayed");
+      }
+    }
+    // A readable queue can have disputed terms on a known unit. Keep
+    // that unit on hold without suppressing checks for unrelated homes.
+    const inputs = planningInputs(evidence, since, now);
+    const reviewCoverage = !incomplete && inputs.complete;
+    const plan =
+      mode === "verify"
+        ? verificationPlan(ranked, policy, {
+            ...inputs,
+            holds,
+            complete:
+              reviewCoverage &&
+              (snapshot as { complete?: boolean } | undefined)?.complete !==
+                false,
+          })
+        : undefined;
+    const checks = plan?.items.filter((item) =>
+      matches.some((x) => x.id === item.listing),
+    );
     const stats = {
       reviewed: matches.filter((x) => x.review).length,
       malformed: matches.filter((x) => x.review?.malformed).length,
@@ -479,7 +553,9 @@ export async function assistant(args: string[], now = Date.now()) {
         : mode === "ratings"
           ? picks.filter((x) => x.rating === null)
           : mode === "verify"
-            ? pending.sort((a, b) => priority(a) - priority(b))
+            ? (checks ?? []).map((item) =>
+                matches.find((x) => x.id === item.listing)!,
+              )
             : ["analyze", "score"].includes(mode)
               ? matches
               : ids.length && mode === "compare"
@@ -503,7 +579,7 @@ export async function assistant(args: string[], now = Date.now()) {
             mode,
             details: !!values.details,
             source: source ? "notion" : "fixture",
-            complete,
+            complete: reviewCoverage,
             busy: evidence?.status === "ok" ? evidence.busy : new Set(),
           })
         : undefined,
@@ -514,7 +590,7 @@ export async function assistant(args: string[], now = Date.now()) {
               since,
               now,
               evidence?.status === "ok" ? evidence.busy : new Set(),
-              complete,
+              reviewCoverage,
               limit,
               !!values.details,
               snapshot,
@@ -608,6 +684,8 @@ export async function assistant(args: string[], now = Date.now()) {
                   fallback
                 : undefined,
             formats: evidence.formats,
+            validation: evidence.validation,
+            sinceCheckpoint: evidence.recent,
             total: evidence.status === "ok" ? evidence.total : null,
             pending: evidence.status === "ok" ? evidence.pending : null,
             invalid: evidence.status === "ok" ? evidence.invalid : null,
@@ -624,7 +702,8 @@ export async function assistant(args: string[], now = Date.now()) {
           : undefined,
         truncated: values.details ? verified.details.length > limit : undefined,
       },
-      baselineEligible: before?.length,
+      baselineEligible: comparison?.baselineEligible,
+      scenarioSummary: comparison?.summary,
       active: rows.length,
       matched: matches.length,
       eligible: picks.length,
@@ -632,18 +711,52 @@ export async function assistant(args: string[], now = Date.now()) {
       pursueWithEstimates: picks.filter((x) => x.pursue && x.estimated).length,
       contact: picks.filter((x) => x.action === "contact").length,
       verify: pending.length,
+      verificationPlan:
+        plan && checks
+          ? {
+              complete: plan.complete,
+              setupKnown: cutoff !== undefined,
+              trips: plan.complete ? tripCoverage(matches, policy, now) : null,
+              reasons: plan.reasons,
+              history: snapshot ? "supplied" : "not_loaded",
+              priorities: Math.min(checks.length, 3),
+              estimatesRequested: counts(
+                checks.flatMap((item) => item.estimates.destinations),
+              ),
+              abstentions: counts(
+                checks.flatMap((item) => item.estimates.abstain),
+              ),
+              details:
+                values.details || !values.live
+                  ? checks
+                      .slice(0, limit)
+                      .map((item) => ({ ...item, brief: reviewerBrief(item) }))
+                  : undefined,
+            }
+          : undefined,
       excluded: matches.filter((x) => x.blockers.length).length,
       selected: selected.length,
       truncated: visible.length < selected.length,
       ...(values.live && !values.details
         ? {}
         : {
-            brief: mode === "today" ? daily(picks, matches, now) : undefined,
-            scenario: before
+            brief:
+              mode === "today"
+                ? daily(
+                    matches,
+                    policy,
+                    now,
+                    evidence?.status === "unavailable"
+                      ? "unavailable"
+                      : evidence?.invalid
+                        ? "partial"
+                        : "ok",
+                  )
+                : undefined,
+            scenario: comparison
               ? {
-                  entered: difference(picks, before),
-                  left: difference(before, picks),
-                  previousTop: before.slice(0, 3).map((x) => x.id),
+                  ...comparison.details,
+                  text: renderScenario(comparison, policy.language),
                 }
               : undefined,
             decisions: ["compare", "recommend"].includes(mode)
@@ -726,7 +839,9 @@ if (
       process.exitCode = 1;
   } catch (error) {
     console.error(
-      error instanceof DiagnosticFailure || error instanceof HistoryError
+      error instanceof DiagnosticFailure ||
+        error instanceof HistoryError ||
+        error instanceof CheckedInputError
         ? error.message
         : "Check command, unique IDs, local profile, cached Notion access and connectivity. See docs/product/assistant.md.",
     );

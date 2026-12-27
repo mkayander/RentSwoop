@@ -8,7 +8,7 @@ import {
   type Catalog,
   type SourcePage,
 } from "./catalog.ts";
-import { parseReview } from "@rentswoop/housing/evidence";
+import { parseReview, reviewWriterLimit } from "@rentswoop/housing/evidence";
 import { isReviewState, type ReviewState } from "@rentswoop/housing/review";
 type Action =
   | { op: "claim" }
@@ -197,7 +197,7 @@ export async function catalogCall(
         !isReviewState(terminal) ||
         typeof input.result !== "string" ||
         !input.result.trim() ||
-        input.result.length > 2000 ||
+        input.result.length > reviewWriterLimit ||
         (["Failed", "Expired"].includes(terminal) &&
           /^\s*RS\d+:/im.test(input.result)) ||
         parseReview(input.result, Date.parse(row.created_time), terminal)

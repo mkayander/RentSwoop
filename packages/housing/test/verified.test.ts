@@ -146,7 +146,13 @@ test("single review requires a current unique pair and useful work", () => {
   expect(resolve([], "Possible duplicate")).toBeUndefined();
   row.properties.Fees = { number: 0 };
   row.properties.Parking = { number: 0 };
-  expect(resolve()).toBeUndefined();
+  expect(resolve()).toEqual(pair);
+  expect(
+    resolve(
+      [],
+      'Primary terms\nRS2:{"original":{"rent":1200,"available":true,"residential":true},"r":[]}',
+    ),
+  ).toBeUndefined();
   expect(resolve([], "Checked", now - day - 1)).toEqual(pair);
   expect(resolve([], "RS1:bad")).toBeUndefined();
   expect(resolve([], "availability unconfirmed")).toEqual(pair);
