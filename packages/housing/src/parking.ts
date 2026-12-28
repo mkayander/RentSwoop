@@ -20,7 +20,7 @@ const cents = (n: number) => Math.round(n * 100);
 const amount = (n: number) =>
   Number.isFinite(n) && n >= 0 && n <= 100000 && cents(n) / 100 === n;
 
-function checkQuote(q: GarageQuote, now: number) {
+export function checkQuote(q: GarageQuote, now: number) {
   const at = Date.parse(q.observed);
   if (
     typeof q.source !== "string" ||

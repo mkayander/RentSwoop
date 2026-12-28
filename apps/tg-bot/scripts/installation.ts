@@ -23,6 +23,7 @@ export type Profile = {
   schedule: string;
   mailFilter: string;
   archiveProcessedMail?: boolean;
+  rentalChecks?: boolean;
   reviewer: string;
   rights: boolean;
 };
@@ -56,6 +57,7 @@ export function checkProfile(p: Profile) {
           "monitor",
           "photos",
           "archiveProcessedMail",
+          "rentalChecks",
           "queueConfirmed",
         ].includes(k),
     ) ||
@@ -72,9 +74,13 @@ export function checkProfile(p: Profile) {
       (a) => Array.isArray(a) && a.length && a.every(text),
     ) ||
     typeof p.rights !== "boolean" ||
-    ![p.monitor, p.photos, p.queueConfirmed, p.archiveProcessedMail].every(
-      (x) => x === undefined || typeof x === "boolean",
-    ) ||
+    ![
+      p.monitor,
+      p.photos,
+      p.queueConfirmed,
+      p.archiveProcessedMail,
+      p.rentalChecks,
+    ].every((x) => x === undefined || typeof x === "boolean") ||
     !p.policy ||
     typeof p.policy !== "object" ||
     Array.isArray(p.policy)
@@ -153,6 +159,9 @@ export function templates(p: Profile, sources: Partial<Record<Role, string>>) {
       event: p.mailFilter,
       prompt:
         "On matching new mail follow docs/product/intake-decisions.md. Require a single authorized importer and deduplicate by message and rental. Never poll or replay." +
+        (p.rentalChecks === true
+          ? " Follow docs/product/rental-checks.md. Screen recent distinct addresses and hold suspicious clusters and viewing payments before recommending or archiving. Immediately after each successful new listing read-back, use rental:check in intake mode on its public original. Preserve user decisions. Do not stamp Checked on failure or retry imports. Retain private intake decisions for the daily audit."
+          : "") +
         (p.archiveProcessedMail === true ? " " + archiveInstructions : ""),
     },
     {
@@ -160,7 +169,10 @@ export function templates(p: Profile, sources: Partial<Record<Role, string>>) {
       role: "review",
       time: p.schedule,
       prompt:
-        "As sole queue owner follow docs/product/verification.md, claim queued requests first and produce RS2 evidence. Then search selected public operators and areas within policy. Never overwrite listing facts from a review.",
+        "As sole queue owner follow docs/product/verification.md, claim queued requests first and produce RS2 evidence. Then search selected public operators and areas within policy. Never overwrite listing facts from a review." +
+        (p.rentalChecks === true
+          ? " Once daily after the queue follow docs/product/rental-checks.md. Use rental:check in daily mode for up to five stale leaders. Compare garage:search offers and network:routes using approved public landmarks only. Keep estimates separate. Run intake:audit read-only over 48 hours including labeled mail with a 30 minute grace period. Carry private state forward and report only new gaps and material changes in the existing report. Never replay imports."
+          : ""),
     },
     ...(p.photos
       ? [

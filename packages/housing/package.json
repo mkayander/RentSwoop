@@ -13,6 +13,7 @@
     "./scenario": "./src/scenario.ts",
     "./terms": "./src/terms.ts",
     "./parking": "./src/parking.ts",
+    "./rental-risk": "./src/rental-risk.ts",
     "./top": "./src/top.ts",
     "./promising": "./src/promising.ts",
     "./planner": "./src/planner.ts",
