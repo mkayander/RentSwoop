@@ -2,6 +2,8 @@
 
 **Hold.** Keep the current external intake owner. The [offline adapter](intake.md) demonstrates a handoff for synthetic fields only. No operator-confirmed provider format, paired correction times or measured route and Score coverage support a writer. Closing the prototype and design tasks does not authorize #95.
 
+See the [household comparison](decision-outcome.md) for the current evidence gap and an offline rehearsal covering both cohorts.
+
 ## Evidence and bottleneck
 
 Run `node apps/tg-bot/scripts/email.ts --demo` from the root. Three fictional mentions collapse to two distinct candidates. Ten of twelve input fields survive. One home lacks an office route and one lacks rent. Neither matches. Both still need costs, routes, verification and an independent Score for the Verified path. A field in an input file only bounds potential typing saved. The time to prepare and correct that file is unknown.

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/mkayander/RentSwoop/compare/v1.20.0...v1.21.0) (2026-12-28)
+
+
+### Features
+
+* **assistant:** evaluate paired household decisions and rehearse missed homes ([#160](https://github.com/mkayander/RentSwoop/issues/160)) ([02def27](https://github.com/mkayander/RentSwoop/commit/02def273a911dba8d48ea00b26b5cb31dce1c0cc))
+
 ## [1.20.0](https://github.com/mkayander/RentSwoop/compare/v1.19.0...v1.20.0) (2026-12-27)
 
 
