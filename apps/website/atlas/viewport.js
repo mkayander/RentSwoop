@@ -3,6 +3,51 @@ import { createScene, basemap, unpack } from "./city.js";
 import { radius } from "./model.mjs";
 const clamp = (v, l, h) => Math.max(l, Math.min(v, h));
 const radians = Math.PI / 180;
+const meters = ([lon, lat]) => ({
+  x: (lon - 2.19) * 83500,
+  z: (41.395 - lat) * 111200,
+});
+
+// Clip the ring to the visible side of the camera before projecting.
+// Otherwise a large contour crossing the camera plane flips over the city.
+function polygonPath(rings, project, view, distance) {
+  const a = view.bearing * radians;
+  const sx = Math.sin(a),
+    sz = Math.cos(a);
+  const depth = (p) => distance - ((p.x - view.x) * sx + (p.z - view.z) * sz);
+  return rings
+    .map((ring) => {
+      const points = [];
+      let last = meters(ring[0]);
+      for (let i = 1; i < ring.length; i++) {
+        const next = meters(ring[i]);
+        const from = depth(last),
+          to = depth(next);
+        if (from > 0 !== to > 0) {
+          const t = from / (from - to);
+          points.push({
+            x: last.x + t * (next.x - last.x),
+            z: last.z + t * (next.z - last.z),
+          });
+        }
+        if (to >= 0) points.push(next);
+        last = next;
+      }
+      return points.length > 2
+        ? "M" +
+            points
+              .map((p) =>
+                project(p)
+                  .map((n) => n.toFixed(1))
+                  .join(" "),
+              )
+              .join("L") +
+            "Z"
+        : "";
+    })
+    .join("");
+}
+
 export async function makeView(host, notify) {
   const mapArea = host.querySelector(".map");
   const canvas = host.querySelector("canvas"),
@@ -140,9 +185,16 @@ export async function makeView(host, notify) {
           el.setAttribute("d", "M" + ring.join(" L") + "Z");
       });
     }
+    for (const area of state.areas) {
+      area.contour?.polygons.forEach((rings, j) => {
+        const path = polygonPath(rings, project, view, scale / view.zoom);
+        for (const el of host.querySelectorAll(".area-" + area.index + "-" + j))
+          el.setAttribute("d", path);
+      });
+    }
     const chosen = state.homes[state.chosen];
     const occupied = [
-      [W - (state.zone ? 230 : 153), 0, W, state.zone ? 205 : 75],
+      [W - 230, 0, W, (host.querySelector(".zones")?.offsetHeight ?? 50) + 28],
       [W - (mobile ? 47 : 66), H - (mobile ? 274 : 296), W, H - 20],
     ];
     function label(el, xy, offset, important = false, landmark = false) {
@@ -245,6 +297,15 @@ export async function makeView(host, notify) {
         const el = host.querySelector(".poi" + i);
         if (el) label(el, pt, 9, true);
       });
+    }
+    for (const area of state.areas) {
+      if (area.contour)
+        label(
+          host.querySelector(".network" + area.index),
+          project(meters(area.network.destination)),
+          9,
+          true,
+        );
     }
     for (const el of host.querySelectorAll(".marker:not(.active)")) {
       label(el, project(state.homes[Number(el.dataset.id)], 26), 7);

@@ -1,3 +1,4 @@
+import { historySmoke } from "./history-smoke.mjs";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -35,6 +36,7 @@ export async function privateSmoke(browser) {
         name,
       );
     await match(data.homes[0].name);
+    await historySmoke(page);
     const link = await atlasLink(
       { ATLAS_KEY: telegram.secret, ATLAS_BOT: "ExampleBot/atlas" },
       fixtures(now)[2],

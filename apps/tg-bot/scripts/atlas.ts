@@ -1,3 +1,4 @@
+import { AtlasExtras } from "./atlas-extras.ts";
 import { randomBytes } from "node:crypto";
 import { writeFileSync, realpathSync } from "node:fs";
 import { isAbsolute, dirname, sep } from "node:path";
@@ -67,6 +68,7 @@ export async function snapshot(
   live: boolean,
   secret: string,
   now = Date.now(),
+  extras?: AtlasExtras,
 ) {
   if (secret.length < 32) throw Error("Missing Atlas key");
   const profile = live ? liveProfile() : undefined;
@@ -92,13 +94,20 @@ export async function snapshot(
     profile?.RATING_PROPERTY || "Rating",
     evidence?.reviews,
   );
-  return projectAtlas(
+  const inventory = new Map<string, Apartment>();
+  const data = projectAtlas(
     ranked,
     now,
     !evidence || (evidence.status === "ok" && !evidence.invalid),
-    (x) => mac(secret, atlasIdentity(x.row.id, x.id)).slice(0, 32),
+    (x) => {
+      const key = mac(secret, atlasIdentity(x.row.id, x.id)).slice(0, 32);
+      if (extras) inventory.set(key, x.row);
+      return key;
+    },
     (x) => evidence?.status === "ok" && evidence.held(x.row),
   );
+  extras?.prepare(data, inventory, now);
+  return data;
 }
 export function save(path: string, json: string) {
   if (!isAbsolute(path)) throw Error("Use an absolute path");
@@ -117,7 +126,12 @@ async function run() {
   const e = process.env;
   const secret = e.ATLAS_KEY || (live ? "" : randomBytes(32).toString("hex"));
   if (secret.length < 32 || positionals.length !== 1) throw Error();
-  const load = () => snapshot(live, secret);
+  const photos = live && e.ATLAS_PHOTOS === "on";
+  const extras =
+    positionals[0] === "serve" && (photos || e.ATLAS_INSIGHTS)
+      ? new AtlasExtras(photos, e.ATLAS_INSIGHTS)
+      : undefined;
+  const load = () => snapshot(live, secret, Date.now(), extras);
   if (positionals[0] === "export" && values.out) {
     save(values.out, encode(await load()));
     console.log("Atlas export saved.");
@@ -126,6 +140,7 @@ async function run() {
   if (positionals[0] !== "serve" || values.out) throw Error();
   const server = atlasServer(
     {
+      extras,
       origin: e.ATLAS_ORIGIN || "http://127.0.0.1:4180",
       user: e.ATLAS_USER ?? "",
       password: e.ATLAS_PASSWORD ?? "",

@@ -52,7 +52,7 @@ export function assessOrigin(
 }
 
 export type ListingOrigin = {
-  precision: "building" | "street" | "neighborhood" | "unknown";
+  precision: "building" | "street" | "neighborhood" | "district" | "unknown";
   name?: string;
   point?: { latitude: number; longitude: number };
   reason:
@@ -140,7 +140,7 @@ export function listingOrigin(row: Apartment, now: number): ListingOrigin {
     if (f.conflict) return unknown("conflict");
     if (now - at > 30 * 86400000) return unknown("stale");
     const { precision, name, observed } = f;
-    if (!["building", "street", "neighborhood"].includes(precision))
+    if (!["building", "street", "neighborhood", "district"].includes(precision))
       return unknown("unsupported_locality");
     if (
       name !== undefined &&

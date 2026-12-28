@@ -1,3 +1,4 @@
+import { matchingArea } from "./areas.mjs";
 // Synthetic catalog. Local axes are east and south in metres from 2.19 E, 41.395 N.
 export const homes = [
   [
@@ -173,25 +174,36 @@ export const baseline = (demo) =>
     ? places
     : places.map((d) => ({ ...d, mode: -1, enabled: d.key !== "gym" }));
 export function trip(h, d) {
+  if (d.personal) return matchingArea(d)?.evidence(h) ?? null;
   if (h.trips) return d.mode === -1 ? h.trips[d.key] : null;
   const high = minutes(h, d, d.mode);
   return { low: high, high, kind: "illustrative" };
 }
 export function reach(h, dest) {
   const constraints = dest
-    .filter((d) => d.enabled)
+    .filter((d) => d.enabled && d.priority !== "preferred")
     .map((d) => {
       const t = trip(h, d);
-      const status = t?.unreachable
-        ? "outside"
-        : !t
-          ? "unknown"
-          : t.low > d.time
+      const status =
+        t?.kind === "network"
+          ? t.inside
+            ? "within"
+            : "outside"
+          : t?.unreachable
             ? "outside"
-            : t.high > d.time
-              ? "borderline"
-              : "within";
-      return { status, d, t, margin: t ? t.high - d.time : 0 };
+            : !t
+              ? "unknown"
+              : t.low > d.time
+                ? "outside"
+                : t.high > d.time
+                  ? "borderline"
+                  : "within";
+      return {
+        status,
+        d,
+        t,
+        margin: t?.kind === "network" ? 0 : t ? t.high - d.time : 0,
+      };
     });
   const order = ["outside", "unknown", "borderline", "within"];
   return (
@@ -202,11 +214,23 @@ export function reach(h, dest) {
     )[0] ?? { status: "within" }
   );
 }
+export function preferenceScore(h, dest) {
+  return dest.filter(
+    (d) =>
+      d.enabled &&
+      d.priority === "preferred" &&
+      reach(h, [{ ...d, priority: "required" }]).status === "within",
+  ).length;
+}
 export function scenario(list, base, dest) {
   const before = new Set(
     list.filter((h) => reach(h, base).status === "within").map((h) => h.key),
   );
   const within = list.filter((h) => reach(h, dest).status === "within");
+  if (dest.some((d) => d.enabled && d.priority === "preferred")) {
+    const scores = new Map(within.map((h) => [h, preferenceScore(h, dest)]));
+    within.sort((a, b) => scores.get(b) - scores.get(a));
+  }
   const now = new Set(within.map((h) => h.key));
   const gained = within.filter((h) => !before.has(h.key));
   const lost = list.filter((h) => before.has(h.key) && !now.has(h.key));

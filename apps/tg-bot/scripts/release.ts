@@ -7,7 +7,7 @@ import {
   renameSync,
   rmSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export function githubRepo(remote: string) {
@@ -121,6 +121,10 @@ function release() {
     console.log(
       `Verified ${name} from CI run ${id} for ${sha}. Target: ${production.name}`,
     );
+    const assets = resolve(dir, "viewer");
+    execFileSync(process.execPath, ["scripts/atlas.mjs", "--release", assets], {
+      cwd: "../website",
+    });
     const deploy = (...flags: string[]) =>
       execFileSync(
         process.execPath,
@@ -128,6 +132,8 @@ function release() {
           "node_modules/wrangler/bin/wrangler.js",
           "deploy",
           file,
+          "--assets",
+          assets,
           "--no-bundle",
           "--config",
           config,

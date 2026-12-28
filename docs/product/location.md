@@ -65,3 +65,21 @@ After creating and reading back an apartment, the authorized importer may fill a
 - Run `pnpm assistant verify --live` for aggregate abstention reasons. Add `--missing-destination office` or `--missing-destination beach` for an unspecified endpoint, repeating as needed. The Worker has no private destinations and sends conditional guidance to the reviewer. Abstain when the private brief is incomplete. Keep stored routes and sufficient review ranges.
 
 For rollback, pause the importer handoff, revert the reader and leave the additive properties intact. If necessary remove only a newly created, still-empty column after verifying its backup. Preserve manual evidence, ratings and travel fields. Rerun the audit. Existing deployments do not need to activate Promising.
+
+## Fill empty location records from existing evidence
+
+For an installation with Notes, Housing facts and Location evidence, run the read-only plan from the root.
+
+```bash
+pnpm --dir apps/tg-bot exec node scripts/location.ts --plan-fill
+```
+
+This reports aggregate counts only. No rental site is contacted. The planner requires a unique page and matching portal identity, active Stage, Pending or Verified check and a First seen date within 30 days. It preserves any existing Location evidence and operator Housing facts. The original observation date controls expiry.
+
+- A matching Habitaclia rental URL can provide a recognized district in the structured slot immediately before `barcelona-capital`. It retains `district` precision and supports approximate area estimates only. It never grants a building pin or implies a specific neighborhood.
+- For Idealista, Yaencontre and Barcelona-capital Fotocasa URLs, a single explicit neighborhood line such as `Barrio: Poblenou, Barcelona` in Notes can support a recognized name. Only use this workflow when such labeled fields come from listing evidence. Free-form commentary, title text, street names and amenity slugs are insufficient.
+- Conflicting labels, stale evidence, uncertain identity and unsupported localities require manual review. A district outside the rendered map remains available in the list.
+
+After backing up the source and receiving operator authorization, pause other editors and importers and run `pnpm --dir apps/tg-bot exec node scripts/location.ts --fill-empty`. The process recalculates the plan and rechecks the exact parent, page, listing, status, URL, notes and empty destination immediately before each patch. Only Location evidence is written. Each write is read back and validated. This is a sequence of individual writes. If a failure interrupts it, rerun the read-only plan and audit before deciding whether to resume. Never assume earlier changes were rolled back.
+
+To undo a fill, compare against the backup and remove only unchanged records introduced by that run. Preserve later corrections and other properties. Recheck the audit before resuming the importer.

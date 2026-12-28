@@ -1,3 +1,4 @@
+import type { AtlasExtras } from "./atlas-extras.ts";
 import { URL } from "node:url";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
@@ -9,6 +10,7 @@ import { readFile } from "node:fs/promises";
 import type { AtlasSnapshot } from "@rentswoop/housing/atlas";
 
 type Access = {
+  extras?: AtlasExtras;
   origin: string;
   user: string;
   password: string;
@@ -98,6 +100,7 @@ export function atlasServer(
   )
     throw Error("Invalid Atlas config");
   let reset = 0,
+    photoRequests = 0,
     requests = 0;
   const used = new Set<string>();
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
@@ -137,7 +140,11 @@ export function atlasServer(
       return res.end(file);
     }
     const mini = req.method === "POST" && path === "/api/atlas/launch";
-    if (!mini && !(req.method === "GET" && path === "/api/atlas"))
+    const photo =
+      access.extras?.photos && req.method === "GET"
+        ? /^\/api\/atlas\/photo\/([a-f0-9]{32})$/.exec(path)?.[1]
+        : undefined;
+    if (!mini && !photo && !(req.method === "GET" && path === "/api/atlas"))
       return end(404);
     if (
       req.headers["sec-fetch-site"] &&
@@ -148,8 +155,9 @@ export function atlasServer(
     if (now >= reset) {
       reset = now + 60;
       requests = 0;
+      photoRequests = 0;
     }
-    if (++requests > 30) return end(429);
+    if (photo ? ++photoRequests > 60 : ++requests > 30) return end(429);
     let key: string | undefined;
     if (mini) {
       const raw = await body(req);
@@ -172,11 +180,22 @@ export function atlasServer(
       );
       return end(401);
     }
+    if (photo) {
+      const bytes = await access.extras?.photo(photo, Date.now());
+      if (!bytes) return end(404);
+      res.setHeader("Content-Type", "image/jpeg");
+      res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+      return res.end(bytes);
+    }
     const snapshot = await load();
     if (key && !snapshot.homes.some((home) => home.key === key))
       return end(404);
     const json = encode(snapshot);
     res.setHeader("Content-Type", "application/json");
+    if (access.extras) {
+      const extras = access.extras.expose(snapshot, mini, Date.now());
+      return res.end(JSON.stringify({ key, snapshot, extras }));
+    }
     return res.end(
       key ? '{"key":"' + key + '","snapshot":' + json + "}" : json,
     );
