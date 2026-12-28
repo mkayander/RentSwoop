@@ -57,6 +57,8 @@ Latest decisions count once per message position. Late counts receipts older tha
 
 Keep only these redacted fields outside Git with owner-only permissions. Never include mail content, real message headers, account links, contact information or credentials. Delete working files on reconciliation or within seven days. Retain anonymous totals only.
 
+When enabled, follow [post-import rental checks](rental-checks.md) before filing and run the independent read-only audit once daily. Preserve the one-writer rule.
+
 ## Archive completed rental alerts
 
 The optional `archiveProcessedMail` setting adds a final step to the existing external mail task. The scheduler uses the connected Gmail account. The Worker receives no mailbox credentials. The offline report exposes only the number of eligible messages in `archiveEligible`. No new polling, subscription or Notion schema change is needed.

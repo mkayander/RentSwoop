@@ -124,3 +124,33 @@ test("distinguishes holds, bad read-backs and a subsequent withdrawal", async ()
   });
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+test("opt-in wires the existing importer and reviewer without changing the schedule or photo task", async () => {
+  const { checkProfile, example, templates } =
+    await import("../scripts/installation.ts");
+  const original = { ...example, photos: true, archiveProcessedMail: true };
+  const before = templates(original, {});
+  const after = templates(
+    checkProfile({ ...original, rentalChecks: true }),
+    {},
+  );
+  expect(templates({ ...original, rentalChecks: false }, {})).toEqual(before);
+  expect(after.map(({ prompt: _prompt, ...other }) => other)).toEqual(
+    before.map(({ prompt: _prompt, ...other }) => other),
+  );
+  expect(after[0].prompt).toContain("rental:check");
+  expect(after[0].prompt.indexOf("rental:check")).toBeLessThan(
+    after[0].prompt.indexOf("batch_modify_email"),
+  );
+  for (const command of [
+    "garage:search",
+    "network:routes",
+    "rental:check",
+    "intake:audit",
+  ])
+    expect(after[1].prompt).toContain(command);
+  expect(after[2]).toEqual(before[2]);
+  expect(() =>
+    checkProfile(Object.assign({}, original, { rentalChecks: "false" })),
+  ).toThrow("profile");
+});
