@@ -136,6 +136,11 @@ async function wizard() {
   }
   for (const field of ["monitor", "photos", "rights"])
     data[field] = (await ask(field + " (yes/no): ")) === "yes";
+  if (mode === "automated")
+    data.archiveProcessedMail =
+      (await ask(
+        "Archive completed Gmail rental alerts after sync? (yes/no): ",
+      )) === "yes";
   checkProfile(data as Profile);
   if ((await ask("Save private local profile? Type YES: ")) !== "YES")
     throw Error("cancelled");
