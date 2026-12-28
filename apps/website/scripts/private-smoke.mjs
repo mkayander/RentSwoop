@@ -24,7 +24,7 @@ export async function privateSmoke(browser) {
   await once(server, "listening");
   const page = await browser.newPage();
   try {
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(30000);
     await page.setViewport({ width: 390, height: 844 });
     await page.authenticate({ username: user, password });
     await page.goto(origin + "/atlas/?private=1");

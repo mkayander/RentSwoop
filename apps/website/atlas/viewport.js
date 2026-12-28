@@ -286,7 +286,7 @@ export async function makeView(host, notify) {
     }
   }
   function tick(t) {
-    const f = 1 - Math.exp(-Math.min(t - prevTime, 60) / 100);
+    const f = 1 - Math.exp(-Math.max(t - prevTime, 0) / 100);
     prevTime = t;
     let total = 0;
     for (const k in want) {

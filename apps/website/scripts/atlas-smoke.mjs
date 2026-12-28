@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 export async function atlas(page, origin, mobile, desktop) {
+  // SwiftShader can take several seconds to produce a stable frame on hosted runners.
+  page.setDefaultTimeout(30000);
   const dir = "lighthouse-reports/atlas";
   await mkdir(dir, { recursive: true });
   const screenshot = (name) =>
     page.screenshot({ path: dir + "/" + name + ".jpg", quality: 86 });
-  const click = (sel) => page.locator(sel).click();
+  const click = async (sel) => {
+    try {
+      await page.locator(sel).click();
+    } catch (error) {
+      throw new Error("Atlas control " + sel + " failed", { cause: error });
+    }
+  };
   const expect = (text) =>
     page.waitForFunction((t) => document.body.innerText.includes(t), {}, text);
   const close = () => page.keyboard.press("Escape");
