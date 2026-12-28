@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.0](https://github.com/mkayander/RentSwoop/compare/v1.24.0...v1.25.0) (2026-12-28)
+
+
+### Features
+
+* launch household Atlas from Telegram and compare travel areas and decision history ([#197](https://github.com/mkayander/RentSwoop/issues/197)) ([7893626](https://github.com/mkayander/RentSwoop/commit/7893626fa3a0b9aba74632bec8dd52b5a32ac147))
+
 ## [1.24.0](https://github.com/mkayander/RentSwoop/compare/v1.23.0...v1.24.0) (2026-12-28)
 
 
