@@ -41,6 +41,8 @@ Stop immediately on unexpected disclosure, unintended messaging, invented costs 
 | At least 30% median active time saved with no additional worthwhile misses on any paired batch | Repeat on fresh batches before generalizing.                                                                                          |
 | Otherwise                                                                                      | Investigate the largest observed time cost and rerun a small comparison.                                                              |
 
+Use the [offline evidence report](worksheet.md#record-the-evidence-for-a-decision) to compare the two cohorts and select the next investigation. The current [import decision](import-decision.md) remains on hold pending representative observations. A synthetic rehearsal checks the calculations only. No report authorizes mailbox access or writing records.
+
 Prioritize safety, setup and missed homes over speed. These small samples cannot establish market demand.
 
 Keep all working notes local. Never collect names, identifiers, listing details, URLs, absolute timestamps or message content. Discard scratch timing notes after aggregation. Delete completed worksheets within 14 days of pilot end or immediately upon withdrawal. Share only cohort summaries and never commit completed sheets.
