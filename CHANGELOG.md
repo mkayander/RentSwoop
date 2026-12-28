@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.22.0](https://github.com/mkayander/RentSwoop/compare/v1.21.0...v1.22.0) (2026-12-28)
+
+
+### Features
+
+* **housing:** check rental originals, refresh the shortlist and audit intake ([#170](https://github.com/mkayander/RentSwoop/issues/170)) ([a415d4b](https://github.com/mkayander/RentSwoop/commit/a415d4bc1c513b70059d0a125f1ddf02b466721a)), refs [#164](https://github.com/mkayander/RentSwoop/issues/164) [#165](https://github.com/mkayander/RentSwoop/issues/165) [#166](https://github.com/mkayander/RentSwoop/issues/166) [#167](https://github.com/mkayander/RentSwoop/issues/167) [#168](https://github.com/mkayander/RentSwoop/issues/168) [#169](https://github.com/mkayander/RentSwoop/issues/169)
+* **intake:** archive completed Gmail rental alerts after verified sync ([#162](https://github.com/mkayander/RentSwoop/issues/162)) ([49b3ac3](https://github.com/mkayander/RentSwoop/commit/49b3ac3c8ad3856524be7fdd5e4fc5644f84d856))
+
 ## [1.21.0](https://github.com/mkayander/RentSwoop/compare/v1.20.0...v1.21.0) (2026-12-28)
 
 
