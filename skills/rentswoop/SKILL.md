@@ -21,6 +21,8 @@ Report Queued and Working separately from terminal states and from Pending or Bl
 
 ## Choose operations
 
+- For enabled post-import checks, shortlist refreshes, garage searches, routes and intake audits follow `docs/product/rental-checks.md`. Keep private observations separate from measured facts.
+
 - **Promising alerts** or “Какие варианты стоит посмотреть раньше?” Use `pnpm assistant promising --live` for incremental counts. Private details require one exact ID. See docs/product/promising.md for cutoff, floor, cap and `--workspace-exception`. Distinguish provisional Fit from alert eligibility and delivery. A two-bedroom upstream filter hides exceptions.
 
 - **Verified alerts** answers “Why no alert?” or “Почему нет уведомления?” Use the Verified outcomes and withdrawal shadow in status. Distinguish matches from actual deliveries. For a selected private evidence file use `pnpm assistant preview --live --file PATH` following `docs/product/field-preview.md`. Keep measured routes and external Score separate from estimates, fit and votes. Never write preview values.
