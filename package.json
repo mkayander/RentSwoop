@@ -11,7 +11,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && pnpm -r run typecheck",
     "test": "vitest run",
-    "test:flow": "vitest run journey.worker daily.test planner.test scenario.test evidence.node evidence.test review-check.node commands.worker assistant-live.node ranking.test acceptance.node verification.worker withdrawals.worker bot.worker metrics.worker promising.worker availability.worker catalog.worker catalog-writes.worker handoff.worker decision-pilot household-demo.node email.node mail-archive.node intake-report.node cli-flow.node checked.node recheck.node terms.test parking.test observation.test rental-risk.test primary-page.node rental-check.node garage-search.node network-routes.node intake-audit.node rental-journal.node journal-store.worker rental-timeline.node journal-quality.node",
+    "test:flow": "vitest run journey.worker daily.test planner.test scenario.test evidence.node evidence.test review-check.node commands.worker assistant-live.node ranking.test acceptance.node verification.worker withdrawals.worker bot.worker metrics.worker promising.worker availability.worker catalog.worker catalog-writes.worker handoff.worker decision-pilot household-demo.node email.node mail-archive.node intake-report.node cli-flow.node checked.node recheck.node terms.test parking.test observation.test rental-risk.test primary-page.node rental-check.node garage-search.node network-routes.node intake-audit.node rental-journal.node journal-store.worker rental-timeline.node journal-quality.node mail-recovery.node",
     "build": "pnpm -r run build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -32,6 +32,7 @@
     "garage:search": "node apps/tg-bot/scripts/garage-search.ts",
     "network:routes": "node apps/tg-bot/scripts/network-routes.ts",
     "journal:quality": "node apps/tg-bot/scripts/journal-quality.ts",
+    "mail:recover": "node apps/tg-bot/scripts/mail-recovery.ts",
     "journal:plan": "node apps/tg-bot/scripts/journal-plan.ts",
     "journal:rehearse": "node apps/tg-bot/scripts/journal-rehearsal.ts",
     "intake:audit": "node apps/tg-bot/scripts/intake-audit.ts",

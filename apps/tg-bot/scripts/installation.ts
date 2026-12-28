@@ -185,7 +185,7 @@ export function templates(p: Profile, sources: Partial<Record<Role, string>>) {
         (p.journal
           ? " Follow docs/product/rental-journal.md in private journal collection://" +
             p.journal +
-            ". Append supported Home changes, reconcile existing Mail decisions and include journal:quality counts and unknowns in the existing daily summary. Never infer fit from publication."
+            ". Append supported Home changes, reconcile existing Mail decisions and include journal:quality counts and unknowns in the existing daily summary. Never infer fit from publication. In a separate authorized recovery phase use mail:recover for all four providers after 30 minutes. Include archives and at least 48 hours since the last safe checkpoint. Resume only missing positions after checking trigger ownership, original IDs, aliases and current read-back. Reconcile uncertain writes. Repair filing only when enabled and every position is confirmed. Never advance on incomplete reads or unresolved work."
           : ""),
     },
     ...(p.photos
