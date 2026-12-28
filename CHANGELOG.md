@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.0](https://github.com/mkayander/RentSwoop/compare/v1.23.0...v1.24.0) (2026-12-28)
+
+
+### Features
+
+* guide daily rental decisions and compare journeys in Atlas ([#195](https://github.com/mkayander/RentSwoop/issues/195)) ([3195bd3](https://github.com/mkayander/RentSwoop/commit/3195bd358d2ea62dd861e2d14d988fd1b36dca3a)), refs [#183](https://github.com/mkayander/RentSwoop/issues/183) [#184](https://github.com/mkayander/RentSwoop/issues/184) [#185](https://github.com/mkayander/RentSwoop/issues/185) [#186](https://github.com/mkayander/RentSwoop/issues/186) [#187](https://github.com/mkayander/RentSwoop/issues/187) [#188](https://github.com/mkayander/RentSwoop/issues/188) [#189](https://github.com/mkayander/RentSwoop/issues/189) [#190](https://github.com/mkayander/RentSwoop/issues/190) [#191](https://github.com/mkayander/RentSwoop/issues/191) [#192](https://github.com/mkayander/RentSwoop/issues/192) [#193](https://github.com/mkayander/RentSwoop/issues/193)
+
 ## [1.23.0](https://github.com/mkayander/RentSwoop/compare/v1.22.0...v1.23.0) (2026-12-28)
 
 
