@@ -3,6 +3,8 @@ export type Env = {
   NOTION_SOURCE: string;
   DB: D1Database;
   TOKEN: string;
+  ATLAS_BOT?: string;
+  ATLAS_KEY?: string;
   NOTION: string;
   CHAT: string;
   OWNER_ID?: string;

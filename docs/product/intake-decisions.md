@@ -2,6 +2,8 @@
 
 **Hold the native Gmail importer (#95).** The [prototype](intake.md) has no validated representative format. The synthetic prototype in #10 cannot validate a provider format. The [decision for #11](import-decision.md) is hold. The existing external importer remains the only writer. Require representative parsing evidence, correction time and route and Score coverage before reconsidering cutover. No OAuth, subscriptions or event replay.
 
+After successful creation, the existing importer may fill empty [Location evidence](location.md#optional-location-evidence-and-migration) from a structured neighborhood or street field on that same listing. Read the exact page and provider-qualified listing back before and after the write. Never overwrite operator corrections, infer a pin, or change Housing facts. Missing optional schema must not block intake.
+
 Use `pnpm intake:report /absolute/private/file.json` on an operator-redacted snapshot. Compare received rental alerts across labeled and unlabeled mail with [complete inventory](reconciliation.md) for the observation window. Include late arrivals with overlap. Use read-only evidence without marking mail read. Check upstream search filters separately because a two-bedroom minimum hides one-bedroom exceptions before intake. This CLI has no network operations or persistence.
 
 ```json

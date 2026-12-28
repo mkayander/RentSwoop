@@ -5,11 +5,12 @@
   "version": "1.23.0",
   "scripts": {
     "dev": "astro dev",
-    "build": "node --test scripts/demo.test.mjs && astro build && node scripts/check.mjs",
+    "build": "node --test scripts/demo.test.mjs scripts/atlas.test.mjs && astro build && node scripts/atlas.mjs --demo && node scripts/check.mjs",
     "typecheck": "astro check",
     "preview": "astro preview",
-    "smoke": "node scripts/smoke.mjs",
-    "lighthouse": "bash scripts/lighthouse.sh"
+    "smoke": "node scripts/atlas.mjs && node scripts/smoke.mjs",
+    "lighthouse": "bash scripts/lighthouse.sh",
+    "atlas": "node scripts/atlas.mjs"
   },
   "dependencies": {
     "@astrojs/check": "0.9.12",
@@ -22,13 +23,17 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "astro": "7.5.2",
+    "earcut": "3.3.0",
+    "lucide-react": "0.545.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "three": "0.180.0",
     "typescript": "5.9.3",
     "wrangler": "4.176.0"
   },
   "devDependencies": {
     "@lhci/cli": "0.18.0",
+    "esbuild": "0.28.2",
     "puppeteer-core": "26.3.0",
     "serve-static": "1.16.3"
   }

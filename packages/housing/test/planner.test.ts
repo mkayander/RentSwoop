@@ -6,6 +6,7 @@ import { daily } from "../src/daily.ts";
 import { verifiedReport } from "../src/verified.ts";
 import { assessHome } from "../src/top.ts";
 import {
+  decisionGaps,
   tripCoverage,
   estimateRequest,
   verificationPlan,
@@ -286,4 +287,142 @@ test("per-trip evidence across one cohort, current run and both decision surface
       ),
     ),
   ).toContain("only missing office trips from the supported street");
+});
+
+import { listingOrigin } from "../src/location.ts";
+
+test("structured locations unlock only supported missing trips, without escalating area evidence to a pin", () => {
+  const row = home(1);
+  delete row.properties["Housing facts"];
+  row.properties["Beach car"] = { number: 14 };
+  const plan = () => estimateRequest(rank([row], policy, now)[0], policy, now);
+  expect(plan().abstain).toEqual(["office"]);
+  const record = {
+    version: 1,
+    source: "listing",
+    page: row.id,
+    listing: "demo:1",
+    observed: new Date(now).toISOString(),
+    precision: "neighborhood",
+    name: "Lantern Quarter",
+    conflict: false,
+    confirmed: false,
+  };
+  const set = (override: object) => {
+    row.properties["Location evidence"] = {
+      rich_text: [{ plain_text: JSON.stringify({ ...record, ...override }) }],
+    };
+  };
+  set({});
+  expect(plan()).toMatchObject({
+    precision: "area",
+    destinations: ["office"],
+    abstain: [],
+  });
+  expect(
+    estimateRequest(rank([row], policy, now)[0], policy, now, ["office"])
+      .abstain,
+  ).toEqual(["office"]);
+  expect(
+    estimateRequest(
+      rank(
+        [row],
+        policy,
+        now,
+        "Rating",
+        new Map([[row.id, review('"o":[10,20]')]]),
+      )[0],
+      policy,
+      now,
+    ).destinations,
+  ).toEqual([]);
+  expect(listingOrigin(row, now).point).toBeUndefined();
+  expect(JSON.stringify(plan())).not.toContain("Lantern");
+  for (const override of [
+    { precision: "municipality" },
+    { page: "a".repeat(32) },
+    { listing: "demo:2" },
+    { conflict: true },
+    { name: null },
+    { version: 2 },
+    { source: "title" },
+    { observed: new Date(now - 31 * day).toISOString() },
+    { precision: "building", point: { latitude: 1, longitude: 2 } },
+  ]) {
+    set(override);
+    expect(plan().abstain).toEqual(["office"]);
+  }
+  set({
+    precision: "building",
+    confirmed: true,
+    point: { latitude: 1, longitude: 2 },
+  });
+  expect(listingOrigin(row, now)).toMatchObject({
+    precision: "building",
+    reason: "confirmed",
+    point: { latitude: 1, longitude: 2 },
+  });
+});
+
+test("exclusive tiers and same-cohort changes separate a range gain from a fee exclusion", () => {
+  const rows = [1, 2, 3, 4, 5].map((i) => home(i));
+  const reviews = new Map(
+    rows.map((r) => [
+      r.id,
+      review('"original":{"rent":1300,"available":true,"residential":true}'),
+    ]),
+  );
+  for (const row of rows) {
+    row.properties.Parking = { number: 0 };
+    row.properties.Fees = { number: 0 };
+    row.properties["Beach car"] = { number: 5 };
+    row.properties["Office car"] = { number: 5 };
+  }
+  delete rows[0].properties["Office car"];
+  delete rows[1].properties.Fees;
+  delete rows[2].properties.Fees;
+  delete rows[2].properties["Beach car"];
+  reviews.set(rows[3].id, parseReview("Conflict: disputed rent", now, "Done"));
+  const ranked = () => rank(rows, policy, now, "Rating", reviews);
+  const before = decisionGaps(ranked(), policy, now, true, true);
+  expect(before).toMatchObject({
+    shortlisted: 5,
+    check: 3,
+    pursue: 1,
+    visit: 1,
+    sole: { fees: 1, office: 1 },
+    combinations: { "beach+fees": 1 },
+    overlapping: { fees: 2 },
+    next: { manual_hold: 1 },
+  });
+  expect(before.details?.find((x) => x.listing === "demo:2")).toMatchObject({
+    monthlyFloor: 1300,
+    combinedRoom: 500,
+  });
+  expect(before).toEqual(
+    decisionGaps(ranked().toReversed(), policy, now, true, true),
+  );
+  expect(
+    JSON.stringify(decisionGaps(ranked(), policy, now, true)),
+  ).not.toContain("demo:");
+  reviews.set(rows[0].id, review('"o":[10,20]'));
+  rows[1].properties.Fees = { number: 600 };
+  const after = decisionGaps(ranked(), policy, now, true, true, {
+    decisionGaps: before,
+  });
+  expect(after.comparison).toMatchObject({
+    added: 0,
+    expired: 0,
+    improved: 1,
+    excluded: 1,
+    changed: [
+      { from: "check", to: "pursue" },
+      { to: "excluded", reasons: ["over_budget"] },
+    ],
+  });
+  expect(
+    decisionGaps(ranked(), policy, now, true, true, {
+      decisionGaps: { ...before, details: [] },
+    }).comparison,
+  ).toEqual({ coverage: "unknown" });
 });

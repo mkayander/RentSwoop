@@ -83,7 +83,9 @@ export async function workspace(
       if (
         !rating ||
         Object.hasOwn(required, rating) ||
-        ["Housing facts", "Notes", "__proto__"].includes(rating) ||
+        ["Location evidence", "Housing facts", "Notes", "__proto__"].includes(
+          rating,
+        ) ||
         !id
       )
         throw Error("rating");

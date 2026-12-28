@@ -110,3 +110,42 @@ test("offer the next actionable check when no visits qualify", () => {
     }),
   ).toBe("compare_tradeoffs");
 });
+
+test.each(["en", "ru"] as const)(
+  "a fresh home loses visit readiness after a day and hidden homes keep safety warnings in %s",
+  (language) => {
+    const policy = { ...defaultPolicy, language };
+    const listings = [home("A")];
+    const review = parseReview(
+      'Primary detail\nRS2:{"r":[],"original":{"rent":800,"available":true,"residential":true}}',
+      now,
+      "Done",
+    );
+    const rows = (time: number) =>
+      rank(listings, policy, time, "Rating", new Map([["A", review]]));
+    const fresh = daily(rows(now), policy, now);
+    expect(fresh.text.split("\n")[1]).toBe(
+      language === "en"
+        ? "👉 #1 · Arrange a visit"
+        : "👉 #1 · Договориться о просмотре",
+    );
+    expect(fresh.strongest).toEqual(["A"]);
+    const expired = now + day + 1;
+    const stale = daily(rows(expired), policy, expired);
+    expect(stale.next).not.toBe("arrange_visit");
+    expect(stale.text).toContain(
+      language === "en" ? "Terms stale" : "Условия устарели",
+    );
+    const conflict = rank(
+      listings,
+      policy,
+      now,
+      "Rating",
+      new Map([["A", parseReview("Company only", now, "Done")]]),
+    );
+    const masked = daily(conflict, policy, now, "ok", new Set(conflict));
+    expect(masked.strongest).toEqual([]);
+    expect(masked.text).toContain("⚠️");
+    expect(masked.newRisks).toEqual(daily(conflict, policy, now).newRisks);
+  },
+);

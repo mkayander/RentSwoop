@@ -51,7 +51,7 @@ bash setup.sh commands enable --apply
 
 The migration reapplies `schema.sql` remotely using additive `IF NOT EXISTS` statements for verification batches, requests and indexes. Existing alerts, votes, owner, start date and primary webhook secret remain intact. Applying enables the queue, rotates the optional command secret and keeps the existing workers.dev webhook URL with one connection. Telegram sends both messages and callbacks without dropping pending updates. The upgrade never polls updates or posts a test message.
 
-Only the specified group member gets the default English and Russian menus. The commands are `/status`, `/pending`, `/blocked`, `/verify`, `/results` and `/help`. Use `/help@your_bot` in a dedicated test group to verify delivery. Other group members can see bot replies. Menu visibility does not grant authorization. The Worker checks the actual paired owner. Existing unrelated menus in either target scope stop setup.
+Only the specified group member gets the default English and Russian menus. The first four commands are `/today`, `/compare`, `/scenario` and `/more`. Existing commands remain available, including `/status` for direct diagnostics. See [Today and owner decisions](product/owner-decisions.md) for the D1 upgrade, recovery and reversible menu rollout. Use `/help@your_bot` in a dedicated test group to verify delivery. Other group members can see bot replies. Menu visibility does not grant authorization. The Worker checks the actual paired owner. Existing unrelated menus in either target scope stop setup.
 
 ### Verification submissions after a Notion rate limit
 

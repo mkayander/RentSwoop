@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+export async function atlas(page, origin, mobile, desktop) {
+  const dir = "lighthouse-reports/atlas";
+  await mkdir(dir, { recursive: true });
+  const screenshot = (name) =>
+    page.screenshot({ path: dir + "/" + name + ".jpg", quality: 86 });
+  const click = (sel) => page.locator(sel).click();
+  const expect = (text) =>
+    page.waitForFunction((t) => document.body.innerText.includes(t), {}, text);
+  const close = () => page.keyboard.press("Escape");
+  const storage = () =>
+    page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+  const before = await storage();
+  await page.setViewport(desktop);
+  await page.goto(origin + "/atlas/?private=1#tgWebAppData=ignored");
+  await expect("Marina loft");
+  assert.equal(await page.$("input[type=file]"), null);
+  await page.waitForSelector(".loader", { hidden: true, timeout: 30000 });
+  await screenshot("day");
+  await click('[aria-label="Night mode"]');
+  await screenshot("night");
+  await click('[aria-label="Barcelona landmarks"]');
+  await click(".jump");
+  await page.keyboard.press("ArrowRight");
+  await expect("Rambla apartment");
+  await click('[aria-label="Filters"]');
+  const bedrooms = await page.$("dialog input:last-of-type");
+  await bedrooms.press("Home");
+  await (await page.$$("dialog input")).at(-1).press("End");
+  await click("dialog .cta");
+  await expect("No homes match");
+  await click(".empty .cta");
+  await page.setViewport(mobile);
+  await page.emulateMediaFeatures([
+    { name: "prefers-reduced-motion", value: "reduce" },
+  ]);
+  await page.evaluateOnNewDocument(() => {
+    const native = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      "getContext",
+    ).value;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      return type === "webgl2" ? null : native.call(this, type, ...args);
+    };
+  });
+  await page.goto(origin + "/atlas/");
+  await page.waitForSelector(".homecard");
+  await page.waitForSelector(".loader", { hidden: true, timeout: 30000 });
+  await screenshot("mobile");
+  await click(".zonetoggle");
+  await expect("1 of 9 homes in reach");
+  await click(".zonepane .link");
+  await expect("4 of 9 homes in reach");
+  await click(".zonecount");
+  await expect("3 gained");
+  for (const name of ["Balcony on Girona", "Mercat studio", "Seafront flat"])
+    await expect("New · " + name);
+  await click("dialog .actions .link");
+  await expect("0 gained");
+  await close();
+  await click(".zonepane .link");
+  await click(".zonecount");
+  await click("dialog .actions .cta");
+  await expect("Read the self-hosting guide");
+  assert.equal((await page.$$(".comparegrid section")).length, 2);
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+
+  await page.evaluateOnNewDocument(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await page.emulateMediaFeatures([
+    { name: "prefers-color-scheme", value: "dark" },
+  ]);
+  await page.goto(origin + "/viewer/");
+  await page.waitForSelector("input[type=file]");
+  const upload = async (data) =>
+    page.$eval(
+      "input[type=file]",
+      (input, json) => {
+        const dt = new DataTransfer();
+        dt.items.add(
+          new File([json], "catalog.json", { type: "application/json" }),
+        );
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      JSON.stringify(data),
+    );
+  await upload({});
+  await expect("Unable to open");
+  const homes = Array.from({ length: 150 }, (_, i) => ({
+    key: i.toString(16).padStart(32, "0"),
+    name: "Private home " + i,
+    area: "El Born",
+    precision: i === 0 ? "unknown" : i === 1 ? "area" : "building",
+    lat: i < 2 ? null : 41.395,
+    lon: i < 2 ? null : 2.19,
+    price: null,
+    floor: true,
+    monthly: { rent: null, fees: null, parking: null },
+    fit: 70,
+    beds: 2,
+    size: 65,
+    tier: "check",
+    next: "Confirm rent",
+    risks: [],
+    confidence: "low",
+    reviewedAt: null,
+    trips: { work: null, beach: null, gym: null },
+  }));
+  const catalog = {
+    version: 1,
+    asOf: new Date().toISOString(),
+    coverage: "complete",
+    homes,
+  };
+  await upload(catalog);
+  await expect("150 homes");
+  await expect("The map could not start");
+  await click(".gridlink");
+  assert.equal((await page.$$(".listitem")).length, 150);
+  await expect("1 unplaced");
+  assert.ok(await page.$(".atlas.night"));
+  await page.goBack();
+  await page.waitForSelector("dialog", { hidden: true });
+  await page.keyboard.press("ArrowRight");
+  await expect("Private home 1 ");
+  await click('[aria-label="Catalog"]');
+  await upload({ ...catalog, homes: homes.reverse() });
+  await expect("149 / 150");
+  await click('[aria-label="Catalog"]');
+  await click("dialog .link");
+  await expect("Private viewer");
+  assert.equal(await storage(), before);
+}

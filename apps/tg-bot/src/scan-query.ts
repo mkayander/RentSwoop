@@ -45,11 +45,18 @@ export async function readPages<T extends Apartment>(
   let start_cursor: string | undefined;
   const normalize = (id: string) => id.replaceAll("-", "").toLowerCase();
   for (let i = 0; i < 20; i++) {
-    const page: {
+    const page = await notion<{
       results: (T & { parent?: { data_source_id?: string } })[];
       has_more: boolean;
       next_cursor?: string | null;
-    } = await notion(e, path, { ...query, page_size: 100, start_cursor });
+    }>(e, path, {
+      ...query,
+      page_size: 100,
+      start_cursor,
+    }).catch((error: unknown) => {
+      if (start_cursor) throw incomplete;
+      throw error;
+    });
     if (!Array.isArray(page?.results) || page.results.length > 100) break;
     for (const row of page.results) {
       if (!row || typeof row !== "object") throw incomplete;
@@ -87,41 +94,50 @@ export function apartments(
   personalize = false,
   facts: boolean | "optional" = false,
 ): Promise<Apartment[]> {
-  // Priority checks can run on installations without Housing facts. Retry
-  // only an explicit schema validation error, never a denial or a partial read.
-  if (facts === "optional")
-    return apartments(e, email, personalize, true).catch((error: unknown) => {
-      if (
-        !(error instanceof Error) ||
-        error.message !== "HTTP 400" ||
-        e.SEARCH_POLICY?.workspaceException
-      )
-        throw error;
-      return apartments(e, email, personalize, false);
-    });
-  return readPages<Apartment>(
-    e,
-    "data_sources/" +
-      e.NOTION_SOURCE +
-      "/query?" +
-      queryFields +
-      (facts || e.SEARCH_POLICY?.workspaceException
-        ? "&filter_properties=Housing%20facts"
-        : "") +
-      (email ? "&filter_properties=Notes" : "") +
-      (personalize
-        ? "&filter_properties=" +
-          encodeURIComponent(e.RATING_PROPERTY || "Rating")
-        : ""),
-    {
-      filter: {
-        or: ["New", "Review", "Shortlist"].map((equals) => ({
-          property: "Stage",
-          select: { equals },
-        })),
+  // Legacy schemas may have either optional field independently. Never
+  // retry failed pagination, access denial, or drop required workspace evidence.
+  const read = (housing: boolean, location: boolean) =>
+    readPages<Apartment>(
+      e,
+      "data_sources/" +
+        e.NOTION_SOURCE +
+        "/query?" +
+        queryFields +
+        (location ? "&filter_properties=Location%20evidence" : "") +
+        (housing || e.SEARCH_POLICY?.workspaceException
+          ? "&filter_properties=Housing%20facts"
+          : "") +
+        (email ? "&filter_properties=Notes" : "") +
+        (personalize
+          ? "&filter_properties=" +
+            encodeURIComponent(e.RATING_PROPERTY || "Rating")
+          : ""),
+      {
+        filter: {
+          or: ["New", "Review", "Shortlist"].map((equals) => ({
+            property: "Stage",
+            select: { equals },
+          })),
+        },
       },
-    },
-    new IncompleteInventory("Incomplete lead list"),
-    e.NOTION_SOURCE,
-  );
+      new IncompleteInventory("Incomplete lead list"),
+      e.NOTION_SOURCE,
+    );
+
+  if (facts !== "optional") return read(facts, false);
+  const schema = (e: unknown) => e instanceof Error && e.message === "HTTP 400";
+  return read(true, true).catch(async (error: unknown) => {
+    if (!schema(error)) throw error;
+    try {
+      return await read(true, false);
+    } catch (second) {
+      if (!schema(second) || e.SEARCH_POLICY?.workspaceException) throw second;
+    }
+    try {
+      return await read(false, true);
+    } catch (third) {
+      if (!schema(third)) throw third;
+      return read(false, false);
+    }
+  });
 }

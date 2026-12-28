@@ -57,6 +57,8 @@ export async function sourceSnapshot(
           rating,
           "Notes",
           "Housing facts",
+          ...(properties.Checked?.type === "date" ? ["Checked"] : []),
+          ...(properties.Built?.type === "number" ? ["Built"] : []),
         ].filter((k) => Object.hasOwn(properties, k));
     const all: SourcePage[] = [];
     let cursor: string | undefined;

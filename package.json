@@ -26,6 +26,7 @@
     "decision-pilot": "node apps/tg-bot/scripts/decision-pilot.ts",
     "review:check": "node apps/tg-bot/scripts/review-check.ts",
     "assistant": "cd apps/tg-bot && node scripts/assistant.ts",
+    "atlas": "cd apps/tg-bot && node scripts/atlas.ts",
     "apply-evidence": "cd apps/tg-bot && node scripts/apply-evidence.ts",
     "pilot": "node apps/tg-bot/scripts/pilot.ts",
     "rental:check": "node apps/tg-bot/scripts/rental-check.ts",

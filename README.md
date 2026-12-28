@@ -1,6 +1,7 @@
 # RentSwoop
 
 Turn a Notion rental shortlist into photo alerts in a private Telegram group. Rate a listing from Telegram and see the rating on the original Notion page.
+Open [Today](docs/product/owner-decisions.md) to compare three picks, record Pursue or Pass, and undo a choice. Explore the [Barcelona demo](https://rentswoop.online/atlas/) or [run Atlas privately](docs/product/atlas.md) to see which homes fit your journeys.
 See the [rental assistant](docs/product/assistant.md) for private chat searches, read-only scoring and Telegram recommendations.
 Check [daily recovery](docs/product/recovery.md#independent-status-check) with `pnpm assistant status --live` and [trace a regular alert](docs/product/acceptance.md) separately from a verification summary.
 

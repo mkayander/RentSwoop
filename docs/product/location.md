@@ -36,4 +36,32 @@ Keep estimates in the existing report only. Never copy them into numeric travel 
 
 Only ready origins could proceed to an authorized measurement. Review estimates may inform manual investigation only. Never populate a filtering field from an approximation, exclude an apartment on an estimate or convert missing data to zero. Existing rules for missing routes remain unchanged.
 
-A future adapter could map approved minutes to **Office car**, **Office transit**, **Beach car** and **Beach transit** by role and mode. Retain the time window, evidence revision and provenance separately where permitted. Do not mix windows or silently pick the fastest entrance. A current manual value takes precedence over any computed result. Never overwrite manual input. If the origin, destination, entrance, precision or confirmation changes, invalidate computed results and pending requests, flag manual values for reconfirmation and withhold stale minutes from matching until reviewed. A changed location requires fresh confirmation even if the previous route was manually approved. No adapter or schema change ships here.
+A future adapter could map approved minutes to **Office car**, **Office transit**, **Beach car** and **Beach transit** by role and mode. Retain the time window, evidence revision and provenance separately where permitted. Do not mix windows or silently pick the fastest entrance. A current manual value takes precedence over any computed result. Never overwrite manual input. If the origin, destination, entrance, precision or confirmation changes, invalidate computed results and pending requests, flag manual values for reconfirmation and withhold stale minutes from matching until reviewed. A changed location requires fresh confirmation even if the previous route was manually approved. There is no automatic routing adapter.
+
+## Optional location evidence and migration
+
+From the repository root, use `pnpm --dir apps/tg-bot exec node scripts/location.ts --audit` with the existing local profile and Notion credentials. The read-only audit reports optional property types and counts for active listings. It never sends a route request. Back up the data source before choosing `--upgrade` in place of `--audit`. That action adds only missing **Location evidence** and **Housing facts** Text properties to the configured apartment source, reads the schema back and repeats the audit. It refuses incompatible types. Resolve those manually without deleting existing values. A second upgrade on the same schema makes no writes. No D1 change or bot reinstall is needed.
+
+After creating and reading back an apartment, the authorized importer may fill an empty **Location evidence** value using explicit structured fields on that exact listing. Use one JSON record, at most 2,000 characters. For example, a fictional structured neighborhood can be recorded as follows.
+
+```json
+{
+  "version": 1,
+  "page": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "listing": "demo:1",
+  "source": "listing",
+  "observed": "2026-03-08T12:00:00.000Z",
+  "precision": "neighborhood",
+  "name": "Lantern Quarter",
+  "confirmed": false,
+  "conflict": false
+}
+```
+
+- Bind the actual page ID and provider-qualified listing ID. Use the UTC observation instant with milliseconds. A record expires after 30 days. Recheck the source before renewing it.
+- A named `street` or `neighborhood` supports approximate ranges only. Omit coordinates. A city alone (`municipality`), inferred title, malformed record, conflict, stale observation or different identity cannot support a request. Never promote a city or title to a neighborhood.
+- For `building`, supply a `point` containing numeric `latitude` and `longitude`. Only an independently confirmed building with `confirmed` set to true qualifies for a future authorized route. Never geocode implicitly.
+- The reviewer checks identity, destinations, mode and window in the private brief. Flag contradictions with `conflict` set to true and refer corrections to the operator. The operator replaces the entire record with a fresh `operator` source after resolving conflicting evidence. Never overwrite the separate desk record. A conflicting Housing facts record still blocks use. Empty or absent location evidence permits legacy operator precision for estimates only.
+- Run `pnpm assistant verify --live` for aggregate abstention reasons. Add `--missing-destination office` or `--missing-destination beach` for an unspecified endpoint, repeating as needed. The Worker has no private destinations and sends conditional guidance to the reviewer. Abstain when the private brief is incomplete. Keep stored routes and sufficient review ranges.
+
+For rollback, pause the importer handoff, revert the reader and leave the additive properties intact. If necessary remove only a newly created, still-empty column after verifying its backup. Preserve manual evidence, ratings and travel fields. Rerun the audit. Existing deployments do not need to activate Promising.

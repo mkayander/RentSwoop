@@ -30,6 +30,27 @@ type RequestData = { workspace: string; epoch: number } & (
   Command | { op: "read" | "queue"; after: string }
 );
 const inventoryFields = {
+  housing: [
+    "Listing ID",
+    "URL",
+    "Apartment",
+    "First seen",
+    "Checked",
+    "Stage",
+    "Check",
+    "Garage",
+    "Pets",
+    "Rent",
+    "Fees",
+    "Parking",
+    "Beds",
+    "Useful",
+    "Built",
+    "Office car",
+    "Office transit",
+    "Beach car",
+    "Beach transit",
+  ],
   photo: ["Listing ID", "URL", "Photo URL"],
   intake: [
     "Listing ID",
@@ -103,6 +124,8 @@ export async function catalogCall(
       (!grant.inventory ||
         (grant.inventory !== "operator" &&
           !Object.hasOwn(inventoryFields, grant.inventory)))) ||
+    (grant.inventory === "housing" &&
+      (input.op !== "read" || grant.operations.size !== 1)) ||
     !grant.operations.has(input.op)
   )
     throw Error("Denied");
@@ -113,6 +136,43 @@ export async function catalogCall(
     input.epoch !== c.epoch
   )
     throw Error("Fenced");
+  if (input.op === "read" && grant.inventory === "housing") {
+    // The watermark, expected count and page must describe the same transaction.
+    const [meta, page] = await c.db.batch([
+      c.db
+        .prepare(
+          "SELECT (SELECT count(*) FROM catalog_listings WHERE workspace=?) AS total, (SELECT coalesce(max(seq),0) FROM catalog_events WHERE workspace=?) AS watermark FROM catalog_control WHERE workspace=? AND epoch=? AND mode='d1'",
+        )
+        .bind(c.workspace, c.workspace, c.workspace, c.epoch),
+      c.db
+        .prepare(
+          "SELECT page,home,version,listing,payload FROM catalog_listings WHERE workspace=? AND page>? ORDER BY page LIMIT 21",
+        )
+        .bind(c.workspace, input.after),
+    ]);
+    const stamp = meta.results[0] as
+      { total: number; watermark: number } | undefined;
+    if (!stamp) throw Error("Fenced");
+    const rows = page.results as {
+      page: string;
+      home: string;
+      listing: string;
+      version: number;
+      payload: string;
+    }[];
+    return {
+      total: Number(stamp.total),
+      watermark: Number(stamp.watermark),
+      items: rows.slice(0, 20).map((x) => {
+        const row = inventoryPage(JSON.parse(x.payload), "housing");
+        const id = identity(row, false);
+        if (id.page !== x.page || id.listing !== x.listing)
+          throw Error("Catalog mismatch");
+        return { home: x.home, row, version: x.version };
+      }),
+      after: rows.length > 20 ? rows[19].page : null,
+    };
+  }
   if (input.op === "read" || input.op === "queue") {
     const mayRecover = input.op === "queue" && grant.operations.has("recover");
     const table = input.op === "queue" ? "catalog_reviews" : "catalog_listings";
