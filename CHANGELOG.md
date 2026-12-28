@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.1](https://github.com/mkayander/RentSwoop/compare/v1.25.0...v1.25.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **atlas:** fetch listing covers with Worker-compatible redirect handling ([#199](https://github.com/mkayander/RentSwoop/issues/199)) ([ce5944b](https://github.com/mkayander/RentSwoop/commit/ce5944b016b85e59776a14b6361d18dca0926223))
+
 ## [1.25.0](https://github.com/mkayander/RentSwoop/compare/v1.24.0...v1.25.0) (2026-12-28)
 
 
