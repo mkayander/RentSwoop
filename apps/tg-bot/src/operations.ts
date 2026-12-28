@@ -39,6 +39,11 @@ function normalize(input: Snapshot) {
       if (identities.has(k)) requireValid(identities.get(k) === d.id);
       if (d.id) identities.set(k, d.id);
     }
+  for (const row of rows)
+    if (row.Kind === "Mail") {
+      const d: Decision = JSON.parse(row.Detail);
+      requireValid(d.position < (totals.get(row.Subject) ?? 100));
+    }
   const seen = new Set<string>();
   const work = queue
     .map(({ request, listing: id, state, result, attempts, requested }) => {

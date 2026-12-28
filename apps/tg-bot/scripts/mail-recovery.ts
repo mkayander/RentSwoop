@@ -101,6 +101,7 @@ export function recover(w: Window) {
     const old = map.get(d.position);
     if (
       (d.expectedCards !== undefined && d.expectedCards !== r.expectedCards) ||
+      !Array.isArray(r.ids) ||
       d.position >= r.ids.length ||
       (old?.id && old.id !== d.id) ||
       (old?.unit && old.unit !== d.unit)
@@ -125,7 +126,13 @@ export function recover(w: Window) {
             d = decisions.get(key)?.get(i);
           if (
             typeof id !== "string" ||
-            !/^[-\w]{1,64}$/.test(id) ||
+            !(
+              r.provider === "habitaclia"
+                ? /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+                : r.provider === "yaencontre"
+                  ? /^[1-9]\d{0,19}-[1-9]\d{0,19}$/
+                  : /^[1-9]\d{0,19}$/
+            ).test(id) ||
             (d?.id && d.id !== id)
           ) {
             hold.add(key);

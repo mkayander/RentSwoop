@@ -1,3 +1,4 @@
+import { syncOperations } from "./operations-sync.ts";
 import { openings } from "./availability.ts";
 import { loadEvidence } from "./evidence.ts";
 import { saveVote } from "./votes.ts";
@@ -211,6 +212,9 @@ export default {
             ),
           ),
         ]);
+        // Keep the private checkpoint behind delivery and queue settlement.
+        // Do not repeat external operations on reconciliation failure.
+        await syncOperations(e, _c.scheduledTime);
         for (const task of tasks)
           if (task.status === "rejected") throw task.reason;
       });

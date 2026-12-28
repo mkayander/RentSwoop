@@ -87,6 +87,10 @@ Report the time window, messages, expected positions, latest decisions, unique u
 
 Report retrospective decisions separately. Only a live imported decision with a unique current read-back counts as a confirmed import. Count public search discoveries separately from mail, then deduplicate by confirmed unit. Distinguish a published listing from a suitable home. A positive assessment needs active verified publication, residential terms, no pet ban or garage conflict and explicit fit evidence less than 24 hours old. A change to supported facts invalidates stale fit. The share uses known assessments only. Include the sample and unknown count. Leave the share unset when the sample is empty or reconciliation is incomplete. Include changes and gaps in the existing report once.
 
+## Operational storage
+
+Use the [operational D1 runbook](operations-d1.md) to commit journal and verification work independently of catalog migration. Unconfigured installations remain on the existing private journal.
+
 ## Isolated D1 rehearsal
 
 Run `pnpm journal:rehearse < private-window.json` on a redacted export. It loads [0005](../../apps/tg-bot/migrations/0005_rental_journal.sql) into a disposable local D1 instance with remote bindings and persistence disabled. It compares all canonical rows after insertion and replay, checks another workspace and closes the runtime. No production migration is run. Before any authorized migration, export and test restore, freeze the relevant writers, verify parity and client access, then follow the [catalog handoff](catalog.md). Leave Notion authoritative until that separate decision. Preserve journal keys during any reversal.
