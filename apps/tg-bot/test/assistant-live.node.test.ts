@@ -921,3 +921,37 @@ test("promising diagnoses schema separately from query rejection, access and int
     expect(calls.some((url) => url.includes("/queue/"))).toBe(false);
   }
 });
+
+test("location CLI resolves the assistant import without hanging before schema inspection", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "location-audit-"));
+  try {
+    await writeFile(
+      join(cwd, "wrangler.live.json"),
+      JSON.stringify({ vars: { NOTION_SOURCE: "inventory" } }),
+    );
+    const init =
+      'globalThis.fetch = async (url)=>Response.json(url.includes("/query?")?{results:[],has_more:false}:{properties:{}})';
+    const run = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript," + encodeURIComponent(init),
+        fileURLToPath(new URL("../scripts/location.ts", import.meta.url)),
+        "--audit",
+      ],
+      {
+        cwd,
+        encoding: "utf8",
+        env: { RENTSWOOP_NOTION: "fixture" },
+        timeout: 10000,
+      },
+    );
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      active: 0,
+      schema: { location: "missing" },
+    });
+  } finally {
+    await rm(cwd, { recursive: true });
+  }
+});

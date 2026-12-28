@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { parseAtlas } from "@rentswoop/housing/atlas";
 import { projectHome } from "./model.mjs";
+import { emptyHistory, observe } from "./history.mjs";
+import { Timeline, Signal, Changes, Journal } from "./timeline.jsx";
 
 export default function Viewer({ App, districts }) {
   const [catalog, set] = useState(null);
+  const [log, update] = useState(emptyHistory);
   const [message, status] = useState("");
   const file = useRef();
   const generation = useRef(0);
@@ -12,24 +15,36 @@ export default function Viewer({ App, districts }) {
       "Unable to open this catalog. Check the Atlas v1 file or reopen your secure link.",
     );
   }
-  function receive(snapshot, key) {
+  function receive(snapshot, key, extras) {
     const data = parseAtlas(snapshot);
     if (key != null && !data.homes.some((h) => h.key === key))
       throw Error("Unavailable");
     set({
       ...data,
       key,
-      homes: data.homes.map((h, i) => projectHome(h, i, districts)),
+      homes: data.homes.map((h, i) => ({
+        ...projectHome(h, i, districts),
+        photo:
+          extras?.[h.key]?.photo && !key ? "/api/atlas/photo/" + h.key : null,
+        insights: extras?.[h.key]?.insights,
+      })),
+      timeline: (home) => <Timeline home={home} />,
+      signal: (home) => <Signal home={home} />,
+      changes: (open) => <Changes open={open} />,
     });
+    update((previous) => observe(previous, data));
     status("");
   }
-  async function load(source) {
+  async function load(source, authenticated = false) {
     const id = ++generation.current;
     status("Opening catalog…");
     try {
       const contents = await source();
       if (id !== generation.current) return;
-      receive(JSON.parse(contents));
+      const body = JSON.parse(contents);
+      if (authenticated && body?.snapshot)
+        receive(body.snapshot, undefined, body.extras);
+      else receive(body);
     } catch {
       if (id === generation.current) fail();
     }
@@ -44,12 +59,13 @@ export default function Viewer({ App, districts }) {
       });
       if (!response.ok) throw Error();
       return response.text();
-    });
+    }, true);
   }
   useEffect(() => {
     const clear = () => {
       generation.current++;
       set(null);
+      update(emptyHistory());
       status("");
     };
     window.addEventListener("pagehide", clear);
@@ -64,7 +80,7 @@ export default function Viewer({ App, districts }) {
         (e) => {
           try {
             if (!e.detail.key) throw Error();
-            receive(e.detail.snapshot, e.detail.key);
+            receive(e.detail.snapshot, e.detail.key, e.detail.extras);
           } catch {
             fail();
           }
@@ -113,6 +129,7 @@ export default function Viewer({ App, districts }) {
               generation.current++;
               if (history.state?.atlasSheet) history.back();
               set(null);
+              update(emptyHistory());
               status("");
             }}
           >
@@ -129,7 +146,9 @@ export default function Viewer({ App, districts }) {
     </>
   );
   return catalog ? (
-    <App catalog={catalog} controls={controls} />
+    <Journal.Provider value={{ catalog, log, update }}>
+      <App catalog={catalog} controls={controls} />
+    </Journal.Provider>
   ) : (
     <div
       className={

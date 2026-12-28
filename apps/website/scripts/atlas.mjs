@@ -3,7 +3,13 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 
 const publicDemo = process.argv.includes("--demo");
-const outdir = (publicDemo ? "dist" : "dist-private") + "/atlas";
+const root = publicDemo
+  ? "dist"
+  : process.argv[2] === "--release"
+    ? process.argv[3]
+    : "dist-private";
+if (!root) throw Error("Missing release directory");
+const outdir = root + "/atlas";
 await mkdir(outdir + "/assets", { recursive: true });
 await build({
   entryPoints: ["atlas/app.jsx"],
@@ -58,3 +64,22 @@ await writeFile(
   outdir + "/index.html",
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Barcelona · RentSwoop Atlas</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./app.css"></head><body><div id="root"></div><script type="module" src="./app.js"></script></body></html>',
 );
+
+if (!publicDemo) {
+  await copyFile(
+    "../tg-bot/scripts/atlas-launch.js",
+    root + "/atlas-launch.js",
+  );
+  await writeFile(
+    root + "/_headers",
+    [
+      "/*",
+      "  Cache-Control: private, no-store",
+      "  Referrer-Policy: no-referrer",
+      "  X-Content-Type-Options: nosniff",
+      "  Permissions-Policy: geolocation=(), microphone=(), camera=()",
+      "  Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://web.telegram.org",
+      "",
+    ].join("\n"),
+  );
+}

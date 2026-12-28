@@ -1,3 +1,4 @@
+import { fillLocations } from "./location-fill.ts";
 import { pathToFileURL } from "node:url";
 import { listingOrigin } from "@rentswoop/housing/location";
 import { apartments } from "../src/scan-query.ts";
@@ -65,9 +66,16 @@ if (
   process.argv[1] &&
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
+  void runLocation();
+}
+async function runLocation() {
   try {
     const [mode, ...extra] = process.argv.slice(2);
-    if (extra.length || !["--audit", "--upgrade"].includes(mode)) throw Error();
+    if (
+      extra.length ||
+      !["--audit", "--upgrade", "--plan-fill", "--fill-empty"].includes(mode)
+    )
+      throw Error();
     const { liveProfile } = await import("./assistant.ts");
     const e = {
       ...liveProfile(),
@@ -76,12 +84,22 @@ if (
         credentialStore().load("notion").trim(),
     };
     if (!e.NOTION) throw Error();
+    if (mode === "--plan-fill" || mode === "--fill-empty") {
+      const schema = await inspectSchema(e);
+      if (schema.housing !== "ok" || schema.location !== "ok") throw Error();
+      console.log(
+        JSON.stringify(
+          await fillLocations(e, Date.now(), mode === "--fill-empty"),
+        ),
+      );
+      return;
+    }
     console.log(
       JSON.stringify(await auditLocations(e, Date.now(), mode === "--upgrade")),
     );
   } catch {
     console.error(
-      "Location audit incomplete. Check source, schema and permissions in docs/product/location.md. Recheck before retrying an upgrade.",
+      "Location audit incomplete. Check source, schema and permissions in docs/product/location.md. Recheck the read-only plan before retrying any write.",
     );
     process.exitCode = 1;
   }

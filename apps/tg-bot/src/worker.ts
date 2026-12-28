@@ -1,3 +1,5 @@
+import { atlasApi } from "./atlas-api.ts";
+import { openAtlas } from "./atlas-link.ts";
 import { syncOperations } from "./operations-sync.ts";
 import { openings } from "./availability.ts";
 import { loadEvidence } from "./evidence.ts";
@@ -223,6 +225,11 @@ export default {
     }
   },
   async fetch(req: Request, e: Env) {
+    if (
+      new URL(req.url).pathname.startsWith("/api/atlas") ||
+      new URL(req.url).pathname === "/atlas-login"
+    )
+      return atlasApi(req, e);
     if (req.method === "GET" && new URL(req.url).pathname === "/health") {
       try {
         if (
@@ -260,6 +267,14 @@ export default {
       return new Response(null, { status: 404 });
     try {
       const update = await req.json<Parameters<typeof command>[1]>();
+      if (
+        update.message &&
+        !update.callback_query &&
+        update.message.chat.id !== Number(e.CHAT)
+      ) {
+        await openAtlas(e, update.update_id, update.message);
+        return new Response("ok");
+      }
       if (/^[a-f0-9]{32}:[1-5]$/.test(update.callback_query?.data ?? ""))
         await vote(e, update);
       else await command(e, update);

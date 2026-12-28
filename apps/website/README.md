@@ -74,8 +74,64 @@ The viewer never geocodes or requests routes. A stored journey is evaluated at i
 
 ### Geography and diagnostics
 
-Three.js supports the stylized monuments and a pitched scene from one fixed Barcelona extract. This avoids an online tile provider. The same geometry drives a flat Canvas fallback without WebGL. Without either renderer, use the list, filters and comparison. Camera transitions respect reduced motion. The example arcs and circles are illustrative. No private journey polygons are drawn. A future route adapter can supply evidence at the `trip` boundary in `atlas/model.mjs`.
+Three.js supports the stylized monuments and a pitched scene from one fixed Barcelona extract. This avoids an online tile provider. The same geometry drives a flat Canvas fallback without WebGL. Without either renderer, use the list, filters and comparison. Camera transitions respect reduced motion. The example arcs and circles are illustrative. Private network areas come only from explicit local imports. The public demo never reads those files.
 
 The local map source is `atlas/assets/city.json.gz`. Serve that file unchanged, at the same relative path, with the rest of the build. No tile server or key is required. This derivative of OpenFreeMap/OpenMapTiles data is shared under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors. The downloadable database is available at `/atlas/assets/city.json.gz`. [Source credits](atlas/assets/credits.txt) include the original tile URL and illustrative interiors under the [Unsplash License](https://unsplash.com/license). Each build includes `credits.txt` with library and font licenses.
 
 The browser smoke command builds the private viewer separately, checks the public scenario and undo, exercises 150 synthetic homes, simulates failed graphics and verifies authenticated launches locally. It writes synthetic desktop day, night and mobile JPEGs to `lighthouse-reports/atlas/` for the Website artifact. These tests use desktop Chrome viewport emulation. Real-device checks are in the [Atlas operations guide](../../docs/product/atlas.md).
+
+### Personal destinations and travel areas
+
+In the private viewer choose **Travel zones → Edit places → Add destination**. Give the place a name and import a GeoJSON file. Repeat for up to five places. Your file supplies the destination coordinates and inbound travel areas. Atlas works offline after the static assets load. It keeps names, locations and polygons in this tab. Reloading, clearing the catalog or resetting places removes them.
+
+- **Required** places must all match. Solid outlines show imported limits. Green marks the intersection of at least two active required polygons when all are available. Enabled catalog trips still constrain the result independently. Disable those trips to evaluate personal places alone.
+- **Preferred** places use dashed outlines. Each match adds one point to the ordering under **homes in reach**. Ties keep catalog order. Neither setting changes the bot policy.
+- Choose one of the imported mode and time buttons. An unsupported combination remains unknown. Only confirmed building coordinates qualify for polygon membership. Boundary points count, interiors of holes do not. This checks membership in a supplied area and cannot establish an exact journey time. Check the source, generation date and transit arrival time before acting.
+- The **homes in reach** list works without graphics. The city model covers central Barcelona. Filtering uses the original geographic coordinates even beyond the displayed map.
+
+#### Prepare a local router export
+
+Use a router that can produce **inbound** isochrones, meaning origins from which the destination can be reached within the chosen time. One-way streets and transit schedules can make outbound contours different. Keep provider exports, metadata and results outside the website root. The adapter below converts a previously generated file and makes no service calls.
+
+For each destination use a WGS84 GeoJSON FeatureCollection with one Polygon or MultiPolygon feature per unique mode and minute limit. Use closed rings, exterior first, and longitude before latitude. The file limit is 1 MiB, 24 features and 6,000 positions in total. Atlas accepts these feature properties, illustrated with fictional metadata.
+
+```json
+{
+  "source": "Local router",
+  "generatedAt": "2026-01-01T00:00:00.000Z",
+  "direction": "inbound",
+  "destination": [2.18, 41.395],
+  "mode": "transit",
+  "minutes": 20,
+  "arriveBy": "2026-01-02T08:30:00.000Z"
+}
+```
+
+Use `walk`, `cycle`, `drive` or `transit`, whole minutes from 1 to 180, and ISO UTC timestamps with milliseconds. Transit requires `arriveBy`. Use a short source name of letters, numbers, spaces, dots, underscores or hyphens.
+
+If your local router exports numeric `properties.contour` or `properties.minutes` in minutes, save the other metadata above as `metadata.json` without `minutes`. Match the actual destination, travel direction, mode and timestamps. From the repository root run
+
+```bash
+node apps/website/scripts/atlas-areas.mjs ~/metadata.json ~/inbound.geojson ~/places.geojson
+```
+
+Import the resulting `places.geojson`. The command refuses to overwrite an existing file or silently replace contradictory mode, destination or direction metadata. Adapt each mode separately. To offer multiple modes together, combine their features into one FeatureCollection for the same destination.
+
+#### Generate an area with local GraphHopper
+
+Run your own GraphHopper with a local street graph and the appropriate profile. Keep the port private. The following example uses a fictional destination. Save it as `~/router.json` outside the web root.
+
+```json
+{
+  "server": "http://127.0.0.1:8989",
+  "destination": [2.18, 41.395],
+  "mode": "cycle",
+  "minutes": 20
+}
+```
+
+```bash
+node apps/website/scripts/atlas-graphhopper.mjs ~/router.json ~/cycle.geojson
+```
+
+The command explicitly sends the destination to that local server. GraphHopper or its proxy may log request URLs. Use a trusted installation with private logs. Only literal HTTP IPv4 loopback with an explicit port is accepted. Redirects fail. The [GraphHopper isochrone API](https://docs.graphhopper.com/openapi/isochrones/getisochrone) receives latitude first, a limit in seconds and `reverse_flow=true` to calculate travel **to** the destination. Walk, cycle and drive use the `foot`, `bike` and `car` profiles. Use a timetable-aware inbound export for transit. Import the new file through **Edit places**. The browser never starts this command.

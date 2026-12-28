@@ -101,3 +101,5 @@ CREATE TABLE IF NOT EXISTS owner_decisions (
  UNIQUE(installation, update_id)
 );
 CREATE INDEX IF NOT EXISTS owner_decision_history ON owner_decisions(installation, home, revision);
+CREATE TABLE IF NOT EXISTS atlas_launches (signature TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS atlas_expiry ON atlas_launches(expires);

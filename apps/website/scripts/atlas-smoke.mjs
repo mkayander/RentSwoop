@@ -78,7 +78,7 @@ export async function atlas(page, origin, mobile, desktop) {
     ),
   );
 
-  await page.evaluateOnNewDocument(() => {
+  const noCanvas = await page.evaluateOnNewDocument(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
   });
   await page.emulateMediaFeatures([
@@ -86,9 +86,9 @@ export async function atlas(page, origin, mobile, desktop) {
   ]);
   await page.goto(origin + "/viewer/");
   await page.waitForSelector("input[type=file]");
-  const upload = async (data) =>
+  const upload = async (data, selector = "input[type=file]") =>
     page.$eval(
-      "input[type=file]",
+      selector,
       (input, json) => {
         const dt = new DataTransfer();
         dt.items.add(
@@ -144,5 +144,71 @@ export async function atlas(page, origin, mobile, desktop) {
   await click('[aria-label="Catalog"]');
   await click("dialog .link");
   await expect("Private viewer");
+  await page.removeScriptToEvaluateOnNewDocument(noCanvas.identifier);
+  await page.goto(origin + "/viewer/");
+  await page.waitForSelector("input[type=file]");
+  const located = homes.filter((h) => h.precision === "building").slice(0, 2);
+  located[1].lon = 2.21;
+  await upload({ ...catalog, homes: located });
+  await page.waitForSelector(".homecard");
+  await page.waitForSelector(".loader", { hidden: true });
+  await click(".zonetoggle");
+  await click(".zonepane div button.zonecount");
+  await click('[aria-label="Toggle Work"]');
+  await click('[aria-label="Toggle Beach"]');
+  const area = (east, mode) => ({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: {
+          mode,
+          source: "Local fixture",
+          destination: mode === "walk" ? [2.18, 41.395] : [2.195, 41.383],
+          direction: "inbound",
+          generatedAt: catalog.asOf,
+          minutes: 20,
+        },
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [2.17, 41.38],
+              [east, 41.38],
+              [east, 41.4],
+              [2.17, 41.4],
+              [2.17, 41.38],
+            ],
+          ],
+        },
+      },
+    ],
+  });
+  await click(".add-place");
+  await upload({}, ".personal input[type=file]");
+  await expect("Cannot read those areas");
+  await upload(area(2.22, "walk"), ".personal input[type=file]");
+  await expect("walk · 20 min");
+  await click(".add-place");
+  await upload(area(2.2, "drive"), ".personal:last-of-type input[type=file]");
+  await expect("drive · 20 min");
+  await expect("1 in reach");
+  assert.equal(
+    await page.$eval(".zonepane strong", (el) => el.textContent),
+    "20 min",
+  );
+  await page.waitForSelector('path.area-3-0[d^="M"]');
+  await page.waitForSelector('g[clip-path="url(#limit-4)"]');
+  await close();
+  await page.waitForFunction(
+    () => !history.state?.atlasSheet && !document.querySelector("dialog[open]"),
+  );
+  await screenshot("personal-areas");
+  await click(".zonepane div button.zonecount");
+  await page.select('[aria-label="Place 2 priority"]', "preferred");
+  await expect("2 in reach");
+  await click("dialog .actions .cta");
+  await expect("1/1 preferred");
+  assert.equal((await page.$$(".listitem")).length, 2);
   assert.equal(await storage(), before);
 }

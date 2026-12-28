@@ -172,3 +172,7 @@ Set WATCH_WORKSPACE to the reconciled catalog workspace, WATCH_RECONCILED=yes an
 ## Rehearse a change of authority
 
 Use the [catalog capacity and parity checks](product/catalog.md), [write ownership contract](product/catalog-writes.md) and [isolated handoff and rollback](product/handoff.md). Rehearse with synthetic data using `pnpm test --project worker catalog handoff journey`. Require an explicit decision on every scheduled client and every capacity gap. The released installation continues to read Notion. Keep the existing delivery ledgers intact during any rehearsal or rollback.
+
+## Atlas rollout
+
+The Worker release now includes a separate static viewer built from the deployment checkout. The Worker bundle retains its existing digest check. Only the viewer shell and its static assets are packaged. The API requires explicit settings and uses the existing paired owner and Notion bindings. Follow the [private Atlas steps](product/atlas.md#private-atlas-on-cloudflare) for optional migration 0008, revocation and verification. Existing decision history uses [migration 0007](product/owner-decisions.md). Neither migration runs during deployment.

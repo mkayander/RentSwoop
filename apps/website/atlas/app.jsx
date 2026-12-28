@@ -1,4 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PrivatePhoto, Insights } from "./Insights.jsx";
+import { Priority, Personal, NetworkLayers } from "./Personal.jsx";
+import { matchingArea } from "./areas.mjs";
 import { createRoot } from "react-dom/client";
 import {
   Map,
@@ -47,14 +50,16 @@ import {
   reach,
   scenario,
   clusters,
+  preferenceScore,
   baseline,
 } from "./model.mjs";
 
 const icons = [BriefcaseBusiness, Waves, Dumbbell],
   transport = [Footprints, Bike, CarFront];
-function Photo({ id, cls = "" }) {
+function Photo({ h, cls = "" }) {
   const [failed, set] = useState(false);
-  if (__PRIVATE__ || failed)
+  if (__PRIVATE__) return <PrivatePhoto h={h} cls={cls} />;
+  if (failed)
     return (
       <div className={"placeholder " + cls} aria-label="No photo">
         <House />
@@ -64,13 +69,15 @@ function Photo({ id, cls = "" }) {
     <img
       alt="Illustrative living space"
       className={cls}
-      src={"./assets/home" + id + ".jpg"}
+      src={"./assets/home" + h.id + ".jpg"}
       onError={() => set(true)}
     />
   );
 }
 function duration(t) {
   if (!t) return "Unknown";
+  if (t.kind === "network")
+    return (t.inside ? "In" : "Out") + " · " + t.limit + " min";
   return (
     (t.kind === "illustrative" ? "~" : "") +
     t.low +
@@ -205,8 +212,8 @@ function App({ catalog, controls }) {
     [ready, started] = useState(null),
     [fault, setFault] = useState(""),
     [group, setGroup] = useState([]);
-  const time = dest[0].time,
-    mode = dest[0].mode;
+  const active = dest.filter((d) => d.enabled);
+  const { time, mode } = active[0] ?? dest[0];
   const patch = (i, delta) =>
     placesChange((old) =>
       old.map((d, k) => (k === i ? { ...d, ...delta } : d)),
@@ -234,7 +241,26 @@ function App({ catalog, controls }) {
     viable,
   } = scenario(filtered, original, dest);
   const markers = clusters(filtered, chosen);
+  const preferenceCount = dest.filter(
+    (d) => d.enabled && d.priority === "preferred",
+  ).length;
+  const areas =
+    demo || !zone
+      ? []
+      : dest.flatMap((d, index) =>
+          d.personal && d.enabled
+            ? [
+                {
+                  ...d,
+                  index,
+                  required: d.priority !== "preferred",
+                  contour: matchingArea(d),
+                },
+              ]
+            : [],
+        );
   snapshot.current = {
+    areas,
     night,
     chosen,
     dest: demo ? dest : [],
@@ -266,6 +292,7 @@ function App({ catalog, controls }) {
     show("Compare");
   }
   function open(name) {
+    if (name === "Your places" && !demo) zoning(true);
     if (name === "Filters") setDraft(filter);
     if (name === "Compare") {
       pick(
@@ -391,7 +418,7 @@ function App({ catalog, controls }) {
     return (
       <div className="trips">
         {dest.map((d, i) => {
-          const Icon = icons[i];
+          const Icon = icons[i] ?? MapPin;
           return (
             <button
               key={i}
@@ -438,7 +465,9 @@ function App({ catalog, controls }) {
     modal === "Saved"
       ? savedIds.map((i) => homes[i])
       : modal === "Within reach"
-        ? [...gained, ...reachable.filter((h) => !gained.includes(h))]
+        ? preferenceCount
+          ? reachable
+          : [...gained, ...reachable.filter((h) => !gained.includes(h))]
         : modal === "Nearby homes"
           ? group
           : filtered.toSorted(
@@ -515,6 +544,7 @@ function App({ catalog, controls }) {
             </div>
           )}
           <svg className="arcs" width="100%" height="100%" aria-hidden="true">
+            {!demo && <NetworkLayers areas={areas} />}
             {demo && zone && hidden.length < 3 && (
               <g>
                 <defs>
@@ -639,7 +669,7 @@ function App({ catalog, controls }) {
           {demo &&
             current &&
             dest.map((d, i) => {
-              const Icon = icons[i];
+              const Icon = icons[i] ?? MapPin;
               return hidden.includes(i) ? null : (
                 <button
                   key={i}
@@ -657,6 +687,27 @@ function App({ catalog, controls }) {
                 </button>
               );
             })}
+          {areas.map(
+            (a) =>
+              a.contour && (
+                <button
+                  className={"label poi network" + a.index}
+                  key={a.key}
+                  style={{ "--tone": a.color }}
+                  onClick={() => open("Your places")}
+                >
+                  <span>
+                    <MapPin />
+                  </span>
+                  <div>
+                    {a.name}
+                    <b>
+                      {a.mode} · {a.time} min
+                    </b>
+                  </div>
+                </button>
+              ),
+          )}
           <div className={"zones" + (zone ? " expanded" : "")}>
             <button
               aria-pressed={zone}
@@ -675,24 +726,24 @@ function App({ catalog, controls }) {
               <div className="zonepane">
                 <div>
                   <strong>
-                    {dest.every((d) => d.time === time)
+                    {active.every((d) => d.time === time)
                       ? time + " min"
                       : "Mixed"}
                   </strong>
                   <span>
                     {demo
-                      ? dest.every((d) => d.mode === mode)
+                      ? active.every((d) => d.mode === mode)
                         ? modes[mode]
                         : "Mixed"
                       : "File"}{" "}
-                    · {3 - hidden.length} active
+                    · {active.length} active
                   </span>
                 </div>
                 <input
                   aria-label="Travel time limit"
                   type="range"
-                  min="10"
-                  max="40"
+                  min={demo ? 10 : 1}
+                  max={demo ? 40 : 180}
                   step="1"
                   value={time}
                   onChange={(e) => changeAll({ time: +e.target.value })}
@@ -708,6 +759,13 @@ function App({ catalog, controls }) {
                   {demo ? "Illustrative radii & arcs" : "File evidence only"} ·
                   no routing
                 </small>
+                {areas.length > 0 && (
+                  <small className="network-key">
+                    {areas.filter((a) => a.contour).length}/{areas.length} areas
+                    · solid required, dashed preferred. Green shows shared
+                    required polygons. Catalog limits also apply.
+                  </small>
+                )}
                 <div>
                   <button
                     className="zonecount"
@@ -794,7 +852,7 @@ function App({ catalog, controls }) {
         {current ? (
           <aside className="homecard">
             <div className="gallery">
-              <Photo key={chosen} id={chosen} />
+              <Photo key={chosen} h={current} />
               <Fit home={current} />
               <Favorite h={current} />
             </div>
@@ -816,6 +874,7 @@ function App({ catalog, controls }) {
                 {current.placed ? "" : " · Unplaced"}
               </button>
               <Specs h={current} />
+              {!demo && catalog.signal?.(current)}
               <div className="trips-head">
                 <h2>Your places · {reach(current, dest).status}</h2>
                 <button className="link" onClick={() => open("Your places")}>
@@ -896,6 +955,13 @@ function App({ catalog, controls }) {
             </Btn>
           </div>
           {modal === "Catalog" && controls}
+          {modal === "Catalog" &&
+            !demo &&
+            catalog.changes?.((home) => {
+              limit(initial);
+              select(home.key);
+              open("Home details");
+            })}
           {modal === "Barcelona" && (
             <>
               <p>Jump to a landmark</p>
@@ -978,12 +1044,13 @@ function App({ catalog, controls }) {
               <p>
                 {demo
                   ? "Move any destination or set individual limits. Arcs and radii are illustrative."
-                  : "Only the imported mode has evidence. Other modes stay unknown."}{" "}
+                  : "Work, beach and gym use imported trips only. Turn these off to explore personal places alone."}{" "}
                 A disabled place does not constrain results. Changes stay in
                 this tab.
               </p>
               {dest.map((d, i) => {
-                const Icon = icons[i];
+                if (d.personal) return null;
+                const Icon = icons[i] ?? MapPin;
                 return (
                   <div className="place" key={i} style={{ "--tone": d.color }}>
                     <span className="symbol">
@@ -1007,12 +1074,15 @@ function App({ catalog, controls }) {
                           </option>
                         ))}
                       </select>
+                      {!demo && (
+                        <Priority d={d} onChange={(delta) => patch(i, delta)} />
+                      )}
                       <label>
                         {d.time} min
                         <input
                           type="range"
-                          min="5"
-                          max="90"
+                          min={demo ? 5 : 1}
+                          max={demo ? 90 : 180}
                           value={d.time}
                           aria-label={d.name + " maximum minutes"}
                           onChange={(e) => patch(i, { time: +e.target.value })}
@@ -1036,6 +1106,7 @@ function App({ catalog, controls }) {
                   </div>
                 );
               })}
+              {!demo && <Personal dest={dest} change={placesChange} />}
               <div className="actions">
                 <button
                   className="link"
@@ -1129,7 +1200,7 @@ function App({ catalog, controls }) {
                   aria-current={h === current}
                 >
                   <button onClick={() => jump(h.id)}>
-                    {demo && <Photo id={h.id} />}
+                    <Photo h={h} />
                     <div>
                       <b>
                         {gained.includes(h) ? "New · " : ""}
@@ -1141,6 +1212,13 @@ function App({ catalog, controls }) {
                       </small>
                       <small>
                         {h.area} · {money(h)}{" "}
+                        {preferenceCount > 0 && (
+                          <>
+                            {" "}
+                            · {preferenceScore(h, dest)}/{preferenceCount}{" "}
+                            preferred
+                          </>
+                        )}
                         {filtered.includes(h) ? "" : " · Outside filters"}
                       </small>
                     </div>
@@ -1155,7 +1233,7 @@ function App({ catalog, controls }) {
           )}
           {modal === "Home details" && current && (
             <>
-              {demo && <Photo cls="hero" id={chosen} />}
+              <Photo cls="hero" h={current} />
               <div className="headrow">
                 <h2>{current.name}</h2>
                 <Favorite h={current} />
@@ -1173,6 +1251,12 @@ function App({ catalog, controls }) {
                   <small>Monthly total is a lower bound.</small>
                 )}
               </div>
+              {!demo && (
+                <>
+                  <Insights h={current} />
+                  {catalog.timeline?.(current)}
+                </>
+              )}
               <h3>Limiting journey · {limiter(current, dest)}</h3>
               {trips(current)}
               {demo ? (
@@ -1183,7 +1267,10 @@ function App({ catalog, controls }) {
               ) : (
                 dest.map((d) => (
                   <p key={d.key}>
-                    {d.name} · {trip(current, d)?.kind ?? "unknown"} ·{" "}
+                    {d.name}
+                    {d.personal ? " · " + d.mode : ""} ·{" "}
+                    {d.enabled ? (d.priority ?? "required") : "off"} ·{" "}
+                    {trip(current, d)?.kind ?? "unknown"} ·{" "}
                     {age(trip(current, d)?.at)}
                   </p>
                 ))
@@ -1222,7 +1309,8 @@ function App({ catalog, controls }) {
                           </option>
                         ))}
                       </select>
-                      {demo && <Photo id={id} />}
+                      <Photo h={h} />
+                      {!demo && <Insights h={h} />}
                       <Evidence h={h} />
                       <b>{money(h)}</b>
                       <small>{h.area}</small>
@@ -1231,10 +1319,11 @@ function App({ catalog, controls }) {
                       </span>
                       <span>{h.fit}% fit</span>
                       {dest.map((d, i) => {
-                        const Icon = icons[i];
+                        const Icon = icons[i] ?? MapPin;
                         const t = trip(h, d),
                           best =
                             d.enabled &&
+                            !d.personal &&
                             t &&
                             t.high ===
                               Math.min(
@@ -1337,12 +1426,22 @@ function App({ catalog, controls }) {
 function limiter(h, dest) {
   const { status, d, t } = reach(h, dest);
   return d
-    ? status + " · " + d.name + " " + duration(t) + " / " + d.time
+    ? status +
+        " · " +
+        d.name +
+        " " +
+        duration(t) +
+        (t?.kind === "network" ? "" : " / " + d.time)
     : "No active limits";
 }
 const root = createRoot(document.getElementById("root"));
 if (__PRIVATE__)
   void import("./private.jsx").then(({ default: Viewer }) =>
-    root.render(<Viewer App={App} districts={districts} />),
+    root.render(
+      <Viewer
+        App={App}
+        districts={[...districts, ["CIUTAT VELLA", -1300, 1230]]}
+      />,
+    ),
   );
 else root.render(<App />);

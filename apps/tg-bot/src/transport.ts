@@ -5,6 +5,10 @@ export type Env = {
   TOKEN: string;
   ATLAS_BOT?: string;
   ATLAS_KEY?: string;
+  ATLAS_PASSWORD?: string;
+  ATLAS_ORIGIN?: string;
+  ATLAS_PHOTOS?: string;
+  ATLAS_SURVEYS?: string;
   NOTION: string;
   CHAT: string;
   OWNER_ID?: string;

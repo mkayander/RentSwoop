@@ -848,7 +848,7 @@ p,
 .listitem > button:first-child:hover {
   color: var(--link);
 }
-.listitem img {
+.listitem :is(img, .placeholder) {
   width: 85px;
   height: 63px;
   border-radius: 11px;
@@ -914,7 +914,7 @@ select {
   padding: 0 7px;
   font-weight: 600;
 }
-.comparegrid img {
+.comparegrid :is(img, .placeholder) {
   height: 110px;
   border-radius: 10px;
   margin: 12px 0;
@@ -1271,7 +1271,7 @@ summary {
   .comparegrid {
     gap: 7px;
   }
-  .comparegrid img {
+  .comparegrid :is(img, .placeholder) {
     height: 69px;
   }
   .comparegrid .cta {
@@ -1424,4 +1424,78 @@ dialog {
 }
 .listitem[aria-current="true"] {
   background: var(--soft);
+}
+.personal {
+  margin: 14px 0;
+  padding: 14px;
+  min-width: 0;
+  border: 1px solid var(--stroke);
+  border-inline-start: 4px solid var(--tone);
+  border-radius: 16px;
+}
+.personal legend {
+  font-weight: 700;
+  padding-inline: 5px;
+  max-width: 100%;
+}
+.personal > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.personal label {
+  display: block;
+  font-size: 13px;
+  margin: 9px 0;
+}
+.personal input:not([type="checkbox"]) {
+  width: 100%;
+  margin-top: 5px;
+  display: block;
+}
+.personal input[type="text"] {
+  cursor: text;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--subtle);
+  border: 1px solid var(--stroke);
+}
+.personal select {
+  min-width: 0;
+}
+.personal .contours {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.contours button {
+  padding: 7px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: var(--subtle);
+}
+.contours [aria-pressed="true"] {
+  color: white;
+  background: var(--blue);
+}
+.place select + select {
+  margin-top: 6px;
+}
+.network-key {
+  display: block;
+  line-height: 1.4;
+  margin-top: 6px;
+}
+.trips b,
+.poi div {
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trips strong {
+  white-space: nowrap;
+}
+.hero.placeholder {
+  height: 115px;
 }

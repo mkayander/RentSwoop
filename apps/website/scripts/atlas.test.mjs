@@ -80,3 +80,120 @@ await test("areas never become building pins, unknown homes stay off map and clu
   assert.equal(groups.length, 1);
   assert.equal(groups[0][0].id, 82);
 });
+
+import { parseAreas, networkModes } from "../atlas/areas.mjs";
+const square = (x, y, n) => [
+  [x, y],
+  [x + n, y],
+  [x + n, y + n],
+  [x, y + n],
+  [x, y],
+];
+function feature(mode = "cycle", minutes = 15) {
+  return {
+    type: "Feature",
+    properties: {
+      mode,
+      minutes,
+      source: "Fixture",
+      direction: "inbound",
+      destination: [2.19, 41.395],
+      generatedAt: "2026-01-01T00:00:00.000Z",
+      arriveBy: "2026-02-01T08:30:00.000Z",
+    },
+    geometry: {
+      type: "MultiPolygon",
+      coordinates: [[square(0, 0, 10), square(2, 2, 2)], [square(20, 20, 1)]],
+    },
+  };
+}
+const collection = (...features) => ({ type: "FeatureCollection", features });
+const place = (...features) => ({
+  enabled: true,
+  personal: true,
+  mode: "cycle",
+  time: 15,
+  network: parseAreas(collection(...features)),
+});
+const home = (lon, lat, precision = "building") => ({
+  key: String(lon),
+  lon,
+  lat,
+  precision,
+  trips: {},
+});
+await test("all modes require exact inbound evidence, holes and unknown locations stay excluded", () => {
+  const d = place(...networkModes.map((mode) => feature(mode)));
+  for (const mode of networkModes) {
+    const status = (h) => reach(h, [{ ...d, mode }]).status;
+    assert.equal(status(home(2.5, 2.5)), "outside");
+    assert.equal(status(home(1, 1)), "within");
+    assert.equal(status(home(20.3, 20.6)), "within");
+    assert.equal(status(home(2, 2)), "within");
+    assert.equal(status(home(10, 8)), "within");
+    assert.equal(status(home(11, 7)), "outside");
+    assert.equal(status(home(1, 1, "area")), "unknown");
+    assert.equal(status(home(null, null)), "unknown");
+  }
+  assert.equal(reach(home(1, 1), [{ ...d, time: 14 }]).status, "unknown");
+});
+await test("required intersection, preferred ranking, independent toggles and hard stored limits", () => {
+  const a = place(feature());
+  const b = feature();
+  b.geometry = { type: "Polygon", coordinates: [square(5, 5, 10)] };
+  const homes = [home(1, 1), home(8, 8), home(12, 12)];
+  const rank = (extra) =>
+    scenario(homes, [], [a, ...extra]).within.map((h) => h.key);
+  const second = place(b);
+  assert.deepEqual(rank([second]), ["8"]);
+  assert.deepEqual(rank([{ ...second, priority: "preferred" }]), ["8", "1"]);
+  assert.deepEqual(rank([{ ...second, enabled: false }]), ["1", "8"]);
+  homes[1].trips.work = { kind: "stored", low: 45, high: 45 };
+  assert.deepEqual(rank([second, ...baseline(false)]), []);
+});
+await test("fail closed on malformed, ambiguous or outbound contours", () => {
+  const valid = feature();
+  assert.throws(() => place(valid, valid));
+  for (const mutate of [
+    (f) => (f.properties.direction = "outbound"),
+    (f) => (f.properties.minutes = -1),
+    (f) => (f.properties.destination = [41, 190]),
+    (f) => (f.properties.generatedAt = "yesterday"),
+    (f) => delete f.properties.arriveBy,
+    (f) => f.geometry.coordinates[0][0].pop(),
+    (f) =>
+      (f.geometry.coordinates[0][0] = [
+        [0, 0],
+        [4, 4],
+        [0, 3],
+        [3, 0],
+        [0, 0],
+      ]),
+    (f) => (f.geometry.coordinates[0][1] = square(12, 12, 1)),
+    (f) => (f.geometry.coordinates[0][0] = Array(6001).fill([0, 1])),
+  ]) {
+    const f = feature("transit");
+    mutate(f);
+    assert.throws(() => place(f));
+  }
+  const other = feature("walk");
+  other.properties.destination = [1, 1];
+  assert.throws(() => place(valid, other));
+});
+
+import { adaptAreas } from "./atlas-areas.mjs";
+await test("routing export adapter strips unrelated metadata and rejects conflicting inputs", () => {
+  const f = feature("walk");
+  const metadata = { ...f.properties, privateNote: "omit" };
+  const fromRouter = collection({
+    ...f,
+    properties: { contour: 15, label: "omit" },
+  });
+  const result = adaptAreas(metadata, fromRouter);
+  assert.equal(result.features[0].properties.minutes, 15);
+  assert.ok(!JSON.stringify(result).includes("omit"));
+  assert.throws(() => adaptAreas(metadata, collection(feature("transit"))));
+  assert.throws(() =>
+    adaptAreas({ ...metadata, direction: "outbound" }, fromRouter),
+  );
+});

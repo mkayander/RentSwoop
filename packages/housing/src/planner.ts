@@ -19,7 +19,7 @@ function origin(row: Ranked["row"], now: number) {
   const precision: Precision =
     o.reason === "conflict"
       ? "conflicting"
-      : o.precision === "neighborhood"
+      : o.precision === "neighborhood" || o.precision === "district"
         ? "area"
         : o.precision;
   return { precision, area: o.precision !== "unknown" };

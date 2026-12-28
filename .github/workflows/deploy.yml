@@ -60,6 +60,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/published.ts
+      - name: Build private viewer without credentials
+        run: pnpm --filter @rentswoop/website atlas
       - name: Preview and deploy
         working-directory: apps/tg-bot
         env:
@@ -73,7 +75,7 @@ jobs:
           umask 077
           trap 'rm -f wrangler.live.json' EXIT
           node scripts/published.ts config
-          args=(deploy dist/published/worker.mjs --config wrangler.live.json --no-bundle --keep-vars --message "RentSwoop $TAG")
+          args=(deploy dist/published/worker.mjs --assets ../website/dist-private --config wrangler.live.json --no-bundle --keep-vars --message "RentSwoop $TAG")
           pnpm exec wrangler "${args[@]}" --dry-run >/dev/null
           echo "Verified preview for $TAG"
           if [[ "$PUBLISH" == true ]]; then
