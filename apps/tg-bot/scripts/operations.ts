@@ -8,7 +8,24 @@ import {
   type Backup,
   type Snapshot,
 } from "../src/operations.ts";
-import { requireValid } from "../lib/journal.ts";
+import { parseRow, requireValid, stamp } from "../lib/journal.ts";
+// Match the exact representation persisted by operations-sync. Only use
+// this for connector exports, never rewrite an existing D1 backup.
+export function notionSnapshot(input: Snapshot): Snapshot {
+  return {
+    workspace: input.workspace,
+    rows: input.rows.map((row) => {
+      const { Event, Kind, Basis, Observed, Subject, Detail } = parseRow(row);
+      return { Event, Kind, Basis, Observed, Subject, Detail };
+    }),
+    queue: input.queue.map((q) => ({
+      ...q,
+      requested: new Date(
+        Math.floor(stamp(q.requested) / 60000) * 60000,
+      ).toISOString(),
+    })),
+  };
+}
 async function drill(workspace: string, input: Backup) {
   const runtime = await getPlatformProxy<{ DB: D1Database }>({
     configPath: fileURLToPath(new URL("../wrangler.json", import.meta.url)),
@@ -39,14 +56,22 @@ if (import.meta.main) {
     const raw = readFileSync(0, "utf8");
     requireValid(Buffer.byteLength(raw) <= 8 * 1024 * 1024);
     const data = JSON.parse(raw);
-    if (mode === "export") {
+    if (mode === "export" || mode === "export-notion") {
       requireValid(
         !workspace &&
           !process.stdout.isTTY &&
           data.journalComplete === true &&
           data.queueComplete === true,
       );
-      console.log(JSON.stringify(await backup(data as Snapshot)));
+      console.log(
+        JSON.stringify(
+          await backup(
+            mode === "export-notion"
+              ? notionSnapshot(data)
+              : (data as Snapshot),
+          ),
+        ),
+      );
     } else {
       requireValid(mode === "restore" && workspace);
       console.log(JSON.stringify(await drill(workspace, data)));
