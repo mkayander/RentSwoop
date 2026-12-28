@@ -11,7 +11,7 @@ Use the current default branch for operational guidance. For work on a specific 
 - **Inspect a listing or review a batch.** Follow the [verification protocol](docs/product/verification.md) and [recovery guide](docs/product/recovery.md). If live status cannot read the queue, follow the [connected view fallback](docs/product/assistant.md#connected-notion-view-fallback). Distinguish an immediate read-only check from a request to enqueue or process reviews. Keep review results separate from listing facts. Leave group summaries to the Worker.
 - **Trace decisions, changes and quality.** Use the [private rental journal](docs/product/rental-journal.md) and its read-back rules. Keep the D1 trial isolated.
 
-- **Check saved rentals and detect gaps.** Follow the [rental checks](docs/product/rental-checks.md) for post-import checks, daily review, garage and route comparisons, and read-only mailbox reconciliation.
+- **Check saved rentals and detect gaps.** Follow the [rental checks](docs/product/rental-checks.md) and [authorized mail recovery](docs/product/mail-recovery.md) for post-import checks, daily review, garage and route comparisons, and read-only mailbox reconciliation.
 
 - **Archive processed rental alerts.** Follow the [Gmail handoff](docs/product/intake-decisions.md#archive-completed-rental-alerts) in the authorized importer. Keep partial digests in Inbox and preserve read state. Never archive during a read-only review.
 - **Trace missing listings or alerts.** Check the [Notion schema](docs/notion.md) and [operations guide](docs/operations.md). Trace the relevant stages from the configured importer through Notion, matching and delivery. Check existing automations before adding jobs or replaying events.
