@@ -255,3 +255,32 @@ test("Basic sign-in, same-origin and failed catalog traversal never leak incompl
   e.ATLAS_KEY = "short";
   expect((await get()).status).toBe(404);
 });
+
+test("the native Worker request accepts cover transport and never follows upstream redirects", async () => {
+  const { rows, get, fetcher } = await setup();
+  Object.assign(rows[0].properties, {
+    URL: { url: "https://www.idealista.com/inmueble/123/" },
+    "Listing ID": { rich_text: [{ plain_text: "idealista:123" }] },
+    "Photo URL": { url: "https://img3.idealista.com/blur/WEB_DETAIL/0/id.jpg" },
+  });
+  const { extras } = await (
+    await get()
+  ).json<{ extras: Record<string, { photo: boolean }> }>();
+  const [key] = Object.keys(extras);
+  expect(extras[key].photo).toBe(true);
+  const path = "/api/atlas/photo/" + key;
+  const bytes = Uint8Array.of(255, 216, 255, 1, 255, 217);
+  let redirect = "";
+  fetcher.mockImplementationOnce(async (input, init) => {
+    redirect = new Request(input, init).redirect;
+    return new Response(bytes, { headers: { "Content-Type": "image/jpeg" } });
+  });
+  const result = await get(path);
+  expect(result.status).toBe(200);
+  expect(redirect).toBe("manual");
+  expect(new Uint8Array(await result.arrayBuffer())).toEqual(bytes);
+  fetcher.mockResolvedValueOnce(
+    Response.redirect("https://example.test/other", 302),
+  );
+  expect((await get(path)).status).toBe(404);
+});
