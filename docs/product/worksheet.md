@@ -95,3 +95,27 @@ The output includes counts and median paired savings percentages by cohort, by o
 - `incomplete` flags a missing pass or a batch with reference-worthy homes but no usable savings comparison. Inspect zero decision counts alongside the medians. The [pilot stop and sample rules](pilot.md#decision-rules) still apply.
 - `assistedMinutes` reports median active minutes per observed RentSwoop batch for entry, enrichment and review. Setup is separate. `dominant` names the largest median or returns null for a tie or no observations.
 - `manualEntryHalved` tests the 50% median reduction in entry and correction minutes per attempted home. It remains null outside the manual cohort, under a safety, setup, miss or comparison hold, or when any entry pair lacks a usable denominator. A positive timing result alone cannot establish source accuracy or authorize a writer.
+
+## Record the evidence for a decision
+
+Create a private version 2 sheet outside the checkout. The template is intentionally incomplete and defaults to synthetic evidence. Keep the same shell open to run the report once the observations are entered.
+
+```bash
+umask 077
+sheet=$(mktemp)
+pnpm --silent decision-pilot --template > "$sheet"
+# Fill in the local file at "$sheet" before continuing.
+pnpm --silent decision-pilot --report "$sheet"
+```
+
+Use the [paired protocol](pilot.md) and the timing fields above. The file accepts anonymous aggregates only, up to 32 KiB. Never include a household ID, provider name, URL or free text.
+
+- Set `evidence` to `observed` only for consenting households with actual observations. Never mix real and simulated batches. Set `representative` true only for an approved representative manual intake format. The tool cannot verify these declarations.
+- Record a disclosure or unintended message as `incident`. Check `inventedCosts` and `falseVerification` separately. Use null for an unknown safety check. Stop immediately for any incident, invented cost or false verification.
+- Copy the attempt object once per household in arrival order, alternating `first` within each cohort. Record `distinct` homes in the ten alerts and `sameBatch` for identical alerts, requirements and reference set across both passes. Keep a failed setup with a null assisted pass. For failed, assisted or slow setups, classify `setupIssue` as `access`, `schema`, `configuration`, `preview`, `other` or `unknown`. Otherwise leave it null.
+- In both passes include preparation and correction in `entry`. Record the correction portion separately in `correction` without adding it twice. Report unique homes surfaced in `surfaced`. Yield divides surfaced reference-worthy homes by all surfaced homes.
+- Count attempted homes with a measured trip in `office` and `beach` or use `"disabled"` for a disabled destination in both passes. Count compatible independent assessments in `score`. An AI range can support a provisional pick but cannot establish a measured trip. Fit cannot establish an external assessment. Record an observed absence as zero. Use null for unmeasured correction time or unknown coverage. An incomplete coverage count leaves the fraction unknown.
+
+Read `next` together with the `gaps` in both cohorts. Setup problems and additional misses call for diagnosis. A drop in review yield calls for inspecting relevance. Synthetic or incomplete evidence cannot justify investment. Only consider a local preview if both cohorts clear the timing threshold, manual entry dominates and its median paired cost falls by at least half. Repeat on fresh batches before generalizing. The writer stays on hold for every result.
+
+Discard private working copies within 24 hours after reconciliation. Follow the [consent and retention rules](pilot.md#decision-rules) for anonymous worksheets.
