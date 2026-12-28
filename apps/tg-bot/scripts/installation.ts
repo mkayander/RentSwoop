@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { validatePolicy } from "./policy.ts";
 import { scanProperties } from "../src/notion-schema.ts";
+import { archiveInstructions } from "./mail-archive.ts";
 import { fields } from "./commands.ts";
 
 export type Profile = {
@@ -21,6 +22,7 @@ export type Profile = {
   areas: string[];
   schedule: string;
   mailFilter: string;
+  archiveProcessedMail?: boolean;
   reviewer: string;
   rights: boolean;
 };
@@ -53,6 +55,7 @@ export function checkProfile(p: Profile) {
           "contacts",
           "monitor",
           "photos",
+          "archiveProcessedMail",
           "queueConfirmed",
         ].includes(k),
     ) ||
@@ -69,7 +72,7 @@ export function checkProfile(p: Profile) {
       (a) => Array.isArray(a) && a.length && a.every(text),
     ) ||
     typeof p.rights !== "boolean" ||
-    ![p.monitor, p.photos, p.queueConfirmed].every(
+    ![p.monitor, p.photos, p.queueConfirmed, p.archiveProcessedMail].every(
       (x) => x === undefined || typeof x === "boolean",
     ) ||
     !p.policy ||
@@ -149,7 +152,8 @@ export function templates(p: Profile, sources: Partial<Record<Role, string>>) {
       role: "mail",
       event: p.mailFilter,
       prompt:
-        "On matching new mail follow docs/product/intake-decisions.md. Require a single authorized importer and deduplicate by message and rental. Never poll or replay.",
+        "On matching new mail follow docs/product/intake-decisions.md. Require a single authorized importer and deduplicate by message and rental. Never poll or replay." +
+        (p.archiveProcessedMail === true ? " " + archiveInstructions : ""),
     },
     {
       ...base,
