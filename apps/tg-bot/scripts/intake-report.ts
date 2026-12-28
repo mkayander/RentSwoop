@@ -33,7 +33,7 @@ type Event = {
   expectedCards?: number;
   cards: Card[];
 };
-type Ledger = {
+export type Ledger = {
   version: 1;
   comparison?: WindowOptions;
   mailComplete: boolean;
@@ -68,7 +68,7 @@ function providerCounts() {
   return { labeled: coverageCounts(), unlabeled: coverageCounts() };
 }
 
-export function intakeReport(data: Ledger) {
+export function reconcileIntake(data: Ledger) {
   check(
     data.version === 1 &&
       typeof data.mailComplete === "boolean" &&
@@ -181,6 +181,7 @@ export function intakeReport(data: Ledger) {
       units.set(alias, unit);
     }
   }
+  const ready = new Set<string>();
   const coverage = coverageCounts();
   const byProvider = new Map<string, ReturnType<typeof providerCounts>>();
   let mentions = 0;
@@ -196,6 +197,25 @@ export function intakeReport(data: Ledger) {
       : expectedCards === undefined
         ? "unknown"
         : "complete";
+    // A label or an empty digest never proves that processing succeeded.
+    // The importer includes verified alternative IDs in the inventory index.
+    if (
+      data.mailComplete &&
+      data.inventoryComplete &&
+      status === "complete" &&
+      cards.size > 0 &&
+      [...cards.values()].every((card) => {
+        const count = card.id
+          ? (inventory.get(provider + ":" + card.id) ?? 0)
+          : 0;
+        if (card.outcome === "rejected") return count <= 1;
+        return (
+          (card.outcome === "imported" || card.outcome === "duplicate") &&
+          count === 1
+        );
+      })
+    )
+      ready.add(key);
     const groups = byProvider.get(provider) ?? providerCounts();
     byProvider.set(provider, groups);
     const group = labeled ? groups.labeled : groups.unlabeled;
@@ -247,7 +267,8 @@ export function intakeReport(data: Ledger) {
     : coverage.unknown || !messages.size
       ? "unknown"
       : "complete";
-  return {
+  const report = {
+    archiveEligible: ready.size,
     ...(data.comparison
       ? {
           comparison: comparePortals(
@@ -289,6 +310,12 @@ export function intakeReport(data: Ledger) {
       p95: n ? times[Math.ceil(n * 0.95) - 1] : null,
     },
   };
+  return { report, ready };
+}
+
+// The public report never includes message keys or card identifiers.
+export function intakeReport(data: Ledger) {
+  return reconcileIntake(data).report;
 }
 if (
   process.argv[1] &&

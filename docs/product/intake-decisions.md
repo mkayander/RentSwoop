@@ -1,6 +1,6 @@
 # Reconcile observed intake
 
-**Hold Gmail integration (#95).** The [prototype](intake.md) has no validated representative format. The synthetic prototype in #10 cannot validate a provider format. The [decision for #11](import-decision.md) is hold. The existing external importer remains the only writer. Require representative parsing evidence, correction time and route and Score coverage before reconsidering cutover. No OAuth, subscriptions or event replay.
+**Hold the native Gmail importer (#95).** The [prototype](intake.md) has no validated representative format. The synthetic prototype in #10 cannot validate a provider format. The [decision for #11](import-decision.md) is hold. The existing external importer remains the only writer. Require representative parsing evidence, correction time and route and Score coverage before reconsidering cutover. No OAuth, subscriptions or event replay.
 
 Use `pnpm intake:report /absolute/private/file.json` on an operator-redacted snapshot. Compare received rental alerts across labeled and unlabeled mail with [complete inventory](reconciliation.md) for the observation window. Include late arrivals with overlap. Use read-only evidence without marking mail read. Check upstream search filters separately because a two-bedroom minimum hides one-bedroom exceptions before intake. This CLI has no network operations or persistence.
 
@@ -56,6 +56,19 @@ Keep the same key, provider, receipt time and original positions on retries. Inc
 Latest decisions count once per message position. Late counts receipts older than a previously processed message in processing order. Repeated mentions across messages remain separate. Unique units require known IDs. Lag pairs the earliest receipt per reconciled unit with its earliest proven successful import, using median and nearest-rank p95 milliseconds. A missing inventory ID is an observation alone. Incomplete inventory leaves absent IDs unknown. Recheck duplicate keys, uncertain writes and missing readbacks manually before any separate recovery decision. Never replay from the report.
 
 Keep only these redacted fields outside Git with owner-only permissions. Never include mail content, real message headers, account links, contact information or credentials. Delete working files on reconciliation or within seven days. Retain anonymous totals only.
+
+## Archive completed rental alerts
+
+The optional `archiveProcessedMail` setting adds a final step to the existing external mail task. The scheduler uses the connected Gmail account. The Worker receives no mailbox credentials. The offline report exposes only the number of eligible messages in `archiveEligible`. No new polling, subscription or Notion schema change is needed.
+
+1. Restrict the input to genuine rental alerts. Exclude newsletters, account mail and unrelated messages in the same thread. Keep an in-memory mapping from the opaque message key to the exact Gmail message ID. Never derive it from a listing ID or conversation.
+2. Require complete mail and inventory reads, a known positive card count and a final outcome at every position. Verify imports and changed terms by reading back the exact Notion identity, URL and intended values. Include corroborated alternative IDs once per matching page in the inventory index. An intentionally rejected card counts. A duplicate needs one confirmed match. A properly saved Pending listing can qualify even while a later property review is pending. A missing, ambiguous or deferred card holds the entire message in Inbox. A previous intake label alone proves nothing.
+3. Resolve the exact user label `🏠 RentSwoop/Обработано` in this account. Create the parent and child if missing and recheck the label ID. Add that ID and remove only `INBOX` in one Gmail message modification. Preserve `UNREAD` and every unrelated label. Never modify a whole thread, delete messages or run a sender-wide archive.
+4. Read the message back even if the response was lost. Skip already completed messages. After a successful read, retry missing changes once. Report uncertain results without replaying Notion writes. On a Gmail outage, finish independent intake work and retry only filing after reconciliation.
+
+For code-based importers, [archiveProcessedAlerts](../../apps/tg-bot/scripts/mail-archive.ts) accepts the validated ledger, private bindings and an authorized connector. Bind `resolveLabel` to an exact user-label lookup with create and recheck, `read` to fresh message metadata and `modify` to Gmail batch_modify_email. The caller owns alert classification and read-back evidence. Keep real IDs out of ledger files and logs. Run `pnpm test --project setup mail-archive.node intake-report.node` to exercise the contract with a fake connector.
+
+Verify the next natural alert against the saved record and Gmail labels. Backfill only on explicit request with evidence of completed processing for each message. To disable filing, unset the option and restore the previous task prompt without changing its triggers. To undo a batch, restore Inbox only for IDs that originally had it and remove only the newly applied label from the affected IDs. Messages remain searchable in All Mail.
 
 ## Compare portal contributions privately
 
