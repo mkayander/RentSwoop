@@ -20,6 +20,7 @@ export type Facts = {
   check?:
     "Pending" | "Verified" | "Blocked" | "Removed" | "Conflict" | "Historical";
   publication?: "active" | "removed" | "unknown";
+  channel?: "mail" | "search";
   fit?: "yes" | "no" | "unknown";
   unit?: string;
 };
@@ -67,6 +68,7 @@ const enums = {
     "Historical",
   ],
   publication: ["active", "removed", "unknown"],
+  channel: ["mail", "search"],
   fit: ["yes", "no", "unknown"],
 };
 function facts(d: Facts) {
@@ -119,7 +121,7 @@ export function asEvent(row: Entry): Ledger["events"][number] {
       (/^[\w-]{1,64}$/.test(d.id) && typeof d.id === "string"),
   );
   requireValid(d.reason !== "cross_post" || !!d.unit);
-  const { provider, received, expectedCards, unit, ...card } = d;
+  const { provider, received, expectedCards, unit: _unit, ...card } = d;
   return {
     key: row.Subject,
     provider,
@@ -127,7 +129,7 @@ export function asEvent(row: Entry): Ledger["events"][number] {
     processed: row.Observed,
     expectedCards,
     labeled: false,
-    cards: [{ ...card, unit: unit?.replace(":", "-") }],
+    cards: [card],
   };
 }
 // Notion renders punctuation as escaped Markdown. Only undo connector escapes
@@ -145,7 +147,7 @@ export function parseRow(input: Entry): Entry {
   ] as const) {
     const value = input[k];
     requireValid(typeof value === "string" && value.length <= 1800);
-    Object.assign(row, { [k]: value.replace(/\\([{}_\[\]*])/g, "$1") });
+    Object.assign(row, { [k]: value.replace(/\\([{}_[\]*])/g, "$1") });
   }
   stamp(row.Observed);
   requireValid(["Review", "Live", "Baseline"].includes(row.Basis));
@@ -233,6 +235,15 @@ export function planDecision(rows: Entry[], row: Entry) {
     (r) => JSON.parse(r.Detail).position === decision.position,
   );
   if (prior?.Detail === next.Detail) return [];
+  // A replay finds the row created by this message. Preserve the import
+  // decision instead of counting the same card as a fresh duplicate.
+  if (
+    prior &&
+    JSON.parse(prior.Detail).outcome === "imported" &&
+    decision.outcome === "duplicate" &&
+    decision.reason === "repeat"
+  )
+    return [];
   requireValid(!prior || prior.Observed < next.Observed);
   return [next];
 }

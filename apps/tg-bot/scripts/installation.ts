@@ -24,6 +24,7 @@ export type Profile = {
   mailFilter: string;
   archiveProcessedMail?: boolean;
   rentalChecks?: boolean;
+  journal?: string;
   reviewer: string;
   rights: boolean;
 };
@@ -58,6 +59,7 @@ export function checkProfile(p: Profile) {
           "photos",
           "archiveProcessedMail",
           "rentalChecks",
+          "journal",
           "queueConfirmed",
         ].includes(k),
     ) ||
@@ -86,10 +88,12 @@ export function checkProfile(p: Profile) {
     Array.isArray(p.policy)
   )
     throw Error("profile");
-  const ids = [p.parent, p.inventory, p.queue, p.contacts].filter(
+  const ids = [p.parent, p.inventory, p.queue, p.contacts, p.journal].filter(
     (x) => x !== undefined,
   );
   if (
+    (p.journal !== undefined &&
+      (p.mode !== "automated" || p.rentalChecks !== true)) ||
     ids.some((x) => !text(x) || !/^[a-f0-9]{32}$/.test(x)) ||
     new Set(ids).size !== ids.length ||
     (!p.parent &&
@@ -162,6 +166,11 @@ export function templates(p: Profile, sources: Partial<Record<Role, string>>) {
         (p.rentalChecks === true
           ? " Follow docs/product/rental-checks.md. Screen recent distinct addresses and hold suspicious clusters and viewing payments before recommending or archiving. Immediately after each successful new listing read-back, use rental:check in intake mode on its public original. Preserve user decisions. Do not stamp Checked on failure or retry imports. Retain private intake decisions for the daily audit."
           : "") +
+        (p.journal
+          ? " Follow docs/product/rental-journal.md in private journal collection://" +
+            p.journal +
+            ". Append and read back a Mail decision per original position and material Home changes before filing. Reconcile lost responses. Defer ambiguous cards and never replay apartment writes."
+          : "") +
         (p.archiveProcessedMail === true ? " " + archiveInstructions : ""),
     },
     {
@@ -172,6 +181,11 @@ export function templates(p: Profile, sources: Partial<Record<Role, string>>) {
         "As sole queue owner follow docs/product/verification.md, claim queued requests first and produce RS2 evidence. Then search selected public operators and areas within policy. Never overwrite listing facts from a review." +
         (p.rentalChecks === true
           ? " Once daily after the queue follow docs/product/rental-checks.md. Use rental:check in daily mode for up to five stale leaders. Compare garage:search offers and network:routes using approved public landmarks only. Keep estimates separate. Run intake:audit read-only over 48 hours including labeled mail with a 30 minute grace period. Carry private state forward and report only new gaps and material changes in the existing report. Never replay imports."
+          : "") +
+        (p.journal
+          ? " Follow docs/product/rental-journal.md in private journal collection://" +
+            p.journal +
+            ". Append supported Home changes, reconcile existing Mail decisions and include journal:quality counts and unknowns in the existing daily summary. Never infer fit from publication."
           : ""),
     },
     ...(p.photos

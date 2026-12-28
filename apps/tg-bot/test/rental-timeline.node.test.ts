@@ -46,7 +46,7 @@ test("a missing fee is not a zero or a price change, and denial does not prove w
   expect(planObservation([a], home(2, { publication: "active" }))).toHaveLength(
     1,
   );
-  expect(() => planObservation([c], b)).toThrow();
+  expect(() => planObservation([c], b)).toThrow(/Invalid/);
 });
 test("explicit withdrawal and reappearance require the same listing or confirmed unit", () => {
   const a = home(1, { publication: "active" }),
@@ -67,5 +67,5 @@ test("explicit withdrawal and reappearance require the same listing or confirmed
       home(4, { publication: "active", unit: a.Subject }, c.Subject),
     ]).events.at(-1)?.kind,
   ).toBe("relisted");
-  expect(() => timeline([a, home(1, { parking: 0 })])).toThrow();
+  expect(() => timeline([a, home(1, { parking: 0 })])).toThrow(/Invalid/);
 });

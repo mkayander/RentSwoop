@@ -45,6 +45,8 @@ The templates action writes private `templates.json`. It never schedules a secon
 1. Subscribe to the selected portals' saved-search emails, confirm subscription and route one matching message through the configured filter. Use a new-mail event. If the client lacks that event, leave mail unsupported. Do not substitute polling or enable the conditional Gmail adapter.
    To enable [rental checks and daily mail reconciliation](product/rental-checks.md), set `"rentalChecks": true` in the automated profile. The default is off. Update the existing mail and review tasks together. Confirm access to the private ledger and read-only mailbox scan first. Public route comparisons require separate landmark approval.
 
+   For durable history, bind the [private journal](product/rental-journal.md) to both existing roles using the optional `journal` data source ID. It requires the rental checks option.
+
    For automatic filing, select the archive option in automated setup or set `"archiveProcessedMail": true` in the private profile. The default is off. Regenerate the templates and update the existing mail task with its original event filters and permissions for label management and message modification. Check for conflicting instructions in any existing recovery task. Keep review and photo tasks read-only in Gmail. Follow the [Gmail handoff](product/intake-decisions.md#archive-completed-rental-alerts) to verify or roll back the change.
 
 2. Assign one queue owner and schedule review and public search in the selected zone. Confirm private source access and the [RS2 contract](product/verification.md) first. Check pagination and terminal state against actual run history. Do not trigger a batch as a test.

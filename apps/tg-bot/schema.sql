@@ -77,7 +77,6 @@ CREATE INDEX IF NOT EXISTS catalog_watermark ON catalog_events(workspace,seq);
 CREATE TABLE IF NOT EXISTS verification_submission (
  id INTEGER PRIMARY KEY CHECK(id=1), retry_at INTEGER NOT NULL, busy_until INTEGER NOT NULL
 );
--- Optional isolated journal. No changes to the production catalog or claims.
 CREATE TABLE IF NOT EXISTS rental_journal (
   workspace TEXT NOT NULL,
   event TEXT NOT NULL,

@@ -28,10 +28,12 @@ test("read back an interrupted import before retrying and reject conflicting ide
   };
   await expect(record(store, [row])).rejects.toThrow("lost");
   expect(await record(store, [row])).toEqual({ added: 0, verified: 1 });
-  await expect(record(store, [{ ...row, Basis: "Live" }])).rejects.toThrow();
+  await expect(record(store, [{ ...row, Basis: "Live" }])).rejects.toThrow(
+    /Invalid/,
+  );
   await expect(
     record({ ...store, read: async () => ({ complete: false, rows }) }, [row]),
-  ).rejects.toThrow();
+  ).rejects.toThrow(/Invalid/);
   await expect(
     record(
       {
@@ -41,7 +43,7 @@ test("read back an interrupted import before retrying and reject conflicting ide
       },
       [row],
     ),
-  ).rejects.toThrow();
+  ).rejects.toThrow(/Invalid/);
   expect(rows).toHaveLength(1);
 });
 test("reject private fields, invalid positions and keys, decode connector escapes", () => {
@@ -59,9 +61,9 @@ test("reject private fields, invalid positions and keys, decode connector escape
           Detail: JSON.stringify({ ...JSON.parse(row.Detail), ...patch }),
         },
       ]),
-    ).toThrow();
+    ).toThrow(/Invalid/);
   }
-  expect(() => ordered([{ ...row, Event: "fake" }])).toThrow();
+  expect(() => ordered([{ ...row, Event: "fake" }])).toThrow(/Invalid/);
   expect(
     ordered([
       {
@@ -85,5 +87,5 @@ test("an identical card on a later retry is a no-op, a changed identity needs re
       ...next,
       Detail: next.Detail.replace('"id":"1"', '"id":"2"'),
     }),
-  ).toThrow();
+  ).toThrow(/Invalid/);
 });
