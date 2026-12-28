@@ -88,3 +88,8 @@ CREATE TABLE IF NOT EXISTS rental_journal (
   PRIMARY KEY (workspace, event)
 );
 CREATE INDEX IF NOT EXISTS rental_journal_history ON rental_journal (workspace, kind, subject, observed);
+CREATE TABLE IF NOT EXISTS rental_backups (
+ workspace TEXT NOT NULL, revision INTEGER NOT NULL,
+ created INTEGER NOT NULL, digest TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)),
+ PRIMARY KEY(workspace,revision)
+);

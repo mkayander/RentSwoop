@@ -1,3 +1,4 @@
+import { savedResult } from "./operations-sync.ts";
 import { priorityNotes } from "./priority.ts";
 import { newMetrics, trackSend, type ScanMetrics } from "./metrics.ts";
 import { cleanReview } from "@rentswoop/housing/evidence";
@@ -235,14 +236,20 @@ export async function results(e: Env, batch: string, index: number) {
     .all<Entry>();
   const entry = rows[index];
   if (!entry) return { text: unavailable, count: 0 };
-  const record = (await lookup(e, [entry])).get(key(entry));
   const state = entry.terminal as State;
+  const saved = await savedResult(e, key(entry), entry.listing, state);
+  const record =
+    saved === undefined
+      ? (await lookup(e, [entry])).get(key(entry))
+      : undefined;
   const detail =
-    record?.State.select?.name === state
-      ? plain(record.Result?.rich_text ?? [])
-          .trim()
-          .slice(0, 2000)
-      : "";
+    saved !== undefined
+      ? saved.trim().slice(0, 2000)
+      : record?.State.select?.name === state
+        ? plain(record.Result?.rich_text ?? [])
+            .trim()
+            .slice(0, 2000)
+        : "";
   const { body, sources } = reviewSources(cleanReview(detail), entry.listing);
   return {
     sources: body && sources.length ? sources : undefined,
