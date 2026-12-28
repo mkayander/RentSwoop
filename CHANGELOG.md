@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.23.0](https://github.com/mkayander/RentSwoop/compare/v1.22.0...v1.23.0) (2026-12-28)
+
+
+### Features
+
+* **housing:** persist intake decisions, rental changes and search quality ([#175](https://github.com/mkayander/RentSwoop/issues/175)) ([98b0484](https://github.com/mkayander/RentSwoop/commit/98b0484bf495d70d57e71531acb574336c94a5b0)), refs [#172](https://github.com/mkayander/RentSwoop/issues/172) [#173](https://github.com/mkayander/RentSwoop/issues/173) [#174](https://github.com/mkayander/RentSwoop/issues/174)
+* **worker:** recover missed mail and persist operational history in D1 ([#181](https://github.com/mkayander/RentSwoop/issues/181)) ([3692d66](https://github.com/mkayander/RentSwoop/commit/3692d660750c1e1e65bb7cf08998955df942ff7c)), refs [#177](https://github.com/mkayander/RentSwoop/issues/177) [#178](https://github.com/mkayander/RentSwoop/issues/178) [#179](https://github.com/mkayander/RentSwoop/issues/179) [#180](https://github.com/mkayander/RentSwoop/issues/180)
+
 ## [1.22.0](https://github.com/mkayander/RentSwoop/compare/v1.21.0...v1.22.0) (2026-12-28)
 
 
