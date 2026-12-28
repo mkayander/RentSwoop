@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { getPlatformProxy } from "wrangler";
 import { journalStore } from "./journal-store.ts";
 import { ordered, record, requireValid, type Entry } from "./rental-journal.ts";
@@ -34,5 +34,19 @@ export async function rehearse(input: Entry[]) {
     return { local: true, first, replay, isolated: true };
   } finally {
     await runtime.dispose();
+  }
+}
+if (import.meta.main) {
+  try {
+    const args = process.argv.slice(2);
+    requireValid(args.length === 0 && !process.stdin.isTTY);
+    const input = readFileSync(0, "utf8");
+    requireValid(Buffer.byteLength(input) <= 16 * 1024 * 1024);
+    console.log(JSON.stringify(await rehearse(JSON.parse(input).rows)));
+  } catch {
+    console.error(
+      "Local journal rehearsal failed. Verify the private export and local runtime.",
+    );
+    process.exitCode = 1;
   }
 }

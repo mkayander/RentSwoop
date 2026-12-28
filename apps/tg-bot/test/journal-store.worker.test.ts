@@ -4,11 +4,7 @@ import { journalStore } from "../scripts/journal-store.ts";
 import migration from "../migrations/0005_rental_journal.sql?raw";
 const db = (env as { DB: D1Database }).DB;
 test("isolated D1 journal survives pagination, restart, duplicate writes and a repeated migration", async () => {
-  const sql = migration
-    .replace(/^--.*$/gm, "")
-    .replace(/\s+/g, " ")
-    .replaceAll("; ", ";\n")
-    .trim();
+  const sql = migration.replace(/\s+/g, " ").replaceAll("; ", ";\n").trim();
   await db.exec(sql);
   const store = journalStore(db, "alpha");
   const Observed = "2026-01-01T00:00:00.000Z";

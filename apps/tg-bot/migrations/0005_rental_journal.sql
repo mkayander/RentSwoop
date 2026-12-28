@@ -1,4 +1,3 @@
--- Optional isolated journal. No changes to the production catalog or claims.
 CREATE TABLE IF NOT EXISTS rental_journal (
   workspace TEXT NOT NULL,
   event TEXT NOT NULL,

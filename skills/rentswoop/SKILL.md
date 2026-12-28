@@ -21,6 +21,8 @@ Report Queued and Working separately from terminal states and from Pending or Bl
 
 ## Choose operations
 
+- For configured durable journals, history or quality metrics use `docs/product/rental-journal.md`. Keep historical reconciliation separate from live attempts and preserve existing writer ownership.
+
 - For enabled post-import checks, shortlist refreshes, garage searches, routes and intake audits follow `docs/product/rental-checks.md`. Keep private observations separate from measured facts.
 
 - **Promising alerts** or “Какие варианты стоит посмотреть раньше?” Use `pnpm assistant promising --live` for incremental counts. Private details require one exact ID. See docs/product/promising.md for cutoff, floor, cap and `--workspace-exception`. Distinguish provisional Fit from alert eligibility and delivery. A two-bedroom upstream filter hides exceptions.
