@@ -165,7 +165,7 @@ test("private photo endpoint requires authenticated refresh, exact opaque key an
     expect(upstream).toHaveBeenCalledWith(
       photo,
       expect.objectContaining({
-        redirect: "error",
+        redirect: "manual",
         headers: { Accept: "image/jpeg" },
       }),
     );

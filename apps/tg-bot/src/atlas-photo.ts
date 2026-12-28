@@ -27,7 +27,7 @@ export async function atlasPhoto(row: Apartment) {
 const maxBytes = 2 * 1024 * 1024;
 async function jpeg(url: string) {
   const response = await fetch(url, {
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(6000),
     headers: { Accept: "image/jpeg" },
   });
