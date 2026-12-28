@@ -4,7 +4,7 @@ The paired owner can ask for a second look at Pending, Blocked and incomplete Ve
 
 ## Button navigation
 
-Use **🏠 Menu / 🏠 Меню** on a new alert or review summary. The bot opens a separate dashboard so the original card and its rating buttons stay usable. You can also open the dashboard from Telegram’s command list with **/status**.
+Use **🏠 Menu / 🏠 Меню** on a new alert or review summary. The bot opens [Today / Сегодня](owner-decisions.md) separately, keeping the original card and its rating buttons usable. Tap **More / Ещё** for the dashboard or use **/status** directly.
 
 - **⭐ Rate homes / ⭐ Оценить** opens unrated picks. Tap a star to save a real preference. Use **Skip / Next** to move on without a vote or **Refresh** to recalculate progress after rating. Three stars are neutral. Two likes (4–5) and two dislikes (1–2) enable similarity learning.
 - **🔎 Follow-ups / 🔎 Что уточнить** lists five priorities per page. Tap a number to inspect a home and return to the list from its card. Browsing never queues a request.
@@ -12,7 +12,7 @@ Use **🏠 Menu / 🏠 Меню** on a new alert or review summary. The bot open
 - Browse **Pending** or **Blocked** with the arrows. Tap **Verify** for the current listing or use **Verify all** from the menu and confirm the batch.
 - **Track review** shows progress for the batch you just requested. Tap **Refresh** to check again. When complete, the same button opens that batch’s results.
 - **Results** opens the latest completed review. **Review history** lets you choose any completed batch by time and browse its individual results without entering an ID.
-- Use **Help** for instructions and **Refresh** for current counts. The home button returns to the dashboard. After 24 hours, tapping an expired action reopens the dashboard without submitting the old request.
+- Use **Help** for instructions and **Refresh** for current counts. More returns to the dashboard. After 24 hours, tapping an expired action reopens the dashboard without submitting the old request.
 
 ## Photos and links
 

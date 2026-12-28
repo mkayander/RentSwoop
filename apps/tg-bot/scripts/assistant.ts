@@ -1,9 +1,12 @@
 import {
+  decisionGaps,
   tripCoverage,
   verificationPlan,
   reviewerBrief,
   type ReviewHold,
 } from "@rentswoop/housing/planner";
+import { inspectSchema } from "./location.ts";
+import { listingOrigin } from "@rentswoop/housing/location";
 import { planningInputs } from "../src/priority.ts";
 import { compareScenario, renderScenario } from "@rentswoop/housing/scenario";
 import { daily } from "@rentswoop/housing/daily";
@@ -95,7 +98,7 @@ class DiagnosticFailure extends Error {}
 const fallback =
   "For a read-only check, use the connected Notion view in docs/product/assistant.md.";
 
-function liveProfile(): Profile {
+export function liveProfile(): Profile {
   try {
     const profile: Profile = JSON.parse(
       readFileSync("wrangler.live.json", "utf8"),
@@ -165,6 +168,7 @@ export async function assistant(args: string[], now = Date.now()) {
       history: { type: "string" },
       "first-run": { type: "boolean" },
       start: { type: "string" },
+      "missing-destination": { type: "string", multiple: true },
       "next-review": { type: "string" },
       "reviews-since": { type: "string" },
     },
@@ -228,6 +232,13 @@ export async function assistant(args: string[], now = Date.now()) {
       new Date(reviewsSince).toISOString() !== checkpoint)
   )
     throw Error("Use live status or doctor with a past UTC ISO timestamp");
+  const missingDestinations = values["missing-destination"] ?? [];
+  if (
+    missingDestinations.length &&
+    (mode !== "verify" ||
+      missingDestinations.some((k) => !["office", "beach"].includes(k)))
+  )
+    throw Error("Select an enabled destination for verify");
   const next = values["next-review"];
   const deadline = next === undefined ? now + day : Date.parse(next);
   if (
@@ -342,6 +353,17 @@ export async function assistant(args: string[], now = Date.now()) {
           throw Error("Invalid evidence file");
         snapshot = JSON.parse(readFileSync(values.file, "utf8"));
       }
+    } else if (
+      mode === "status" &&
+      values.file &&
+      values.details &&
+      !ids.length &&
+      !values.query
+    ) {
+      const file = statSync(values.file);
+      if (!file.isFile() || file.size > 16 * 1024 * 1024)
+        throw Error("Invalid previous report");
+      snapshot = JSON.parse(readFileSync(values.file, "utf8"));
     } else if (values.file !== undefined)
       throw Error("Unexpected evidence file");
     const run = split
@@ -352,6 +374,7 @@ export async function assistant(args: string[], now = Date.now()) {
     stage = "Notion credentials";
     const source = values.live
       ? {
+          SEARCH_POLICY: policy,
           NOTION_SOURCE: profile.NOTION_SOURCE,
           RATING_PROPERTY: rating,
           VERIFICATION_SOURCE:
@@ -364,21 +387,38 @@ export async function assistant(args: string[], now = Date.now()) {
     if (source && !source.NOTION) throw Error("Missing token");
     stage = "Notion inventory";
     let incomplete = false;
+    let inventoryFailure = "";
+    const diagnose = mode === "doctor" || mode === "promising";
+    let schema: Awaited<ReturnType<typeof inspectSchema>> | undefined;
     const rows = source
       ? await apartments(
           source,
           false,
           true,
-          mode === "verify" && !policy.workspaceException
+          ["verify", "status"].includes(mode)
             ? "optional"
-            : mode === "promising" || policy.workspaceException,
-        ).catch((error) => {
-          if (
-            !checked &&
-            mode !== "promising" &&
-            mode !== "recheck" &&
-            mode !== "verify"
-          )
+            : diagnose || policy.workspaceException,
+        ).catch(async (error: unknown) => {
+          if (diagnose) {
+            const message = error instanceof Error ? error.message : "";
+            if (message === "HTTP 400")
+              schema = await inspectSchema(source).catch(() => undefined);
+            inventoryFailure =
+              error instanceof IncompleteInventory
+                ? "pagination"
+                : /^HTTP (401|403|404)$/.test(message)
+                  ? "access_denied"
+                  : message === "HTTP 400"
+                    ? schema && schema.housing !== "ok"
+                      ? "housing_" + schema.housing
+                      : "query_rejected"
+                    : "read_failed";
+            if (mode === "doctor" && inventoryFailure === "read_failed")
+              throw new DiagnosticFailure(
+                "Unable to check Notion inventory. Retry later and verify source permissions.",
+              );
+          }
+          if (!checked && !diagnose && mode !== "recheck" && mode !== "verify")
             throw error;
           incomplete = true;
           return [];
@@ -407,6 +447,13 @@ export async function assistant(args: string[], now = Date.now()) {
           ],
         };
       }
+    if (diagnose && source && !incomplete) {
+      schema = await inspectSchema(source).catch(() => undefined);
+      if (schema && schema.housing !== "ok") {
+        incomplete = true;
+        inventoryFailure = "housing_" + schema.housing;
+      }
+    }
     stage = "verification queue";
     const evidence =
       source && !incomplete && mode !== "preview"
@@ -452,6 +499,10 @@ export async function assistant(args: string[], now = Date.now()) {
       comparison?.ranked ?? rank(rows, policy, now, rating, evidence?.reviews);
     if (
       !incomplete &&
+      !(
+        mode === "promising" &&
+        ranked.some((x) => x.id === ids[0] && x.blockers.includes("duplicate"))
+      ) &&
       ids.some((id) => ranked.filter((x) => x.id === id).length !== 1)
     )
       throw Error("Missing or ambiguous selection");
@@ -460,6 +511,67 @@ export async function assistant(args: string[], now = Date.now()) {
     const start = values.start ?? profile.START;
     const cutoff = start ? scanCutoff(start, now) : undefined;
     const since = cutoff ?? now - 7 * day;
+    const ambiguous = ranked.filter(
+      (x) =>
+        x.blockers.includes("duplicate") ||
+        x.blockers.includes("invalid_identity"),
+    ).length;
+    const validation = evidence?.validation?.reasons;
+    const reason =
+      inventoryFailure ||
+      (evidence?.status === "unavailable"
+        ? evidence.failure
+        : ambiguous || validation?.identity
+          ? "ambiguous_identity"
+          : validation?.source
+            ? "review_source"
+            : validation?.terms
+              ? "review_terms"
+              : evidence?.invalid
+                ? "invalid_review"
+                : cutoff === undefined
+                  ? "unknown_cutoff"
+                  : "ok");
+    const repairs: Record<string, string> = {
+      housing_missing:
+        "Run the optional audit and upgrade in docs/product/location.md.",
+      housing_wrong_type:
+        "Preserve existing data and restore Housing facts as rich_text per docs/notion.md.",
+      access_denied: "Check sharing and integration access for this source.",
+      query_rejected:
+        "Verify query properties and rating column in docs/notion.md. Do not assume a missing column.",
+      pagination:
+        "Retry the complete read. Check source and pagination if repeated.",
+      ambiguous_identity:
+        "Resolve duplicate or reassigned page and listing keys before retrying.",
+      queue_source: "Verify the distinct VERIFICATION_SOURCE and sharing.",
+      review_source:
+        "Correct the RS2 primary source in docs/product/verification.md.",
+      review_terms:
+        "Reconcile RS2 terms with the original rental per docs/product/verification.md.",
+      invalid_review:
+        "Repair rejected queue records per docs/product/verification.md.",
+      unknown_cutoff:
+        "Confirm the original START date. Use --start YYYY-MM-DD for a private preview.",
+      ok: "Review potential matches separately from receipts.",
+    };
+    const diagnosis = {
+      stage: incomplete
+        ? "inventory"
+        : evidence?.status === "unavailable"
+          ? "queue"
+          : ambiguous || evidence?.invalid
+            ? "validation"
+            : cutoff === undefined
+              ? "setup"
+              : "complete",
+      reason,
+      next: repairs[reason] ?? "Retry later and keep delivery on hold.",
+      schema: schema ?? "unchecked",
+      queue: incomplete ? "not_attempted" : (evidence?.status ?? "fixture"),
+      validation,
+      ambiguous: incomplete ? undefined : ambiguous,
+    };
     const complete =
       !incomplete &&
       (!source || (evidence?.status === "ok" && !evidence.invalid));
@@ -469,9 +581,10 @@ export async function assistant(args: string[], now = Date.now()) {
         : [];
     const additional = decisions.filter((d) => d.status === "eligible");
     const selectedTrial = additional.slice(0, options.cap);
-    const detail = values.details
-      ? decisions.find((d) => d.x.id === ids[0])
-      : undefined;
+    const detail =
+      values.details && ranked.filter((x) => x.id === ids[0]).length === 1
+        ? decisions.find((d) => d.x.id === ids[0])
+        : undefined;
     const candidates =
       mode === "status" && evidence
         ? rows.filter((row) => alertFor(row, since, policy))
@@ -511,6 +624,7 @@ export async function assistant(args: string[], now = Date.now()) {
       mode === "verify"
         ? verificationPlan(ranked, policy, {
             ...inputs,
+            missingDestinations,
             holds,
             complete:
               reviewCoverage &&
@@ -541,7 +655,8 @@ export async function assistant(args: string[], now = Date.now()) {
       mode === "doctor" && source
         ? {
             configuration: "ok",
-            notion: "ok",
+            notion: incomplete ? "incomplete" : "ok",
+            diagnosis,
             telegram: await telegramHealth(),
             d1: databaseHealth(),
           }
@@ -609,20 +724,33 @@ export async function assistant(args: string[], now = Date.now()) {
               setupKnown: cutoff !== undefined,
               policy,
               options,
+              diagnosis,
+              privateFailure:
+                values.details &&
+                ids.length === 1 &&
+                detail?.x.review?.rejection
+                  ? { listing: detail.x.id, reason: detail.x.review.rejection }
+                  : undefined,
               inventory: incomplete ? "incomplete" : "complete",
-              safety: source
-                ? evidence?.status === "ok"
-                  ? evidence.invalid
-                    ? "invalid"
-                    : "complete"
-                  : "unavailable"
-                : "fixture",
+              safety: incomplete
+                ? "not_attempted"
+                : source
+                  ? evidence?.status === "ok"
+                    ? evidence.invalid
+                      ? "invalid"
+                      : "complete"
+                    : "unavailable"
+                  : "fixture",
               assessment:
-                !complete || !source || !cutoff || !additional.length
+                !complete ||
+                ambiguous ||
+                !source ||
+                cutoff === undefined ||
+                !additional.length
                   ? "hold"
                   : "evaluate",
               delivery: "unknown",
-              ...(incomplete
+              ...(!complete
                 ? {}
                 : {
                     homes: decisions.length,
@@ -691,6 +819,18 @@ export async function assistant(args: string[], now = Date.now()) {
             invalid: evidence.status === "ok" ? evidence.invalid : null,
           }
         : undefined,
+      decisionGaps:
+        mode === "status" && !ids.length && !values.query
+          ? decisionGaps(
+              matches,
+              policy,
+              now,
+              reviewCoverage,
+              !!values.details,
+              snapshot,
+              evidence?.status === "ok" ? evidence.providerStops : undefined,
+            )
+          : undefined,
       coverage: stats,
       verified: verified && {
         ...verified.summary,
@@ -723,6 +863,20 @@ export async function assistant(args: string[], now = Date.now()) {
               estimatesRequested: counts(
                 checks.flatMap((item) => item.estimates.destinations),
               ),
+              abstentionReasons: plan.complete
+                ? counts(
+                    checks.flatMap((item) =>
+                      item.estimates.abstain.map((k) =>
+                        missingDestinations.includes(k)
+                          ? "missing_destination"
+                          : listingOrigin(
+                              matches.find((x) => x.id === item.listing)!.row,
+                              now,
+                            ).reason,
+                      ),
+                    ),
+                  )
+                : null,
               abstentions: counts(
                 checks.flatMap((item) => item.estimates.abstain),
               ),

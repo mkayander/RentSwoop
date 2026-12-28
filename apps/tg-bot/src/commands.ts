@@ -1,4 +1,13 @@
 import {
+  decisions,
+  describe,
+  history as decisionHistory,
+  recordDecision,
+  reasons,
+  digest,
+  homeKey,
+} from "./decisions.ts";
+import {
   compareScenario,
   scenarioOptions,
   renderScenario,
@@ -59,15 +68,6 @@ async function fingerprint(leads: Pick<Lead, "page" | "listing">[]) {
   return digest(data);
 }
 
-async function digest(data: string) {
-  return Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data)),
-    ).slice(0, 12),
-    (b) => b.toString(16).padStart(2, "0"),
-  ).join("");
-}
-
 async function screen(
   e: Env,
   action: string,
@@ -77,7 +77,7 @@ async function screen(
   const policy = e.SEARCH_POLICY ?? defaultPolicy;
   const t = (en: string, ru: string) => (policy.language === "ru" ? ru : en);
   const now = Date.now();
-  const label = t("🏠 Menu", "🏠 Меню");
+  const label = t("More", "Ещё");
   const home = [[btn(label, "status")]];
   if (action === "scans")
     return {
@@ -114,12 +114,13 @@ async function screen(
       btn(t("Verified alerts", "Проверенные"), "verified"),
     ],
     dailyButtons,
+    [btn(t("My decisions", "Мои решения"), "decisions")],
     rankingButtons,
     decisionButtons,
     [history, btn(t("Help", "Помощь"), "help")],
     [
       btn(t("Refresh", "Обновить"), "status"),
-      btn(t("Scan health", "Состояние сканирования"), "scans"),
+      btn(t("Scan health", "Сканирование"), "scans"),
     ],
   ];
   const info = (text: string) => ({ text, keys: home });
@@ -142,7 +143,7 @@ async function screen(
           "RentSwoop · Help\nBrowse Pending or Blocked and tap Verify on a listing. Verify all previews a batch before you confirm. Results opens the latest review. Use Review history for older batches.\n\nReviews run on schedule and leave listings unchanged.",
           "RentSwoop · Помощь\nОткройте «Ожидают» или «Нет доступа» и нажмите «Проверить» на карточке. «Проверить все» покажет количество до подтверждения. «Результаты» откроют последнюю проверку, «История проверок» — предыдущие.\n\nПроверка по расписанию. Данные квартир не меняются.",
         ) +
-        "\n\n/status · /scans · /pending · /blocked · /verify · /results · /help\n/pick · /compare · /recommend",
+        "\n\n/today · /compare · /scenario · /more\n/status · /scans · /pending · /blocked · /verify · /results · /help\n/pick · /compare · /recommend",
       keys: [
         ...menu.slice(0, 2),
         dailyButtons,
@@ -293,6 +294,9 @@ async function screen(
   }
   const ranking = [
     "today",
+    "saved",
+    "passed",
+    "decisions",
     "focus",
     "follow",
     "pick",
@@ -329,6 +333,76 @@ async function screen(
         ? await loadEvidence(e, active, now)
         : undefined;
     const ranked = await rankedInventory(e, active, policy, now, snapshot);
+    const all = shortlist(ranked);
+    const log = await decisions(e);
+    const byItem = new Map(
+      await Promise.all(
+        all.map(async (item) => {
+          const page = item.row.id.replaceAll("-", "").toLowerCase();
+          const token = await fingerprint([{ page, listing: item.id }]);
+          const key = await homeKey(e, token);
+          return [
+            item,
+            { item, page, token, key, entry: log?.get(key) },
+          ] as const;
+        }),
+      ),
+    );
+    const passed = new Set(
+      all.filter((item) => byItem.get(item)?.entry?.choice === "pass"),
+    );
+    const showDecisions = btn(t("My decisions", "Мои решения"), "decisions");
+    const firstLevel = [
+      [
+        btn(t("📌 Today", "📌 Сегодня"), "today"),
+        btn(t("Compare", "Сравнить"), "compare"),
+      ],
+      [whatIfButton, home[0][0]],
+    ];
+    if (view === "decisions") {
+      if (!log)
+        return info(
+          t(
+            "Decision storage needs an update.",
+            "Хранилище решений требует обновления.",
+          ),
+        );
+      const current = all.flatMap((item) => {
+        const entry = byItem.get(item)?.entry;
+        return entry && entry.choice !== "undo" ? [entry] : [];
+      });
+      return {
+        text: [
+          t(
+            "My decisions · eligible homes",
+            "Мои решения · подходящие варианты",
+          ),
+          t("Decided ", "Решено ") +
+            current.length +
+            " · " +
+            t("Undecided ", "Без решения ") +
+            (all.length - current.length),
+          t("Pursue ", "Рассмотреть ") +
+            (current.length - passed.size) +
+            " · " +
+            t("Pass ", "Пропустить ") +
+            passed.size,
+          ...Object.entries(reasons).map(
+            ([k, [en, ru]]) =>
+              t(en, ru) + " · " + current.filter((x) => x.reason === k).length,
+          ),
+          t(
+            "Intent only. Contact and visits are not tracked.",
+            "Это только намерения. Контакты и просмотры не отслеживаются.",
+          ),
+        ].join("\n"),
+        keys: [
+          [btn(t("Browse all picks", "Все варианты"), "saved")],
+          ...firstLevel,
+        ],
+      };
+    }
+    const visible = all.filter((item) => !passed.has(item));
     if (view === "today") {
       const brief = daily(
         ranked,
@@ -339,41 +413,57 @@ async function screen(
           : snapshot?.invalid
             ? "partial"
             : "ok",
+        passed,
       );
-      const buttons = await Promise.all(
-        shortlist(ranked)
-          .slice(0, 3)
-          .map(async (item, index) => {
-            const page = item.row.id.replaceAll("-", "").toLowerCase();
-            const token = await fingerprint([{ page, listing: item.id }]);
-            return btn("#" + (index + 1), "focus:" + index + ":focus:" + token);
-          }),
-      );
+      const buttons = visible
+        .slice(0, 3)
+        .map((item, i) =>
+          btn(
+            "#" +
+              (i + 1) +
+              (byItem.get(item)?.entry?.choice === "pursue" ? " ✓" : ""),
+            "focus:" + i + ":focus:" + byItem.get(item)!.token,
+          ),
+        );
       return {
         text: brief.text,
         keys: [
           ...(buttons.length ? [buttons] : []),
+          ...firstLevel,
           [
             btn(t("Priority checks", "Что проверить"), "priority"),
-            whatIfButton,
+            showDecisions,
           ],
-          [btn(t("Refresh", "Обновить"), "today"), home[0][0]],
+          ...(passed.size
+            ? [
+                [
+                  btn(
+                    t("Show passed · ", "Пропущено · ") + passed.size,
+                    "passed:0:passed:" + byItem.get([...passed][0])!.token,
+                  ),
+                ],
+              ]
+            : []),
         ],
       };
     }
     const deck = context === "deck";
     const checking = context === "checks" || context === "check";
     const choices = focused
-      ? shortlist(ranked).slice(0, 3)
-      : checking
-        ? followUps(ranked)
-        : deck
-          ? shortlist(ranked).filter(
-              (x) =>
-                x.rating === null &&
-                /^[a-f0-9]{32}$/i.test(x.row.id.replaceAll("-", "")),
-            )
-          : shortlist(ranked).slice(0, 5);
+      ? visible.slice(0, 3)
+      : context === "passed"
+        ? [...passed]
+        : context === "saved"
+          ? all
+          : checking
+            ? followUps(ranked)
+            : deck
+              ? shortlist(ranked).filter(
+                  (x) =>
+                    x.rating === null &&
+                    /^[a-f0-9]{32}$/i.test(x.row.id.replaceAll("-", "")),
+                )
+              : shortlist(ranked).slice(0, 5);
     const progressText = () => {
       const { liked, disliked, ready } = feedbackProgress(ranked);
       return [
@@ -416,16 +506,7 @@ async function screen(
         ),
       );
     const keys: Button[][] = [];
-    const items = await Promise.all(
-      choices.map(async (item) => {
-        const page = item.row.id.replaceAll("-", "").toLowerCase();
-        return {
-          item,
-          page,
-          token: await fingerprint([{ page, listing: item.id }]),
-        };
-      }),
-    );
+    const items = choices.map((item) => byItem.get(item)!);
     if (view === "checks") {
       const pages = Math.ceil(choices.length / 5);
       const current = Math.min(Number(at ?? 0), pages - 1);
@@ -467,6 +548,8 @@ async function screen(
         keys: [dailyButtons, decisionButtons, rankingButtons, home[0]],
       };
     const { item, page, token } = items[i];
+    const owner = items[i];
+    const entry = owner.entry;
     const source = detail
       ? origin
       : view === "recommend" && i > 0
@@ -492,13 +575,37 @@ async function screen(
       if (view !== "evidence" && review.body)
         tools.push(btn(t("Evidence", "Проверка"), "evidence" + target));
       if (tools.length) keys.push(tools);
-      if (focused && !detail && questions(item).length)
+      if (!detail && questions(item).length)
         keys.push([btn(t("Follow-up", "Что уточнить"), "follow" + target)]);
       if (
         !deck &&
         singleReview(active, { page }, shortlist(ranked), since, now)
       )
         keys.push([reviewButton(page, token)]);
+      if (log && !detail) {
+        const decide = (label: string, op: string) =>
+          btn(
+            label,
+            "d:" +
+              owner.key +
+              ":" +
+              (entry?.revision ?? 0).toString(36) +
+              ":" +
+              op,
+          );
+        keys.push([
+          decide(t("Pursue", "Рассмотреть"), "pursue"),
+          decide(t("Pass", "Пропустить"), "pass"),
+        ]);
+        if (entry && entry.choice !== "undo") {
+          const options = Object.entries(reasons).map(([op, [en, ru]]) =>
+            decide(t(en, ru), op),
+          );
+          for (let n = 0; n < options.length; n += 2)
+            keys.push(options.slice(n, n + 2));
+          keys.push([decide(t("Undo", "Отменить"), "undo"), showDecisions]);
+        }
+      }
       keys.push(
         [1, 2, 3, 4, 5].map((n) =>
           btn(
@@ -541,15 +648,54 @@ async function screen(
         btn(t("← Follow-ups", "← Что уточнить"), "checks:" + Math.floor(i / 5)),
         home[0][0],
       ]);
-    else keys.push(navigation("pick:", i, choices.length, label));
+    else if (context === "saved" || context === "passed") {
+      const move = (n: number) =>
+        btn(
+          n < i ? "←" : "→",
+          context + ":" + n + ":" + context + ":" + items[n].token,
+        );
+      keys.push([
+        ...(i ? [move(i - 1)] : []),
+        dailyButtons[0],
+        ...(i + 1 < items.length ? [move(i + 1)] : []),
+      ]);
+    } else keys.push(navigation("pick:", i, choices.length, label));
     keys.push(rankingButtons);
-    const text =
+    let text =
       view === "evidence"
         ? t("🔎 Latest review", "🔎 Последняя проверка") +
           "\n" +
           (review.body.slice(0, 3500) ||
             t("Evidence unavailable.", "Данные недоступны."))
         : rankingText(choices, detail ? view : source, i, policy.language);
+    if (view === "why" && entry) {
+      const previous = await decisionHistory(e, owner.key);
+      text +=
+        "\n\n" +
+        t("Recent decisions", "Последние решения") +
+        "\n" +
+        previous
+          .map(
+            (x) =>
+              new Date(x.created).toISOString().slice(0, 16).replace("T", " ") +
+              " UTC · " +
+              describe(x, policy.language === "ru"),
+          )
+          .join("\n");
+    }
+    if (entry && !detail) {
+      text +=
+        "\n\n" +
+        t("Your decision · ", "Ваше решение · ") +
+        describe(entry, policy.language === "ru");
+      if (entry.choice !== "undo")
+        text +=
+          "\n" +
+          t(
+            "Optional reason below. No contact made.",
+            "Причина по желанию. Сообщения владельцу не отправлялись.",
+          );
+    }
     return {
       text:
         view === "deck"
@@ -787,7 +933,7 @@ export async function command(e: Env, u: Update) {
     String(actor.id) !== (e.OWNER_ID ?? e.MAX) ||
     String((q ? q.message : m)?.chat?.id) !== e.CHAT ||
     m?.sender_chat ||
-    m?.from?.is_bot
+    ("is_bot" in actor && actor.is_bot)
   )
     return;
   let message = q?.message?.message_id;
@@ -802,7 +948,7 @@ export async function command(e: Env, u: Update) {
       q.message?.from?.is_bot &&
       String(q.message.from.id) === e.TOKEN.split(":")[0];
     if (data === "menu" && fromBot) {
-      action = "status";
+      action = "today";
       message = undefined;
     } else if (
       /^r:[a-zA-Z0-9]{1,48}:0$/.test(data) &&
@@ -841,7 +987,7 @@ export async function command(e: Env, u: Update) {
     }
   } else {
     const match =
-      /^\/(scans|status|pending|blocked|verify|results|help|pick|compare|recommend)(?:@(\w+))?(?:\s+([^\n]+))?$/.exec(
+      /^\/(today|start|scenario|more|scans|status|pending|blocked|verify|results|help|pick|compare|recommend)(?:@(\w+))?(?:\s+([^\n]+))?$/.exec(
         m?.text?.trim() ?? "",
       );
     if (!match) return;
@@ -853,7 +999,12 @@ export async function command(e: Env, u: Update) {
       )
         return;
     }
-    action = match[1];
+    action =
+      match[1] === "start"
+        ? "today"
+        : match[1] === "more"
+          ? "status"
+          : match[1];
     arg = match[3]?.trim() ?? "";
     if (arg && action !== "verify" && action !== "results") return;
   }
@@ -861,7 +1012,12 @@ export async function command(e: Env, u: Update) {
   // The token binds the delivered button to a page/listing pair, never a rank.
   // Refresh from the configured source so a replaced or duplicate ID fails closed.
   const rating = /^rate:([a-f0-9]{24}):([1-5])$/.exec(action);
-  if (q && rating && message) {
+  const decide =
+    /^d:([a-f0-9]{24}):([a-z0-9]+):(pursue|pass|undo|cost|layout|commute|lease|pets|unavailable)$/.exec(
+      action,
+    );
+  let decisionToken = "";
+  if (q && (rating || decide) && message) {
     const rows = await apartments(e);
     const pairs = rows
       .filter((r) => !r.archived && !r.in_trash)
@@ -874,7 +1030,12 @@ export async function command(e: Env, u: Update) {
             .trim() ?? "",
       }));
     const tokens = await Promise.all(pairs.map((pair) => fingerprint([pair])));
-    const match = pairs[tokens.indexOf(rating[1])];
+    const idx = rating
+      ? tokens.indexOf(rating[1])
+      : (await Promise.all(tokens.map((token) => homeKey(e, token)))).indexOf(
+          decide![1],
+        );
+    const match = pairs[idx];
     if (
       !match ||
       !match.listing ||
@@ -891,7 +1052,9 @@ export async function command(e: Env, u: Update) {
       }).catch(() => {});
       return;
     }
-    return saveVote(e, u.update_id, q.id, match.page, Number(rating[2]));
+    if (rating)
+      return saveVote(e, u.update_id, q.id, match.page, Number(rating[2]));
+    decisionToken = tokens[idx];
   }
   const id = u.update_id.toString(36);
   const claim = await e.DB.prepare(
@@ -906,10 +1069,34 @@ export async function command(e: Env, u: Update) {
     );
   let page: Screen;
   try {
-    page = await screen(e, action, arg, id);
+    if (decide && message && delivered && decisionToken) {
+      const recorded = await recordDecision(
+        e,
+        decide[1],
+        parseInt(decide[2], 36),
+        decide[3],
+        u.update_id,
+        message,
+        delivered,
+      );
+      action = "saved:0:saved:" + decisionToken;
+      page = await screen(e, action, arg, id);
+      if (!recorded)
+        page.text =
+          (e.SEARCH_POLICY?.language === "ru"
+            ? "Решение изменилось. Проверьте ещё раз."
+            : "Decision changed. Check again.") +
+          "\n" +
+          page.text;
+    } else page = await screen(e, action, arg, id);
   } catch (error) {
     page = {
       text:
+        (decide
+          ? e.SEARCH_POLICY?.language === "ru"
+            ? "Сохранение не подтверждено. Проверьте «Мои решения». "
+            : "Save unconfirmed. Check My decisions. "
+          : "") +
         (error instanceof IncompleteInventory
           ? e.SEARCH_POLICY?.language === "ru"
             ? "Неполный отчёт. "

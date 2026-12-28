@@ -294,8 +294,16 @@ export async function loadEvidence(
 ) {
   try {
     return collect(rows, await reviewRecords(e), now, since);
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
     return {
+      failure: /^HTTP (401|403|404)$/.test(message)
+        ? "access_denied"
+        : message === "Incomplete queue"
+          ? "pagination"
+          : message === "Invalid queue" || message === "Ambiguous queue"
+            ? "queue_source"
+            : "read_failed",
       status: "unavailable" as const,
       reviews: new Map<string, Review>(),
       withdrawals: new Set<string>(),

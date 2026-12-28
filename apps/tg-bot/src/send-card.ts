@@ -1,8 +1,17 @@
+import { atlasLink } from "./atlas-link.ts";
 import type { Apartment } from "@rentswoop/housing";
 import { tg, type Env } from "./transport.ts";
 import { coverPhoto } from "./listing-media.ts";
 export async function sendCard(
-  e: Pick<Env, "TOKEN" | "CHAT" | "SEARCH_POLICY" | "VERIFICATION_SOURCE">,
+  e: Pick<
+    Env,
+    | "ATLAS_BOT"
+    | "ATLAS_KEY"
+    | "TOKEN"
+    | "CHAT"
+    | "SEARCH_POLICY"
+    | "VERIFICATION_SOURCE"
+  >,
   row: Apartment,
   a: { text: string; url: string },
   ratings = true,
@@ -33,6 +42,14 @@ export async function sendCard(
       {
         text: e.SEARCH_POLICY?.language === "ru" ? "🏠 Меню" : "🏠 Menu",
         callback_data: "menu",
+      },
+    ]);
+  const link = await atlasLink(e, row).catch(() => undefined);
+  if (link)
+    inline_keyboard.push([
+      {
+        text: e.SEARCH_POLICY?.language === "ru" ? "На карте" : "Open on map",
+        url: link,
       },
     ]);
   const common = { chat_id: e.CHAT, reply_markup: { inline_keyboard } };

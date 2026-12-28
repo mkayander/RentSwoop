@@ -17,10 +17,11 @@ export function daily(
   policy: SearchPolicy,
   now: number,
   queue: "ok" | "unavailable" | "partial" = "ok",
+  passed: ReadonlySet<Ranked> = new Set(),
 ) {
   const { language } = policy;
   const t = (en: string, ru: string) => (language === "ru" ? ru : en);
-  const picks = shortlist(matches);
+  const picks = shortlist(matches).filter((x) => !passed.has(x));
   const top = picks.slice(0, 3);
   const recent = picks
     .filter((x) => x.pursue && x.first >= now - day)
@@ -56,6 +57,8 @@ export function daily(
             .slice(0, 3)
             .map((k) => names[k])
             .join(", "),
+      x.risks.includes("stale_terms") &&
+        t("Terms stale · refresh", "Условия устарели · перепроверьте"),
       urgent.includes(x) &&
         t(
           "Leaves 7-day shortlist within 24h",
@@ -76,6 +79,7 @@ export function daily(
   const text = [
     [
       t("📌 Today", "📌 Сегодня"),
+      top.length && "👉 #1 · " + card.next(top[0]),
       queue === "unavailable" &&
         t(
           "Reviews unavailable. Listing fields only. Check sources first.",
@@ -83,18 +87,26 @@ export function daily(
         ),
       queue === "partial" &&
         t("Some reviews need correction.", "Есть проверки с ошибками."),
-      !top.length
+      !top.length && passed.size
         ? t(
-            "No eligible homes in the last seven days. Wait for new listings or compare limits.",
-            "За семь дней подходящих вариантов нет. Дождитесь новых или сравните лимиты.",
+            "All picks passed. Review decisions or compare limits.",
+            "Все варианты пропущены. Проверьте решения или сравните лимиты.",
           )
-        : !top[0].pursue
+        : !top.length
           ? t(
-              "None worth pursuing yet. Check these leads first.",
-              "Пока нет вариантов для дальнейшего отбора. Сначала проверьте эти объявления.",
+              "No eligible homes in the last seven days. Wait for new listings or compare limits.",
+              "За семь дней подходящих вариантов нет. Дождитесь новых или сравните лимиты.",
             )
-          : top[0].action !== "contact" &&
-            t("No visits ready yet.", "Для просмотра пока не хватает данных."),
+          : !top[0].pursue
+            ? t(
+                "None worth pursuing yet. Check these leads first.",
+                "Пока нет вариантов для дальнейшего отбора. Сначала проверьте эти объявления.",
+              )
+            : top[0].action !== "contact" &&
+              t(
+                "No visits ready yet.",
+                "Для просмотра пока не хватает данных.",
+              ),
     ]
       .filter(Boolean)
       .join("\n"),
@@ -103,7 +115,9 @@ export function daily(
         "#" + (i + 1) + " · " + card.title(x),
         (x.action === "contact"
           ? t("Ready for a visit", "Можно на просмотр")
-          : card.priority(x)) +
+          : x.pursue
+            ? card.priority(x)
+            : t("Check first", "Сначала проверить")) +
           " · " +
           x.score +
           "/100 · " +
@@ -115,10 +129,11 @@ export function daily(
         ]
           .filter(Boolean)
           .join(" · "),
+        i > 0 && "👉 " + card.next(x),
         events(x),
-        priorities[i].ahead &&
+        i === 0 &&
+          priorities[i].ahead &&
           t("Above #", "Выше №") + (i + 2) + " · " + priorities[i].ahead,
-        "👉 " + card.next(x),
       ]
         .filter(Boolean)
         .join("\n"),
@@ -126,6 +141,11 @@ export function daily(
     ...[...new Set([...warnings, ...urgent, ...recent])]
       .filter((x) => !top.includes(x))
       .map((x) => card.title(x) + " · " + events(x)),
+    top.some((x) => x.partial) &&
+      t(
+        "+ Price floor · confirm missing charges.",
+        "+ Минимальная цена · уточните доплаты.",
+      ),
     top.some((x) => x.estimated) &&
       t(
         "≈ Upper estimate used for fit. Regular alerts still need stored routes.",

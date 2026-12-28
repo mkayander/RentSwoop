@@ -1,0 +1,60 @@
+import { build } from "esbuild";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+
+const publicDemo = process.argv.includes("--demo");
+const outdir = (publicDemo ? "dist" : "dist-private") + "/atlas";
+await mkdir(outdir + "/assets", { recursive: true });
+await build({
+  entryPoints: ["atlas/app.jsx"],
+  bundle: true,
+  splitting: true,
+  format: "esm",
+  minify: true,
+  legalComments: "inline",
+  outdir,
+  define: { __PRIVATE__: String(!publicDemo) },
+});
+const bundle = await readFile(outdir + "/app.js", "utf8");
+if (publicDemo)
+  assert.doesNotMatch(
+    bundle,
+    /api\/atlas|atlas-launch|tgWebAppData|Invalid Atlas snapshot/,
+  );
+for (const file of [
+  "city.json.gz",
+  ...(publicDemo
+    ? Array.from({ length: 9 }, (_, i) => "home" + i + ".jpg")
+    : []),
+])
+  await copyFile("atlas/assets/" + file, outdir + "/assets/" + file);
+for (const face of ["manrope", "inter"])
+  await copyFile(
+    "node_modules/@fontsource-variable/" +
+      face +
+      "/files/" +
+      face +
+      "-latin-wght-normal.woff2",
+    outdir + "/" + face + ".woff2",
+  );
+let credits = await readFile("atlas/assets/credits.txt", "utf8");
+for (const name of [
+  "react",
+  "react-dom",
+  "three",
+  "lucide-react",
+  "earcut",
+  "@fontsource-variable/inter",
+  "@fontsource-variable/manrope",
+])
+  credits +=
+    "\n" +
+    name +
+    "\n" +
+    (await readFile("node_modules/" + name + "/LICENSE", "utf8"));
+await writeFile(outdir + "/credits.txt", credits);
+await copyFile("atlas/app.css", outdir + "/app.css");
+await writeFile(
+  outdir + "/index.html",
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Barcelona · RentSwoop Atlas</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./app.css"></head><body><div id="root"></div><script type="module" src="./app.js"></script></body></html>',
+);

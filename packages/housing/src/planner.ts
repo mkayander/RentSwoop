@@ -1,5 +1,6 @@
 import type { SearchPolicy } from "./index.ts";
-import { housingFacts } from "./layout.ts";
+import { listingOrigin } from "./location.ts";
+import type { housingFacts } from "./layout.ts";
 import { labels, questions, shortlist, type Ranked } from "./ranking.ts";
 import { repairable, reviewLookup, verifiedWindow } from "./verified.ts";
 
@@ -13,13 +14,24 @@ type EstimateRequest = {
   abstain: Trip[];
 };
 
+function origin(row: Ranked["row"], now: number) {
+  const o = listingOrigin(row, now);
+  const precision: Precision =
+    o.reason === "conflict"
+      ? "conflicting"
+      : o.precision === "neighborhood"
+        ? "area"
+        : o.precision;
+  return { precision, area: o.precision !== "unknown" };
+}
 // Neither addresses, raw evidence nor policy limits belong in the plan.
 export function estimateRequest(
   x: Ranked,
   policy: SearchPolicy,
   now: number,
+  missingDestinations: readonly string[] = [],
 ): EstimateRequest {
-  const { precision, area } = housingFacts(x.row, now);
+  const { precision, area } = origin(x.row, now);
   const missing = trips.filter(
     (k) =>
       policy[k === "office" ? "officeMinutes" : "beachMinutes"] !== null &&
@@ -27,8 +39,12 @@ export function estimateRequest(
   );
   return {
     precision,
-    destinations: area ? missing : [],
-    abstain: area ? [] : missing,
+    destinations: area
+      ? missing.filter((k) => !missingDestinations.includes(k))
+      : [],
+    abstain: area
+      ? missing.filter((k) => missingDestinations.includes(k))
+      : missing,
   };
 }
 
@@ -53,7 +69,7 @@ export function tripCoverage(
     for (const x of ranked) {
       const minutes = x[trip];
       if (minutes === null) {
-        const { precision } = housingFacts(x.row, now);
+        const { precision } = origin(x.row, now);
         if (precision === "conflicting") status.conflictingOrigin++;
         else if (precision === "unknown") status.unknownOrigin++;
         else status.missing++;
@@ -68,6 +84,7 @@ export function tripCoverage(
 
 export type ReviewHold = "manual" | "restricted" | "unsafe" | "delayed";
 type Inputs = {
+  missingDestinations?: readonly string[];
   now: number;
   since: number;
   complete: boolean;
@@ -171,7 +188,7 @@ export function verificationPlan(
         change: repair ? "repair" : x.pursue ? "terms" : "pursuit",
         deadline: Math.min(expiry, terms),
         due: terms < expiry ? "terms" : "shortlist",
-        estimates: estimateRequest(x, policy, now),
+        estimates: estimateRequest(x, policy, now, inputs.missingDestinations),
       });
     }
   }
@@ -275,13 +292,17 @@ export function reviewerBrief(item: Priority | undefined) {
         estimates.precision +
         " origin. Use the private brief for destination, mode and time window. Give separate approximate RS2 ranges if defensible."
       : "",
-    estimates.abstain.length
-      ? "First confirm the neighborhood for " +
-        estimates.abstain.join(" and ") +
-        ". A city alone or conflicting origins cannot support an estimate. With confirmed origin, use the private brief for destination, mode and time window."
-      : "",
+    estimates.abstain.length &&
+    !["unknown", "conflicting"].includes(estimates.precision)
+      ? "Missing destination. Abstain until the private brief is complete."
+      : estimates.abstain.length
+        ? "First confirm the neighborhood for " +
+          estimates.abstain.join(" and ") +
+          ". A city alone or conflicting origins cannot support an estimate. With confirmed origin, use the private brief for destination, mode and time window."
+        : "",
     "Omit uncertain trips and unknown destinations. Never copy another unit's times, disclose private locations, or reopen a denied source.",
   ]
     .filter(Boolean)
     .join(" ");
 }
+export { decisionGaps } from "./decision-gaps.ts";

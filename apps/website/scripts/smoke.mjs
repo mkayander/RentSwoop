@@ -1,3 +1,4 @@
+import { privateSmoke } from "./private-smoke.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -6,6 +7,10 @@ import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 import serveStatic from "serve-static";
 
+import { atlas } from "./atlas-smoke.mjs";
+const viewer = serveStatic(
+  fileURLToPath(new URL("../dist-private/atlas/", import.meta.url)),
+);
 const desktop = { width: 1366, height: 900 };
 const mobile = { width: 390, height: 844 };
 const files = serveStatic(fileURLToPath(new URL("../dist/", import.meta.url)));
@@ -21,7 +26,9 @@ const server = createServer((request, response) => {
     "Content-Security-Policy",
     "connect-src 'self'; form-action 'self'; worker-src 'self' blob:",
   );
-  files(request, response, () => {
+  const isViewer = request.url.startsWith("/viewer/");
+  if (isViewer) request.url = request.url.slice(7);
+  (isViewer ? viewer : files)(request, response, () => {
     problems.add("Missing " + request.url.split("?")[0]);
     response.writeHead(404).end();
   });
@@ -135,7 +142,10 @@ try {
   browser = await puppeteer.launch({
     executablePath,
     headless: true,
-    args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+    args: [
+      "--enable-unsafe-swiftshader",
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+    ],
   });
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
@@ -146,6 +156,8 @@ try {
   await page.setRequestInterception(true);
   page.on("request", (request) => {
     const url = new URL(request.url());
+    if (stage !== "Atlas" && url.pathname.startsWith("/atlas/"))
+      problems.add("Early Atlas request");
     if (
       request.method() === "GET" &&
       (url.origin === origin || url.protocol === "data:")
@@ -165,6 +177,9 @@ try {
   }
   stage = "Docs and mobile search";
   await docs(page, origin);
+  stage = "Atlas";
+  await atlas(page, origin, mobile, desktop);
+  await privateSmoke(browser);
   assert.equal(problems.size, 0, "Browser or network errors");
   console.log(
     "Website smoke passed at 390px and 1366px with local documentation search.",

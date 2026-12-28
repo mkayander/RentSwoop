@@ -9,3 +9,4 @@ CHANGELOG.md
 **/.astro/
 apps/website/src/content/docs/docs/*.md
 apps/website/lighthouse-reports/
+apps/website/dist-private/

@@ -6,6 +6,10 @@ import { credentialStore } from "./credentials.ts";
 import { telegramClient } from "./telegram-setup.ts";
 
 const descriptions = {
+  today: ["Today’s next steps", "Что делать сегодня"],
+  compare: ["Compare top three", "Сравнить три лучших"],
+  scenario: ["What if?", "Что если?"],
+  more: ["More tools", "Ещё"],
   status: ["Show search status", "Состояние поиска"],
   pending: ["Review pending listings", "Объявления на проверке"],
   blocked: ["Review blocked listings", "Заблокированные объявления"],
@@ -13,13 +17,27 @@ const descriptions = {
   results: ["Show verification results", "Результаты проверки"],
   help: ["Show available commands", "Справка по командам"],
   pick: ["Browse top picks", "Лучшие варианты"],
-  compare: ["Compare top three", "Сравнить три лучших"],
   recommend: ["See the first recommendation", "Рекомендация"],
 };
-export function menu(language: string) {
-  return Object.entries(descriptions).map(([command, labels]) => ({
+const legacy = [
+  "status",
+  "pending",
+  "blocked",
+  "verify",
+  "results",
+  "help",
+  "pick",
+  "compare",
+  "recommend",
+] as const;
+export function menu(language: string, previous = false) {
+  return (
+    previous
+      ? legacy
+      : (Object.keys(descriptions) as (keyof typeof descriptions)[])
+  ).map((command) => ({
     command,
-    description: labels[language === "ru" ? 1 : 0],
+    description: descriptions[command][language === "ru" ? 1 : 0],
   }));
 }
 export const fields = {
@@ -147,15 +165,18 @@ export async function configureCommands(
   const scopes = ["", "ru"].map((language_code) => ({ scope, language_code }));
   for (const options of scopes) {
     const current = await telegram("getMyCommands", options);
-    const desired = menu(options.language_code);
+    const previous = menu(options.language_code, true);
     if (
       current.length &&
-      ((current.length !== desired.length && current.length !== 6) ||
-        current.some(
-          (item, i) =>
-            item.command !== desired[i].command ||
-            item.description !== desired[i].description,
-        ))
+      ![menu(options.language_code), previous, previous.slice(0, 6)].some(
+        (expected) =>
+          current.length === expected.length &&
+          current.every(
+            (item, i) =>
+              item.command === expected[i].command &&
+              item.description === expected[i].description,
+          ),
+      )
     )
       throw Error("Existing custom menu. Refusing to replace it.");
   }
@@ -208,7 +229,10 @@ export async function configureCommands(
     for (const key of ["VERIFICATION_SOURCE", "REVIEW_UTC", "COMMAND_HOOK"])
       remove(key);
   for (const options of scopes) {
-    const commands = menu(options.language_code);
+    const commands = menu(
+      options.language_code,
+      env.RENTSWOOP_LEGACY_MENU === "1",
+    );
     if (
       !(enable
         ? await telegram("setMyCommands", { ...options, commands })

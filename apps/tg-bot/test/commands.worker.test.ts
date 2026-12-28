@@ -5,6 +5,7 @@ import { test, vi, expect } from "vitest";
 import { env as bindings } from "cloudflare:workers";
 import { defaultPolicy } from "@rentswoop/housing";
 import schema from "../schema.sql?raw";
+import migration from "../migrations/0007_owner_decisions.sql?raw";
 import worker, { type Env } from "../src/worker.ts";
 import { progress } from "../src/verification.ts";
 
@@ -29,7 +30,7 @@ async function setup() {
   const DB = (bindings as { DB: D1Database }).DB;
   await DB.exec(schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim());
   await DB.exec(
-    "DELETE FROM command_updates;\nDELETE FROM command_messages;\nDELETE FROM verification_requests;\nDELETE FROM verification_batches;\nDELETE FROM verification_submission;",
+    "DELETE FROM owner_decisions;\nDELETE FROM command_updates;\nDELETE FROM command_messages;\nDELETE FROM verification_requests;\nDELETE FROM verification_batches;\nDELETE FROM verification_submission;",
   );
   const e: Env = {
     DB,
@@ -60,6 +61,7 @@ async function setup() {
     allowRating: false,
     priorityNotes: [] as string[],
     evidence: "Evidence checked",
+    keyboards: [] as string[][][],
     mediaCalls: [] as {
       method: string;
       caption: string;
@@ -110,6 +112,11 @@ async function setup() {
           "editMessageText",
         ].includes(name)
       ) {
+        state.keyboards.push(
+          b.reply_markup.inline_keyboard.map((row: { text: string }[]) =>
+            row.map((k) => k.text),
+          ),
+        );
         const card = b.media ?? b;
         state.mediaCalls.push({
           method: name,
@@ -347,6 +354,8 @@ test.each(["en", "ru"] as const)(
     await launch("menu", 1, 77);
     expect(sent).toHaveLength(0);
     await launch("menu");
+    expect(sent.at(-1)?.buttons.some((x) => x.endsWith("|today"))).toBe(true);
+    await click(button("status"));
     const tap = async (action: string) => {
       const key = button(action);
       expect(key).toBeTruthy();
@@ -384,6 +393,8 @@ test.each(["en", "ru"] as const)(
     await tick();
     const latest = (await progress(e)).latest;
     await launch("menu");
+    expect(sent.at(-1)?.buttons.some((x) => x.endsWith("|today"))).toBe(true);
+    await click(button("status"));
     await tap("results");
     expect(sent.at(-1)?.text).toContain("Evidence checked");
     for (let i = 0; i < 5; i++)
@@ -1370,4 +1381,238 @@ test("priority checks re-read terms and open reservations before any claim or re
   expect(state.priorityNotes[1]).toContain("confirm the neighborhood");
   expect(queue.every((p) => !("Result" in p))).toBe(true);
   expect(state.patches).toEqual([]);
+});
+
+test.each(["en", "ru"] as const)(
+  "owner landing in %s stays compact and read-only with empty and partial inventory",
+  async (language) => {
+    const { send, state, sent, e, queue, button, click } = await setup();
+    e.SEARCH_POLICY = { ...defaultPolicy, language };
+    await send("/start");
+    const last = () => sent.at(-1)!;
+    expect(last().text).toContain(
+      language === "en" ? "Check first" : "Сначала проверить",
+    );
+    for (const action of ["today", "compare", "scenario", "status", "priority"])
+      expect(button(action)).toBeTruthy();
+    const keyboard = state.keyboards.at(-1)!;
+    expect(
+      keyboard.every((row) => row.length <= 3 && row.join("").length <= 32),
+    ).toBe(true);
+    state.badQueue = true;
+    await click(button("today"));
+    expect(last().text).toContain(
+      language === "en" ? "Reviews unavailable" : "Проверки недоступны",
+    );
+    state.rows = [];
+    await send("/today");
+    expect(last().text).toContain(
+      language === "en" ? "No eligible" : "подходящих вариантов нет",
+    );
+    expect(button("scenario")).toBeTruthy();
+    await send("/scenario");
+    expect(last().buttons.some((x) => x.includes("|scenario:"))).toBe(true);
+    await send("/more");
+    expect(button("scans")).toBeTruthy();
+    expect(queue).toEqual([]);
+    expect(state.patches).toEqual([]);
+  },
+);
+
+test.each(["en", "ru"] as const)(
+  "decisions in %s survive refresh and reorder without votes or matching changes",
+  async (language) => {
+    const { send, state, sent, e, queue, button, click } = await setup();
+    e.SEARCH_POLICY = { ...defaultPolicy, language };
+    for (const [i, r] of state.rows.entries())
+      r.properties.Apartment.title[0].plain_text = "Flat " + i;
+    const last = () => sent.at(-1)!;
+    const op = (key: string) =>
+      last().buttons.find((x) => x.includes("|d:") && x.endsWith(":" + key))!;
+    await send("/today");
+    const original = last().text;
+    await click(last().buttons.find((x) => x.includes("|focus:"))!);
+    const stale = op("pass");
+    const first = last().message;
+    await send("/pick");
+    const other = op("pursue");
+    const second = last().message;
+    state.rows.reverse();
+    await click(stale, first);
+    expect(last().text).toContain("Flat 0");
+    expect(last().text).toContain(
+      language === "en" ? "Your decision · Pass" : "Ваше решение · Пропустить",
+    );
+    await click(stale, first);
+    await click(other, second);
+    expect(last().text).toContain(
+      language === "en" ? "Decision changed" : "Решение изменилось",
+    );
+    await click(op("cost"));
+    expect(last().text).toContain(
+      language === "en" ? "Pass · Total cost" : "Пропустить · Цена",
+    );
+    expect(last().buttons.every((b) => b.length <= 64)).toBe(true);
+    await click(button("today"));
+    expect(last().text).not.toContain("Flat 0");
+    await click(button("decisions"));
+    expect(last().text).toContain(
+      language === "en" ? "Undecided 2" : "Без решения 2",
+    );
+    expect(last().text).toContain(
+      language === "en" ? "Total cost · 1" : "Цена · 1",
+    );
+    await send("/compare");
+    expect(last().text).toContain("Flat 0");
+    await send("/today");
+    await click(last().buttons.find((x) => x.includes("|passed:"))!);
+    await click(op("pursue"));
+    await click(op("lease"));
+    await click(last().buttons.find((x) => x.includes("|why:"))!);
+    expect(last().text).toContain(
+      language === "en" ? "Pursue · Lease" : "Рассмотреть · Договор",
+    );
+    expect(last().text).toContain("Score");
+    expect(last().text).toContain("UTC");
+    await click(last().buttons.find((x) => x.includes("|saved:"))!);
+    await click(op("undo"));
+    state.rows.reverse();
+    await send("/today");
+    expect(last().text).toEqual(original);
+    expect(
+      (
+        await e.DB.prepare(
+          "SELECT choice FROM owner_decisions ORDER BY revision",
+        ).all()
+      ).results.map((x) => x.choice),
+    ).toEqual(["pass", "pass", "pursue", "pursue", "undo"]);
+    expect(queue).toEqual([]);
+    expect(state.patches).toEqual([]);
+  },
+);
+
+test("decision buttons cannot transfer across chats, owners, installations, pages or listings", async () => {
+  const { send, state, sent, e, click, post } = await setup();
+  await send("/pick");
+  const { buttons, message } = sent.at(-1)!;
+  const data = buttons.find((x) => x.endsWith(":pass"))!;
+  for (const [id, chat] of [
+    [2, -7],
+    [1, -9],
+  ])
+    await post({
+      callback_query: {
+        data,
+        message: { message_id: message, chat: { id: chat } },
+        from: { id },
+        id: "wrong",
+      },
+    });
+  await click(data, 404);
+  e.TOKEN = "77:other";
+  await click(data, message);
+  e.TOKEN = "88:synthetic";
+  const original = state.rows[0];
+  state.rows[0] = { ...original, id: "d".repeat(32) };
+  await click(data, message);
+  state.rows[0] = row("a");
+  state.rows[0].properties["Listing ID"].rich_text[0].plain_text =
+    "test:replaced";
+  await click(data, message);
+  state.rows[0] = original;
+  state.rows.push({ ...original, id: "d".repeat(32) });
+  await click(data, message);
+  state.rows.pop();
+  await e.DB.exec("UPDATE command_messages SET created=0");
+  await click(data, message);
+  expect(
+    await e.DB.prepare("SELECT count(*) AS n FROM owner_decisions").first("n"),
+  ).toBe(0);
+});
+
+test("ambiguous decision acknowledgement and replay append once, old schema remains usable", async () => {
+  const { send, state, sent, e, post } = await setup();
+  await e.DB.exec("DROP TABLE owner_decisions");
+  await e.DB.exec("INSERT INTO votes VALUES(983,'example','1',4,1)");
+  expect(schema).toContain(migration);
+  await send("/pick");
+  expect(sent.at(-1)!.buttons.some((x) => x.includes("|d:"))).toBe(false);
+  await e.DB.exec(
+    migration.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim(),
+  );
+  await send("/pick");
+  const { buttons, message } = sent.at(-1)!;
+  const data = buttons.find((x) => x.endsWith(":pass"))!;
+  const update = {
+    callback_query: {
+      data,
+      message: { message_id: message, chat: { id: -7 } },
+      from: { id: 1 },
+      id: "ok",
+    },
+  };
+  state.failed = true;
+  expect((await post(update, 333)).status).toBe(503);
+  state.failed = false;
+  await post(update, 333);
+  await send("/pick");
+  expect(sent.at(-1)?.text).toContain("Your decision · Pass");
+  expect(
+    await e.DB.prepare("SELECT count(*) AS n FROM owner_decisions").first("n"),
+  ).toBe(1);
+  await e.DB.exec(
+    migration.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim(),
+  );
+  expect(
+    await e.DB.prepare("SELECT count(*) AS n FROM owner_decisions").first("n"),
+  ).toBe(1);
+  expect(
+    await e.DB.prepare("SELECT rating FROM votes WHERE update_id=983").first(
+      "rating",
+    ),
+  ).toBe(4);
+});
+
+test("lost D1 response after successful write is reconciled from history without retrying", async () => {
+  const { send, sent, e, post } = await setup();
+  await send("/pick");
+  const { buttons, message } = sent.at(-1)!;
+  const data = buttons.find((x) => x.endsWith(":pursue"))!;
+  const update = {
+    callback_query: {
+      data,
+      message: { message_id: message, chat: { id: -7 } },
+      from: { id: 1 },
+      id: "ok",
+    },
+  };
+  const db = e.DB;
+  let writes = 0;
+  e.DB = {
+    prepare(sql: string) {
+      const stmt = db.prepare(sql);
+      if (!sql.startsWith("INSERT OR IGNORE INTO owner_decisions")) return stmt;
+      return {
+        bind(...values: unknown[]) {
+          return {
+            async run() {
+              await stmt.bind(...values).run();
+              writes++;
+              throw Error("D1 response lost");
+            },
+          };
+        },
+      };
+    },
+  } as D1Database;
+  await post(update, 333);
+  expect(sent.at(-1)?.text).toContain("Save unconfirmed");
+  await post(update, 333);
+  expect(writes).toBe(1);
+  e.DB = db;
+  await send("/pick");
+  expect(sent.at(-1)?.text).toContain("Your decision · Pursue");
+  expect(
+    await e.DB.prepare("SELECT count(*) AS n FROM owner_decisions").first("n"),
+  ).toBe(1);
 });

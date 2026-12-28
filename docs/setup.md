@@ -135,3 +135,7 @@ This walkthrough sends a real message and records a real vote. Use the default p
 2. Keep **Stage** at New and **Check** at Verified. You or your importer assign that status and the **Score** of 88. RentSwoop does not inspect the property. Leave **Fees**, **Parking** and **Garage** empty.
 3. At the next successful five-minute scan, the €1,450 rent, 45-minute office trip and 12-minute beach trip meet the default limits. Expect **From €1450/month** and a reminder to confirm costs. Empty cost cells mean unknown expenses.
 4. Tap four stars from the paired account. Confirm that **Rating** becomes 4 while **Score** remains 88. Editing a delivered row will not resend it. If the card is missing, see [troubleshooting](operations.md) before retrying.
+
+## Optional travel evidence
+
+Existing installations can [audit and add optional location columns](product/location.md#optional-location-evidence-and-migration) without rerunning setup. Review the updated importer and reviewer handoff with the current schedule owners. Do not start a second importer or replay old mail.

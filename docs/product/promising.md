@@ -21,3 +21,18 @@ The regular scan runs first. An enabled trial uses the same Worker tick and inve
 Regular claims suppress all future provisional cards. A provisional claim suppresses repeat provisional and redundant Early sends. Only an accepted provisional card for the exact page, listing and group permits a single later Verified card via the normal alert claim. Both delivered message bindings remain valid for owner votes. A sending or review state blocks automatic replay and promotion. Resolve uncertain outcomes privately. Batch summaries remain independent.
 
 Set PROMISING=off to stop new trial cards while retaining prior bindings and suppression. Keep the table, index and off setting after any real claims. Never clear claims for rollback. Only before the first claim, verify the table is empty, remove the variable and drop the optional index and table to undo migration. Older code ignores this history, so avoid downgrading with outstanding claims.
+
+## Recover an incomplete preview
+
+Read `diagnosis` in the preview or `diagnostics.diagnosis` in `pnpm assistant doctor --live`. The stage, reason and next action contain no listing text. A queue marked `not_attempted` says nothing about queue access. Validation counts cover the full read. To investigate a known unit privately, append its exact provider-qualified ID and `--details` to the preview.
+
+| Result                                        | Operator decision                                                                                                                |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Missing Housing facts or wrong type           | Hold. Follow the [optional upgrade](location.md#optional-location-evidence-and-migration) or restore Text while preserving data. |
+| Access denied, rejected query or queue source | Check sharing, distinct source IDs and property types. A 400 alone does not establish a missing column.                          |
+| Pagination or read failure                    | Retry the full read later. Ignore partial counts.                                                                                |
+| Identity, source, terms or invalid review     | Keep on hold. Resolve the exact page and listing pair and [repair the review](verification.md) before repeating.                 |
+| Unknown cutoff                                | Confirm the original installation date and rerun with the actual start date.                                                     |
+| Complete                                      | Compare potential matches under the same cap and floor. Only delivery receipts establish that Telegram received anything.        |
+
+A failed inventory or safety read leaves additional homes unknown. The diagnostic never enables the trial.

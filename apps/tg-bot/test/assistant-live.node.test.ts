@@ -351,6 +351,31 @@ test("CLI and Worker share risk-adjusted scoring and keep review text private", 
   queue[0].properties.Result = rich(
     'Public copy unavailable\nRS2:{"o":[15,30],"b":[10,20],"r":[],"original":{"rent":1200,"fees":0,"parking":0,"available":true,"residential":true}}',
   );
+  const trialArgs = [
+    "promising",
+    "--live",
+    "--start",
+    new Date(now - 7 * 86400000).toISOString().slice(0, 10),
+  ];
+  const failed = (await assistant(trialArgs, now)).promising;
+  expect(failed?.diagnosis).toMatchObject({
+    reason: "review_source",
+    validation: { source: 1 },
+  });
+  expect(failed?.additional).toBeUndefined();
+  expect(JSON.stringify(failed)).not.toContain("demo:1");
+  expect(
+    (await assistant([...trialArgs, "--details", "demo:1"], now)).promising
+      ?.privateFailure,
+  ).toEqual({ listing: "demo:1", reason: "source" });
+  const initial = queue[0].properties.Result;
+  queue[0].properties.Result = rich(
+    'Approximate trips\nRS2:{"o":[15,30],"b":[10,20],"r":[]}',
+  );
+  expect((await assistant(trialArgs, now)).promising?.diagnosis.reason).toBe(
+    "ok",
+  );
+  queue[0].properties.Result = initial;
   const disputed = (
     await rankedInventory(
       {
@@ -817,4 +842,82 @@ test("verify prioritizes the same rows as Telegram with optional facts missing a
   expect(denied.verificationPlan?.complete).toBe(false);
   expect(denied.items).toEqual([]);
   expect(hits).toHaveLength(1);
+});
+
+import { auditLocations } from "../scripts/location.ts";
+test("audit is read-only and additive upgrade is repeatable without touching manual columns", async () => {
+  const source = { NOTION: "test", NOTION_SOURCE: "inventory" };
+  const properties: Record<string, { type: string }> = {
+    "Housing facts": { type: "rich_text" },
+    Fees: { type: "number" },
+  };
+  const original = structuredClone(properties);
+  const writes: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "PATCH") {
+      writes.push(JSON.parse(init.body as string));
+      properties["Location evidence"] = { type: "rich_text" };
+    }
+    return Response.json(
+      url.includes("/query")
+        ? { results: [], has_more: false }
+        : { properties },
+    );
+  });
+  expect((await auditLocations(source, 0)).schema.location).toBe("missing");
+  expect(writes).toEqual([]);
+  for (let i = 0; i < 2; i++)
+    expect((await auditLocations(source, 0, true)).schema.location).toBe("ok");
+  expect(writes).toEqual([
+    { properties: { "Location evidence": { rich_text: {} } } },
+  ]);
+  delete properties["Location evidence"];
+  expect(properties).toEqual(original);
+});
+
+test("promising diagnoses schema separately from query rejection, access and interrupted pagination", async () => {
+  vi.stubEnv("RENTSWOOP_NOTION", "sentinel");
+  const args = ["promising", "--live"];
+  let code = 400;
+  let schema: Record<string, object> = {};
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    calls.push(url);
+    expect(["GET", "POST"]).toContain(init.method);
+    if (init.method === "GET") return Response.json({ properties: schema });
+    if (url.includes("Housing%20facts")) {
+      if (code === 500 && !JSON.parse(init.body as string).start_cursor)
+        return Response.json({
+          results: [],
+          has_more: true,
+          next_cursor: "sentinel",
+        });
+      return new Response("sentinel", { status: code });
+    }
+    return Response.json({ results: [], has_more: false });
+  });
+  expect((await assistant(["pick", "--live"])).active).toBe(0);
+  for (const reason of [
+    "housing_missing",
+    "housing_wrong_type",
+    "query_rejected",
+    "access_denied",
+    "pagination",
+  ]) {
+    calls.length = 0;
+    if (reason === "housing_wrong_type")
+      schema = { "Housing facts": { type: "number" } };
+    if (reason === "query_rejected")
+      schema = { "Housing facts": { type: "rich_text" } };
+    if (reason === "access_denied") code = 403;
+    if (reason === "pagination") code = 500;
+    const report = (await assistant(args)).promising;
+    expect(report).toMatchObject({
+      assessment: "hold",
+      diagnosis: { reason, stage: "inventory", queue: "not_attempted" },
+    });
+    expect(report?.additional).toBeUndefined();
+    expect(JSON.stringify(report)).not.toContain("sentinel");
+    expect(calls.some((url) => url.includes("/queue/"))).toBe(false);
+  }
 });

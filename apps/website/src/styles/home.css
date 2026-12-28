@@ -437,3 +437,65 @@ footer b {
     gap: 11px;
   }
 }
+#atlas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+  align-items: center;
+  margin-bottom: 80px;
+}
+#atlas p {
+  margin: 18px 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+#atlas p:last-child {
+  font-size: 14px;
+}
+#atlas .button {
+  width: fit-content;
+}
+.preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  min-height: 280px;
+  background:
+    radial-gradient(
+      circle at 36% 45%,
+      #3375fd36 0 90px,
+      #2860cd 91px,
+      transparent 93px
+    ),
+    radial-gradient(
+      circle at 60% 51%,
+      #20ac7438 0 105px,
+      #168c73 106px,
+      transparent 108px
+    ),
+    linear-gradient(135deg, transparent 79%, #5dd4de 79%),
+    repeating-linear-gradient(45deg, #fff 0 4px, transparent 4px 26px),
+    repeating-linear-gradient(-45deg, #fff 0 4px, #f2eada 4px 26px);
+  border-radius: 24px;
+}
+.preview span {
+  font-weight: 700;
+  background: white;
+  border-radius: 28px;
+  box-shadow: 0 5px 16px #32446533;
+  padding: 12px 18px;
+  transform: translateX(-22%);
+}
+.preview span + span {
+  background: var(--blue);
+  color: white;
+  transform: translateX(20%);
+}
+@media (max-width: 760px) {
+  #atlas {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}

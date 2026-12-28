@@ -533,7 +533,7 @@ export function cardLabels(language: Language) {
       .join(", ");
   const priority = (x: Ranked) =>
     x.action === "contact"
-      ? t("Ready to contact", "Можно связаться")
+      ? t("Ready for a visit", "Можно на просмотр")
       : x.pursue
         ? t("Worth pursuing", "Стоит рассмотреть")
         : x.conflict
@@ -678,6 +678,10 @@ export function rankingText(
     view === "why" &&
       [
         t("Fit points", "Баллы"),
+        t(
+          "Fit ranks homes for this search. Score is an external assessment. Rating is your 1–5 feedback. Regular alerts use confirmed fields and your limits. Verified homes also need Score 80–100. Verified does not guarantee availability.",
+          "Fit — соответствие поиску. Score — внешняя оценка. Rating — ваша оценка от 1 до 5. Обычные уведомления зависят от подтверждённых полей и лимитов. Для Verified нужен Score 80–100. Verified не гарантирует, что квартира свободна.",
+        ),
         ...dimensions.map((k) => names[k] + " · " + x.points[k]),
         t("Normalized fit ", "Базовая оценка ") + x.base,
         x.rating !== null &&

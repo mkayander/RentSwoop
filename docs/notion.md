@@ -77,3 +77,7 @@ Only installations opting into workspace exceptions or the Promising trial need 
 ```
 
 Use the exact Listing ID, original UTC observation time including milliseconds, and a supporting basis. Precision area, street or building requires reliable geographic evidence. Omit unknowns. Record a contradiction with `conflict: true`. The desk flags require two usable positions in separate living and sleeping spaces. Never infer them from area or photos alone. Evidence expires after 30 days.
+
+## Optional location input
+
+**Location evidence** is a separate Text (`rich_text`) property on Apartments. Reserve it for the authorized importer and operator, never for a rating. See the [versioned record, audit and additive upgrade](product/location.md#optional-location-evidence-and-migration). It can support approximate travel checks independently of **Housing facts**. It does not confer workspace eligibility or change the Promising selector.
