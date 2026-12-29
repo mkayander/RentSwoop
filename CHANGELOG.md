@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.30.0](https://github.com/mkayander/RentSwoop/compare/v1.29.1...v1.30.0) (2026-12-29)
+
+
+### Features
+
+* **atlas:** move from the regional overview to 3D streets on one map ([#253](https://github.com/mkayander/RentSwoop/issues/253)) ([6abbacd](https://github.com/mkayander/RentSwoop/commit/6abbacdfbabf6d210dffaa7e7bad0c8a4488ebec))
+
 ## [1.29.1](https://github.com/mkayander/RentSwoop/compare/v1.29.0...v1.29.1) (2026-12-29)
 
 
