@@ -5,6 +5,7 @@ const read = (path) => readFileSync("dist" + path, "utf8");
 const sitemap = read("/sitemap-0.xml");
 const routes = [
   "/",
+  "/start/",
   "/docs/",
   "/docs/setup/",
   "/docs/notion/",
@@ -45,6 +46,11 @@ for (const href of ["/docs/notion/", "/docs/", "#demo"]) {
   assert(intro.includes(`href="${href}"`), "Missing introduction link " + href);
 }
 assert(home.includes('id="demo"'));
+assert(home.includes('id="copy-setup"'));
+assert(home.includes("RentSwoop setup v1"));
+assert(home.includes(new URL("/start/", site).href));
+assert(!home.includes("pnpm rentswoop"));
+assert(!home.includes("{{PREVIEW}}"));
 const disclosure = intro.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
 assert.match(
   disclosure,

@@ -6,6 +6,7 @@ on:
       - "apps/website/**"
       - "packages/housing/**"
       - "docs/**"
+      - "skills/rentswoop-setup/SKILL.md"
       - ".github/workflows/website.yml"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"

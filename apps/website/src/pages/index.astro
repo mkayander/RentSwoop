@@ -2,6 +2,13 @@
 import "@fontsource-variable/manrope/index.css";
 import "@fontsource-variable/inter/index.css";
 import "../styles/home.css";
+import { readFileSync } from "node:fs";
+const skill = readFileSync("../../skills/rentswoop-setup/SKILL.md", "utf8");
+const prompt = skill
+  .split("<!-- preview-start -->")[1]
+  .split("<!-- preview-end -->")[0]
+  .trim()
+  .replace("{{PREVIEW}}", new URL("/start/", Astro.site).href);
 import Demo from "../components/Demo";
 const title = "RentSwoop — Rental alerts from Notion to Telegram";
 const description =
@@ -92,9 +99,9 @@ const steps = [
             owner can rate.
           </p>
           <div class="actions">
-            <a class="button" href="/docs/">
-              Get started <span>→</span>
-            </a>
+            <button type="button" id="copy-setup" class="button">
+              Copy setup prompt
+            </button>
             <a href="#demo" class="secondary">
               <svg
                 width="20"
@@ -109,6 +116,20 @@ const steps = [
               </svg>
               Try the demo
             </a>
+          </div>
+          <div class="handoff">
+            <span id="copy-note" aria-live="polite">
+              Paste in your agent for a fictional preview.
+            </span>
+            <a href="/start/">Preview here</a> · <a href="/docs/">Self-host</a>
+            <details id="setup-prompt">
+              <summary>Read the prompt</summary>
+              <textarea
+                readonly
+                aria-label="Setup prompt"
+                rows="8"
+              >{prompt}</textarea>
+            </details>
           </div>
         </div>
         <div class="scene">
@@ -216,3 +237,45 @@ const steps = [
     </footer>
   </body>
 </html>
+
+<script>
+  const copy = document.querySelector<HTMLButtonElement>("#copy-setup")!;
+  const note = document.querySelector<HTMLElement>("#copy-note")!;
+  const prompt = document.querySelector<HTMLTextAreaElement>(
+    "#setup-prompt textarea",
+  )!;
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(prompt.defaultValue);
+      note.textContent = "Copied. Paste into your agent to start.";
+    } catch {
+      document.querySelector<HTMLDetailsElement>("#setup-prompt")!.open = true;
+      prompt.select();
+      note.textContent = "Copy the selected text and paste into your agent.";
+    }
+  });
+</script>
+<style is:global>
+  #copy-setup {
+    border: none;
+    font-family: inherit;
+    font-size: inherit;
+    cursor: pointer;
+  }
+  .handoff {
+    margin-top: 1rem;
+    font-size: 0.92rem;
+    color: var(--muted);
+    line-height: 1.75;
+  }
+  .handoff a {
+    text-decoration: underline;
+  }
+  .handoff summary {
+    cursor: pointer;
+  }
+  .handoff textarea {
+    width: 100%;
+    font: inherit;
+  }
+</style>
