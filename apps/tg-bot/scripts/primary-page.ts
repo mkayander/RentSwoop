@@ -1,5 +1,6 @@
 import { paymentRequest } from "@rentswoop/housing/rental-risk";
-import { rentalDetail } from "@rentswoop/housing";
+import { primaryIdentity } from "@rentswoop/housing";
+export { primaryIdentity };
 
 export type PrimaryInput = {
   listing: string;
@@ -18,22 +19,6 @@ export type PrimaryEvidence = {
 };
 
 const maxBytes = 4 * 1024 * 1024;
-
-// Check the raw URL before fetch can normalize path traversal, credentials or ports.
-export function primaryIdentity(url: string) {
-  if (typeof url !== "string" || url.length > 512 || /\s/.test(url)) return;
-  const idealista =
-    /^https:\/\/(?:www\.)?idealista\.com\/(?:en\/)?inmueble\/([1-9]\d{0,19})\/?$/.exec(
-      url,
-    );
-  if (idealista) return "idealista:" + idealista[1];
-  const fotocasa =
-    /^https:\/\/(?:www\.)?fotocasa\.es\/es\/alquiler\/vivienda\/(?:[a-z0-9-]+\/){1,6}([1-9]\d{0,19})\/d\/?$/.exec(
-      url,
-    );
-  if (fotocasa) return "fotocasa:" + fotocasa[1];
-  return rentalDetail(url)?.listing;
-}
 
 export function words(value: string) {
   return value

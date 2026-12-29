@@ -1,3 +1,4 @@
+import { primaryIdentity } from "@rentswoop/housing";
 import {
   control,
   fingerprint,
@@ -10,7 +11,17 @@ import {
 } from "./catalog.ts";
 import { parseReview, reviewWriterLimit } from "@rentswoop/housing/evidence";
 import { isReviewState, type ReviewState } from "@rentswoop/housing/review";
+import { costEvidence } from "@rentswoop/housing/cost-evidence";
+import {
+  rentalColumn,
+  field,
+  rental,
+  day,
+} from "@rentswoop/housing/enrichment";
+import { collect } from "./evidence.ts";
+import type { Enrichment } from "../lib/catalog-api.ts";
 export type Action =
+  | Enrichment
   | { op: "claim" }
   | { op: "recover"; owner: string | null }
   | { op: "complete"; result: string; state?: ReviewState }
@@ -31,6 +42,7 @@ export type RequestData = { workspace: string; epoch: number } & (
 );
 import { scanProperties } from "./notion-schema.ts";
 const inventoryFields = {
+  enrichment: ["Listing ID", "Rental evidence", "Fees", "Parking"],
   analysis: [
     ...Object.keys(scanProperties),
     "Housing facts",
@@ -244,7 +256,99 @@ export async function catalogCall(
     ["Working", "Queued"].includes(state ?? "")
   )
     throw Error("Unsettled evidence");
+  let observed: string | undefined;
   switch (input.op) {
+    case "enrich": {
+      const now = Date.now(),
+        first = Date.parse(p["First seen"]?.date?.start ?? "");
+      if (
+        primaryIdentity(p.URL?.url ?? "") !== listing ||
+        row.archived ||
+        row.in_trash ||
+        !Number.isFinite(first) ||
+        first > now ||
+        now - first > 30 * day ||
+        !["New", "Review", "Shortlist"].includes(p.Stage?.select?.name ?? "") ||
+        ["Blocked", "Conflict"].includes(p.Check?.select?.name ?? "") ||
+        !Number.isSafeInteger(input.watermark) ||
+        input.watermark < 1 ||
+        (await c.db
+          .prepare(
+            "SELECT coalesce(max(seq),0) AS head FROM catalog_events WHERE workspace=?",
+          )
+          .bind(c.workspace)
+          .first<number>("head")) !== input.watermark ||
+        (!input.text && !Object.keys(input.costs).length)
+      )
+        throw Error("Invalid enrichment target");
+      const result = await c.db
+        .prepare(
+          "SELECT page,request,state,payload FROM catalog_reviews WHERE workspace=? AND listing=? LIMIT 2001",
+        )
+        .bind(c.workspace, listing)
+        .all<{
+          page: string;
+          request: string;
+          state: string;
+          payload: string;
+        }>();
+      if (!result.success || result.results.length > 2000)
+        throw Error("Invalid review coverage");
+      const reviews = result.results.map((record) => {
+        const review: SourcePage = JSON.parse(record.payload);
+        const id = identity(review, true);
+        if (
+          id.target !== page ||
+          id.listing !== listing ||
+          id.state !== record.state ||
+          id.request !== record.request ||
+          id.page !== record.page
+        )
+          throw Error("Invalid review mapping");
+        return review;
+      });
+      const evidence = collect([row], reviews, now);
+      if (
+        evidence.invalid ||
+        evidence.held(row) ||
+        evidence.busy.has(page) ||
+        evidence.providerStops.has(page)
+      )
+        throw Error("Conflict with review");
+      const priorSnapshot = JSON.stringify(row);
+      const allowed = costEvidence(row, evidence.reviews.get(row.id), now);
+      for (const [k, v] of Object.entries(input.costs)) {
+        if (
+          (k !== "Parking" && k !== "Fees") ||
+          p[k]?.number !== null ||
+          allowed.state !== "supported" ||
+          allowed.patch[k] !== v
+        )
+          throw Error("Conflict with cost evidence");
+        p[k] = { number: v };
+      }
+      if (input.text !== null) {
+        if (!Array.isArray(p[rentalColumn]?.rich_text))
+          throw Error("Invalid rental mapping");
+        const prior = field(row, rentalColumn);
+        if (
+          prior &&
+          !(await c.db
+            .prepare(
+              "SELECT 1 FROM catalog_events WHERE workspace=? AND page=? AND actor=? AND version=? AND observed IS NOT NULL AND snapshot=?",
+            )
+            .bind(c.workspace, page, actor, expected, priorSnapshot)
+            .first())
+        )
+          throw Error("Conflict with manual evidence");
+        p[rentalColumn] = rich(input.text);
+        const estimate = rental(row, now);
+        if (!estimate || now - estimate.at > 900000)
+          throw Error("Invalid rental evidence");
+        observed = new Date(estimate.at).toISOString();
+      }
+      break;
+    }
     case "claim":
       if (state !== "Queued" || owner) throw Error("Claimed");
       owner = actor;
@@ -356,6 +460,16 @@ export async function catalogCall(
     default:
       throw Error("Unsupported");
   }
-  const command = { row, owner, home, actor, expected, replay, opKey };
+  const command = {
+    row,
+    owner,
+    home,
+    actor,
+    expected,
+    replay,
+    opKey,
+    observed,
+    watermark: input.op === "enrich" ? input.watermark : undefined,
+  };
   return persist(c, command, queue, "d1");
 }

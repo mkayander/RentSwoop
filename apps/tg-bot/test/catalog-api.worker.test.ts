@@ -1,3 +1,4 @@
+import { binding, field, rentalColumn } from "@rentswoop/housing/enrichment";
 import { env } from "cloudflare:workers";
 import { expect, test, vi } from "vitest";
 import api from "../src/catalog-api.ts";
@@ -57,6 +58,7 @@ async function setup() {
       "reviewer",
       "reviewer",
       "analysis",
+      "enrichment",
     ].map(async (role, i) => {
       const bytes = await crypto.subtle.digest(
         "SHA-256",
@@ -347,4 +349,131 @@ test("analysis grant can read inventory and evidence without writes, owners or r
     operations: ["read", "queue"],
     receipts: false,
   });
+});
+
+test("enrichment writes only supported gaps with a current review watermark and preserves operator fields", async () => {
+  const { send } = await setup();
+  const now = Date.now(),
+    first = new Date(now - 3600000).toISOString();
+  await send(2, intake);
+  const original = (await readPage(c, base.page))!.row;
+  const row = {
+    ...original,
+    properties: {
+      ...original.properties,
+      "First seen": { date: { start: first } },
+      Garage: { select: { name: "Included" } },
+      Fees: { number: 45 },
+      Parking: { number: null },
+      Notes: { rich_text: [{ plain_text: "operator" }] },
+      [rentalColumn]: { rich_text: [] },
+    },
+  };
+  // First seen is immutable. Seed the complete imported page directly in the isolated fixture.
+  await db.exec("DELETE FROM catalog_listings;\nDELETE FROM catalog_events");
+  await persist(
+    c,
+    { actor: "shadow", replay: "seed", row, expected: 0 },
+    false,
+    "d1",
+  );
+  const watermark = async () =>
+    (await db
+      .prepare("SELECT max(seq) AS n FROM catalog_events")
+      .first<number>("n"))!;
+  const estimate = {
+    version: 1,
+    ...base,
+    at: now,
+    first,
+    rent: 1250,
+    binding: binding(row),
+    place: {
+      precision: "building",
+      name: "Sample",
+      source: "Municipal",
+      input: "address",
+      radius: 0,
+      latitude: 41.39,
+      longitude: 2.16,
+    },
+    rides: { office: { low: 12, high: 22, path: [] } },
+  };
+  const command = {
+    ...base,
+    op: "enrich",
+    costs: { Parking: 0 },
+    text: JSON.stringify(estimate),
+    watermark: await watermark(),
+    expected: 1,
+    replay: "estimate",
+  };
+  expect((await send(6, command)).status).toBe(403);
+  expect((await send(7, { op: "queue", after: "" })).status).toBe(403);
+  expect((await send(7, { ...command, costs: { Rent: 500 } })).status).toBe(
+    400,
+  );
+  for (const patch of [
+    { costs: { Fees: 0 } },
+    { costs: { Parking: 80 } },
+    { watermark: 999 },
+    { text: "{}" },
+  ])
+    expect((await send(7, { ...command, ...patch })).status).toBe(409);
+  const receipt = {
+    receipt: { page: base.page, replay: "estimate", version: 2 },
+  };
+  expect(await (await send(7, command)).json()).toEqual(receipt);
+  expect(await (await send(7, command)).json()).toEqual(receipt);
+  const updated = (await readPage(c, base.page))!.row;
+  expect(updated.properties.Parking.number).toBe(0);
+  expect(updated.properties.Fees.number).toBe(45);
+  expect(field(updated, "Notes")).toBe("operator");
+  expect(field(updated, rentalColumn)).toBe(command.text);
+  expect(updated.properties["Office car"]).toBeUndefined();
+  expect(await (await send(7, read)).text()).not.toContain("operator");
+  const renewal = {
+    ...command,
+    costs: {},
+    replay: "renew",
+    expected: 2,
+    watermark: await watermark(),
+    text: JSON.stringify({ ...estimate, at: Date.now() }),
+  };
+  expect((await send(7, renewal)).status).toBe(200);
+  const snapshot = (await readPage(c, base.page))!.row;
+  snapshot.properties[rentalColumn] = { rich_text: [{ plain_text: "manual" }] };
+  await persist(
+    c,
+    { actor: "operator", replay: "manual", row: snapshot, expected: 3 },
+    false,
+    "d1",
+  );
+  expect(
+    (
+      await send(7, {
+        ...renewal,
+        expected: 4,
+        replay: "manual",
+        watermark: await watermark(),
+      })
+    ).status,
+  ).toBe(409);
+  await expect(
+    persist(
+      c,
+      {
+        actor: "writer",
+        replay: "stale",
+        row: snapshot,
+        expected: 4,
+        watermark: 1,
+      },
+      false,
+      "d1",
+    ),
+  ).rejects.toThrow("Conflict");
+  expect(field((await readPage(c, base.page))!.row, rentalColumn)).toBe(
+    "manual",
+  );
 });
