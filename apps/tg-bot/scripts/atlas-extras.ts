@@ -1,3 +1,5 @@
+import { garageRange } from "@rentswoop/housing/cost-evidence";
+import { enrichedExtras } from "@rentswoop/housing/enrichment";
 import { insight, surveyRecords } from "../src/atlas-insights.ts";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -15,7 +17,11 @@ function surveys(file?: string) {
     throw Error("Invalid survey file");
   return surveyRecords(readFileSync(file, "utf8"));
 }
-type Extra = { photo?: boolean; insights?: ReturnType<typeof insight> };
+type Extra = {
+  photo?: boolean;
+  enrichment?: ReturnType<typeof enrichedExtras>;
+  insights?: ReturnType<typeof insight>;
+};
 type PhotoLoader = ReturnType<typeof photoLoader>;
 // This index never enters a portable snapshot. Only the latest successful
 // household refresh can grant access to photos, for at most five minutes.
@@ -24,7 +30,14 @@ export class AtlasExtras {
   readonly file?: string;
   private readonly items = new WeakMap<
     AtlasSnapshot,
-    Map<string, { photo?: PhotoLoader; insights?: Extra["insights"] }>
+    Map<
+      string,
+      {
+        photo?: PhotoLoader;
+        enrichment?: ReturnType<typeof enrichedExtras>;
+        insights?: Extra["insights"];
+      }
+    >
   >();
   private current = new Map<string, PhotoLoader>();
   private until = 0;
@@ -32,11 +45,21 @@ export class AtlasExtras {
     this.photos = photos;
     this.file = file;
   }
-  prepare(snapshot: AtlasSnapshot, rows: Map<string, Apartment>, now: number) {
+  prepare(
+    snapshot: AtlasSnapshot,
+    rows: Map<string, Apartment>,
+    now: number,
+    all = [...rows.values()],
+  ) {
     const index = new Map<
       string,
-      { photo?: PhotoLoader; insights?: Extra["insights"] }
+      {
+        photo?: PhotoLoader;
+        enrichment?: ReturnType<typeof enrichedExtras>;
+        insights?: Extra["insights"];
+      }
     >();
+    const range = garageRange(all, now);
     const records = surveys(this.file);
     for (const home of snapshot.homes) {
       const row = rows.get(home.key);
@@ -47,7 +70,9 @@ export class AtlasExtras {
         origin.precision === "neighborhood" || origin.precision === "building"
           ? insight(home, records.get(home.key), now)
           : undefined;
-      if (photo || insights) index.set(home.key, { photo, insights });
+      const enrichment = enrichedExtras(row, now, range);
+      if (photo || insights || enrichment)
+        index.set(home.key, { photo, insights, enrichment });
     }
     this.items.set(snapshot, index);
   }
@@ -57,8 +82,12 @@ export class AtlasExtras {
     for (const [key, item] of this.items.get(snapshot) ?? []) {
       const photo = !mini && !!item.photo;
       if (photo && item.photo) current.set(key, item.photo);
-      if (photo || item.insights)
-        extras[key] = { photo, insights: item.insights };
+      if (photo || item.insights || item.enrichment)
+        extras[key] = {
+          photo,
+          insights: item.insights,
+          enrichment: item.enrichment,
+        };
     }
     if (!mini) {
       this.current = current;

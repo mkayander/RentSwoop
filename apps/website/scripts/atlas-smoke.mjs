@@ -26,6 +26,16 @@ export async function atlas(page, origin, mobile, desktop) {
   assert.equal(await page.$("input[type=file]"), null);
   await page.waitForSelector(".loader", { hidden: true, timeout: 30000 });
   await screenshot("day");
+  await click('[aria-label="Underground metro"]');
+  assert.equal(
+    await page.$eval(".tunnel-toggle", (el) => el.getAttribute("aria-pressed")),
+    "false",
+  );
+  await click(".map-switch button:last-child");
+  await page.waitForSelector(".rail-chips button:nth-child(2)");
+  await screenshot("metro");
+  await click(".map-switch button:first-child");
+  await click('[aria-label="Underground metro"]');
   await click('[aria-label="Night mode"]');
   await screenshot("night");
   await click('[aria-label="Barcelona landmarks"]');
@@ -59,10 +69,15 @@ export async function atlas(page, origin, mobile, desktop) {
   await click(".zonetoggle");
   await expect("1 of 9 homes in reach");
   await click(".zonepane .link");
-  await expect("4 of 9 homes in reach");
+  await expect("5 of 9 homes in reach");
   await click(".zonecount");
-  await expect("3 gained");
-  for (const name of ["Balcony on Girona", "Mercat studio", "Seafront flat"])
+  await expect("4 gained");
+  for (const name of [
+    "Balcony on Girona",
+    "Mercat studio",
+    "Seafront flat",
+    "Provença penthouse",
+  ])
     await expect("New · " + name);
   await click("dialog .actions .link");
   await expect("0 gained");

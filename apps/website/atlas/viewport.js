@@ -1,3 +1,4 @@
+import { underground } from "./underground.mjs";
 import * as T from "three";
 import { createScene, basemap, unpack } from "./city.js";
 import { radius } from "./model.mjs";
@@ -52,10 +53,21 @@ export async function makeView(host, notify) {
   const mapArea = host.querySelector(".map");
   const canvas = host.querySelector("canvas"),
     city = await unpack();
-  let renderer, world, paper, ctx;
+  let renderer, world, paper, ctx, tunnels;
   const small = host.clientWidth < 760;
-  if (canvas.getContext("webgl2", { alpha: false, antialias: true })) {
-    renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  if (
+    canvas.getContext("webgl2", {
+      alpha: false,
+      antialias: true,
+      stencil: true,
+    })
+  ) {
+    renderer = new T.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      stencil: true,
+    });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     world = createScene(renderer, city, small);
   } else ctx = canvas.getContext("2d");
@@ -124,6 +136,20 @@ export async function makeView(host, notify) {
     );
     ctx.drawImage(paper, 0, 0);
     ctx.restore();
+    if (state.subway && state.rail) {
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 2;
+      for (const line of state.rail) {
+        ctx.strokeStyle = line.color;
+        for (const path of line.paths) {
+          ctx.beginPath();
+          for (const p of path) ctx.lineTo(...project(p));
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
   }
   function redraw() {
     cameraUpdate();
@@ -131,6 +157,10 @@ export async function makeView(host, notify) {
     if (renderer) {
       world.landmarks.visible = !isFlat;
       world.scene.children[1].scale.y = Math.max(0.005, view.tilt / 49);
+      if (state.rail) {
+        tunnels ??= underground(T, state.rail, world);
+        tunnels.visible = state.subway;
+      }
       renderer.render(world.scene, camera);
     } else fallback();
     overlay();
@@ -193,6 +223,40 @@ export async function makeView(host, notify) {
       });
     }
     const chosen = state.homes[state.chosen];
+    if (chosen?.placed && chosen.uncertainty) {
+      const ring = Array.from({ length: 65 }, (_, i) => {
+        const angle = (i * Math.PI) / 32;
+        return [
+          2.19 + (chosen.x + chosen.uncertainty * Math.cos(angle)) / 83500,
+          41.395 - (chosen.z + chosen.uncertainty * Math.sin(angle)) / 111200,
+        ];
+      });
+      host
+        .querySelector(".origin-area")
+        ?.setAttribute(
+          "d",
+          polygonPath([ring], project, view, scale / view.zoom),
+        );
+    }
+    if (chosen?.placed)
+      for (const line of state.lines ?? []) {
+        const elements = host.querySelectorAll(".road-" + line.key);
+        if (!elements.length) continue;
+        // Only draw consecutive visible segments. Never bridge the camera
+        // plane or connect anonymized route ends to homes or destinations.
+        let path = "",
+          connected = false;
+        for (const point of line.points) {
+          const [x, y] = project(point);
+          if (cursor.z < -1 || cursor.z > 1 || !Number.isFinite(x + y)) {
+            connected = false;
+            continue;
+          }
+          path += (connected ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+          connected = true;
+        }
+        for (const el of elements) el.setAttribute("d", path);
+      }
     const occupied = [
       [W - 230, 0, W, (host.querySelector(".zones")?.offsetHeight ?? 50) + 28],
       [W - (mobile ? 47 : 66), H - (mobile ? 274 : 296), W, H - 20],
@@ -317,6 +381,7 @@ export async function makeView(host, notify) {
   }
   function update(s) {
     const changed = night !== s.night;
+    const toggle = state.subway !== s.subway;
     const hasMoved = state.chosen !== s.chosen && state.chosen !== undefined;
     const hadNoPanel = state.chosen < 0;
     state = s;
@@ -326,6 +391,7 @@ export async function makeView(host, notify) {
       else paper = basemap(city, night, true, true);
     }
     if (changed || hadNoPanel !== s.chosen < 0) resize();
+    else if (toggle) redraw();
     else overlay();
     if (hasMoved && s.homes[s.chosen]?.placed) {
       const h = state.homes[s.chosen];
@@ -463,6 +529,10 @@ export async function makeView(host, notify) {
     cleanup: () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
+      tunnels?.children.forEach((o) => {
+        o.geometry.dispose();
+        o.material.dispose();
+      });
       renderer?.dispose();
     },
   };

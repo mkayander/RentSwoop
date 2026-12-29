@@ -96,7 +96,7 @@ export function apartments(
 ): Promise<Apartment[]> {
   // Legacy schemas may have either optional field independently. Never
   // retry failed pagination, access denial, or drop required workspace evidence.
-  const read = (housing: boolean, location: boolean) =>
+  const read = (housing: boolean, location: boolean, rental = false) =>
     readPages<Apartment>(
       e,
       "data_sources/" +
@@ -107,7 +107,8 @@ export function apartments(
         (housing || e.SEARCH_POLICY?.workspaceException
           ? "&filter_properties=Housing%20facts"
           : "") +
-        (email ? "&filter_properties=Notes" : "") +
+        (rental ? "&filter_properties=Rental%20evidence" : "") +
+        (email || rental ? "&filter_properties=Notes" : "") +
         (personalize
           ? "&filter_properties=" +
             encodeURIComponent(e.RATING_PROPERTY || "Rating")
@@ -124,20 +125,29 @@ export function apartments(
       e.NOTION_SOURCE,
     );
 
-  if (facts !== "optional") return read(facts, false);
   const schema = (e: unknown) => e instanceof Error && e.message === "HTTP 400";
-  return read(true, true).catch(async (error: unknown) => {
-    if (!schema(error)) throw error;
-    try {
-      return await read(true, false);
-    } catch (second) {
-      if (!schema(second) || e.SEARCH_POLICY?.workspaceException) throw second;
-    }
-    try {
-      return await read(false, true);
-    } catch (third) {
-      if (!schema(third)) throw third;
-      return read(false, false);
-    }
-  });
+  if (personalize)
+    return read(true, true, true).catch((error: unknown) => {
+      if (!schema(error)) throw error;
+      return legacy();
+    });
+  return legacy();
+  function legacy() {
+    if (facts !== "optional") return read(facts, false);
+    return read(true, true).catch(async (error: unknown) => {
+      if (!schema(error)) throw error;
+      try {
+        return await read(true, false);
+      } catch (second) {
+        if (!schema(second) || e.SEARCH_POLICY?.workspaceException)
+          throw second;
+      }
+      try {
+        return await read(false, true);
+      } catch (third) {
+        if (!schema(third)) throw third;
+        return read(false, false);
+      }
+    });
+  }
 }

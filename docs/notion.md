@@ -23,6 +23,8 @@ Create a table with the properties below. Match property names and types exactly
 | Score                      | Number      | External suitability score out of 100                                                           |
 | Rating                     | Number      | Owner vote from 1 to 5. Rename via `RATING_PROPERTY` if needed. Keep this separate from Score.  |
 
+The optional [catalog enrichment job](product/enrichment.md) adds **Rental evidence** (Text). It stores versioned, time-limited location and journey estimates, including route segments. Keep it private and separate from the rating field. Personalized rankings and Atlas request this column with Notes, Location evidence and Housing facts. Existing installations without the optional column retain their ordinary queries. Regular scans do not use the generated routes.
+
 ## Check the schema
 
 Run `bash setup.sh check-notion` from the repository root before pairing. Setup checks the same schema automatically before pairing or deploying. It checks column definitions only. Extra columns and empty cells are allowed.
@@ -55,7 +57,7 @@ Use a separate private data source for the [verification queue and reviewer inst
 
 ## Email evidence
 
-The optional email shortlist reads `Notes` (Text) only when browsing or scheduling email reviews. Mark imported email evidence with the literal `email-only` and populate the structured listing fields. Use a direct URL without tracking parameters and a matching ID such as `idealista:12345` or `fotocasa:12345`. Raw notes stay out of Telegram. Leave unknown amounts empty. Regular scans require no additional columns.
+The optional email shortlist reads `Notes` (Text) when browsing or scheduling email reviews. Personalized queries also use Notes to detect changes that invalidate generated evidence. Mark imported email evidence with the literal `email-only` and populate the structured listing fields. Use a direct URL without tracking parameters and a matching ID such as `idealista:12345` or `fotocasa:12345`. Raw notes stay out of Telegram. Leave unknown amounts empty. Regular scans require no additional columns.
 
 The optional rental assistant reads the configured owner rating alongside active records for recommendations only. Regular alert scans do not read ratings. The computed fit never overwrites Score.
 

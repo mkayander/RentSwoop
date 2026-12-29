@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   baseline,
+  destination,
   clusters,
   filterHomes,
   homes,
@@ -14,10 +15,15 @@ const relaxed = places.map((d) => ({ ...d, time: 20 }));
 await test("15 to 20 minutes, additions, undo, relocation and other binding restrictions", () => {
   assert.equal(scenario(homes, places, places).within.length, 1);
   const result = scenario(homes, places, relaxed);
-  assert.equal(result.within.length, 4);
+  assert.equal(result.within.length, 5);
   assert.deepEqual(
     result.gained.map((h) => h.name),
-    ["Balcony on Girona", "Mercat studio", "Seafront flat"],
+    [
+      "Balcony on Girona",
+      "Mercat studio",
+      "Seafront flat",
+      "Provença penthouse",
+    ],
   );
   assert.deepEqual(scenario(homes, relaxed, places).lost, result.gained);
   assert.equal(
@@ -196,4 +202,156 @@ await test("routing export adapter strips unrelated metadata and rejects conflic
   assert.throws(() =>
     adaptAreas({ ...metadata, direction: "outbound" }, fromRouter),
   );
+});
+
+import { enrich, miniRoute, projections } from "../atlas/enrichment.mjs";
+await test("a private center stays approximate, estimates leave confirmed costs alone and paths follow supplied points", () => {
+  const data = {
+    center: { longitude: 2.19, latitude: 41.395, radius: 180 },
+    routes: {
+      work: [
+        [2.19, 41.395],
+        [2.192, 41.394],
+        [2.195, 41.395],
+      ],
+      beach: [
+        [2.19, NaN],
+        [2.18, 41.394],
+      ],
+    },
+    garage: { low: 60, high: 90, samples: 2 },
+  };
+  const h = {
+    precision: "unknown",
+    placed: false,
+    price: 1600,
+    floor: true,
+    monthly: { parking: null },
+  };
+  const home = enrich(h, data);
+  assert.equal(home.precision, "area");
+  assert.equal(home.placed, true);
+  assert.equal(home.uncertainty, 180);
+  assert.equal(home.price, 1600);
+  assert.equal(home.monthly.parking, null);
+  assert.equal(home.garage.samples, 2);
+  const lines = projections(home, baseline(false));
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].points.length, 3);
+  assert.match(miniRoute(lines)[0].path, /^M[^L]+L[^L]+L/);
+  assert.equal(
+    projections(
+      home,
+      baseline(false).map((d) => ({ ...d, enabled: false })),
+    ).length,
+    0,
+  );
+  assert.equal(
+    projections(
+      home,
+      baseline(false).map((d) => ({ ...d, mode: 0 })),
+    ).length,
+    0,
+  );
+  assert.equal(
+    enrich({ ...h, precision: "building" }, data).uncertainty,
+    undefined,
+  );
+  assert.deepEqual(
+    enrich(h, {
+      garage: { low: 0, high: 1, samples: 0 },
+      center: { longitude: 2, latitude: 41, radius: 0 },
+    }),
+    h,
+  );
+});
+
+import transit from "../atlas/assets/transit.json" with { type: "json" };
+await test("Barcelona metro branches contain ordered station nodes on contiguous physical tracks", () => {
+  assert.match(transit.source, /OpenStreetMap contributors.*ODbL/);
+  assert.deepEqual(
+    transit.lines.map((l) => l.name),
+    [
+      "L1",
+      "L2",
+      "L3",
+      "L4",
+      "L5",
+      "L6",
+      "L7",
+      "L8",
+      "L9N",
+      "L9S",
+      "L10N",
+      "L10S",
+      "L11",
+      "L12",
+    ],
+  );
+  for (const line of transit.lines) {
+    assert.match(line.color, /^#[0-9a-f]{6}$/i);
+    assert.equal(line.paths.length, 1);
+    const [path] = line.paths;
+    assert.ok(
+      path.every(
+        ([lon, lat]) => lon > 1.9 && lon < 2.4 && lat > 41.2 && lat < 41.6,
+      ),
+    );
+    assert.ok(line.stations.length >= 2);
+    let previous = -1;
+    for (const station of line.stations) {
+      assert.ok(station.name.trim());
+      const index = path.findIndex(
+        ([lon, lat]) => lon === station.lon && lat === station.lat,
+      );
+      assert.ok(index > previous, line.name + " stop missing or out of order");
+      previous = index;
+    }
+    assert.equal(previous, path.length - 1);
+  }
+});
+
+import { underground } from "../atlas/underground.mjs";
+import * as T from "three";
+await test("underground rails are physically below the surface with dimmer stencil treatment under buildings", () => {
+  const scene = new T.Scene(),
+    building = new T.Mesh(),
+    landmarks = new T.Group();
+  scene.add(new T.Group(), building, landmarks);
+  const line = {
+    color: "#aabbcc",
+    paths: [
+      [
+        { x: 1, z: 2 },
+        { x: 30, z: 4 },
+      ],
+    ],
+    stations: [{ x: 1, z: 2 }],
+  };
+  const rails = underground(T, [line], { scene, landmarks });
+  const [ground, under] = rails.children;
+  const pos = ground.geometry.attributes.position;
+  assert.ok(pos.count > 6);
+  for (let i = 0; i < pos.count; i++) assert.equal(pos.getY(i), -18);
+  assert.equal(building.material.stencilRef, 1);
+  assert.equal(under.material.stencilRef, 1);
+  assert.ok(
+    under.material.opacity < ground.material.opacity &&
+      ground.material.opacity < 1,
+  );
+  assert.equal(under.material.depthWrite, false);
+  assert.equal(under.material.depthFunc, T.GreaterDepth);
+});
+await test("each demo home selects a real named beach until its destination is moved", () => {
+  const beach = places[1];
+  assert.equal(destination(homes[0], beach).detail, "Platja de la Nova Icària");
+  assert.equal(destination(homes[1], beach).detail, "Platja de la Mar Bella");
+  const custom = {
+    ...beach,
+    nearest: false,
+    detail: "Custom point",
+    x: 123,
+    z: 321,
+  };
+  assert.equal(destination(homes[1], custom), custom);
 });

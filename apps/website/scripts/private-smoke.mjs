@@ -17,8 +17,30 @@ export async function privateSmoke(browser) {
   };
   const now = Date.now();
   const data = await snapshot(false, telegram.secret, now);
+  const selected = data.homes[0];
+  Object.assign(selected, { precision: "area", lat: null, lon: null });
+  const extras = {
+    expose: () => ({
+      [selected.key]: {
+        enrichment: {
+          center: { longitude: 2.19, latitude: 41.395, radius: 420 },
+          garage: { low: 68, high: 100, samples: 4 },
+          method: "Local road graph",
+          beachName: "Test Cove",
+          beachKm: 1.75,
+          routes: {
+            work: [
+              [2.19, 41.395],
+              [2.192, 41.394],
+              [2.199, 41.396],
+            ],
+          },
+        },
+      },
+    }),
+  };
   const server = atlasServer(
-    { origin, user, password, telegram },
+    { origin, user, password, telegram, extras },
     async () => data,
   );
   server.listen(4180, "127.0.0.1");
@@ -36,6 +58,66 @@ export async function privateSmoke(browser) {
         name,
       );
     await match(data.homes[0].name);
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector(".road-work.flow")
+          ?.getAttribute("d")
+          ?.includes("L") &&
+        document
+          .querySelector(".origin-area")
+          ?.getAttribute("d")
+          ?.endsWith("Z"),
+    );
+    assert.equal(await page.$(".origin"), null);
+    assert.equal(await page.$(".road-beach"), null);
+    await page.setViewport({ width: 1200, height: 840 });
+    await page.emulateMediaFeatures([
+      { name: "prefers-reduced-motion", value: "reduce" },
+    ]);
+    assert.equal(
+      await page.$eval(
+        ".road-work.flow",
+        (el) => getComputedStyle(el).animationName,
+      ),
+      "none",
+    );
+    await page
+      .locator('::-p-aria(Disable Work connection[role="button"])')
+      .click();
+    await page.waitForFunction(() => !document.querySelector(".road-work"));
+    await page
+      .locator('::-p-aria(Enable Work connection[role="button"])')
+      .click();
+    await page.locator('::-p-aria(View home details[role="button"])').click();
+    await match("Test Cove · 1.75 km");
+    await match("Parking across the catalog");
+    await match("Local road graph");
+    await page.locator('::-p-aria(Close[role="button"])').click();
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+    await page.setViewport({ width: 390, height: 844 });
+    const press = async (name) =>
+      page.locator("::-p-aria(" + name + '[role="button"])').click();
+    await press("Underground metro");
+    await press("Underground metro");
+    await press("Metro");
+    await page.waitForSelector(".station-dot");
+    assert.ok(
+      await page.$eval(
+        ".region-map",
+        (el) => el.clientWidth >= 380 && el.clientHeight > 300,
+      ),
+    );
+    assert.equal(await page.$$eval(".rail-chips button", (a) => a.length), 15);
+    await press("L1");
+    await page.waitForSelector(".rail-summary select");
+    await page.select(
+      ".rail-summary select",
+      await page.$eval(".rail-summary option:nth-child(2)", (o) => o.value),
+    );
+    await press("Region");
+    await page.waitForSelector(".region-price");
+    await press("City");
     await historySmoke(page);
     const link = await atlasLink(
       { ATLAS_KEY: telegram.secret, ATLAS_BOT: "ExampleBot/atlas" },

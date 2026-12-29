@@ -1,3 +1,4 @@
+import { rental } from "./enrichment.ts";
 import { monthlyCost } from "./index.ts";
 import { listingOrigin } from "./location.ts";
 import { shortlist, decisionAction, type Ranked } from "./ranking.ts";
@@ -200,7 +201,13 @@ export function projectAtlas(
   )
     throw Error("Ambiguous Atlas inventory");
   const homes = shortlist(ranked).map((x): AtlasHome => {
-    const origin = listingOrigin(x.row, now);
+    const inferred = rental(x.row, now)?.place;
+    const origin = inferred
+      ? {
+          name: inferred.precision === "building" ? undefined : inferred.name,
+          point: inferred.precision === "building" ? inferred : undefined,
+        }
+      : listingOrigin(x.row, now);
     const reviewedAt = x.review ? new Date(x.review.at).toISOString() : null;
     const trip = (dest: "office" | "beach"): Trip | null => {
       const est = x.estimates[dest],
@@ -211,7 +218,11 @@ export function projectAtlas(
             low: est?.[0] ?? high,
             high,
             kind: est ? "estimate" : "stored",
-            at: est ? reviewedAt : null,
+            at: x.modelAt[dest]
+              ? new Date(x.modelAt[dest]).toISOString()
+              : est
+                ? reviewedAt
+                : null,
           };
     };
     const { rent, fees, parking } = x.monthly;

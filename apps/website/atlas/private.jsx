@@ -1,3 +1,4 @@
+import { enrich } from "./enrichment.mjs";
 import React, { useEffect, useRef, useState } from "react";
 import { parseAtlas } from "@rentswoop/housing/atlas";
 import { projectHome } from "./model.mjs";
@@ -23,7 +24,7 @@ export default function Viewer({ App, districts }) {
       ...data,
       key,
       homes: data.homes.map((h, i) => ({
-        ...projectHome(h, i, districts),
+        ...enrich(projectHome(h, i, districts), extras?.[h.key]?.enrichment),
         photo:
           extras?.[h.key]?.photo && !key ? "/api/atlas/photo/" + h.key : null,
         insights: extras?.[h.key]?.insights,

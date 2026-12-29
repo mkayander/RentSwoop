@@ -14,6 +14,8 @@
     "./location": "./src/location.ts",
     "./scenario": "./src/scenario.ts",
     "./terms": "./src/terms.ts",
+    "./cost-evidence": "./src/cost-evidence.ts",
+    "./enrichment": "./src/enrichment.ts",
     "./parking": "./src/parking.ts",
     "./rental-risk": "./src/rental-risk.ts",
     "./top": "./src/top.ts",
