@@ -106,7 +106,7 @@ export async function snapshot(
     },
     (x) => evidence?.status === "ok" && evidence.held(x.row),
   );
-  extras?.prepare(data, inventory, now);
+  extras?.prepare(data, inventory, now, rows);
   return data;
 }
 export function save(path: string, json: string) {

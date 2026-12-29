@@ -1,3 +1,6 @@
+import { ModeSwitch, Metro, rail } from "./Metro.jsx";
+import { JourneyDetails, JourneyLayers } from "./Journeys.jsx";
+import { projections } from "./enrichment.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PrivatePhoto, Insights } from "./Insights.jsx";
 import { Priority, Personal, NetworkLayers } from "./Personal.jsx";
@@ -37,6 +40,7 @@ import {
   EyeOff,
   PenLine,
   House,
+  TrainFront,
 } from "lucide-react";
 import {
   homes as examples,
@@ -52,6 +56,7 @@ import {
   clusters,
   preferenceScore,
   baseline,
+  destination,
 } from "./model.mjs";
 
 const icons = [BriefcaseBusiness, Waves, Dumbbell],
@@ -95,7 +100,11 @@ function Evidence({ h }) {
   return (
     <p>
       {h.tier} · {h.confidence ?? "demo"} confidence ·{" "}
-      {h.placed ? h.precision : "unplaced"}
+      {h.placed || h.regional
+        ? h.method?.startsWith("Address match")
+          ? "address match · unconfirmed"
+          : h.precision
+        : "unplaced"}
       {h.monthly && (
         <>
           {" "}
@@ -200,6 +209,8 @@ function App({ catalog, controls }) {
     [night, evening] = useState(
       () => __PRIVATE__ && matchMedia("(prefers-color-scheme: dark)").matches,
     ),
+    [subway, showSubway] = useState(true),
+    [style, setStyle] = useState("City"),
     [flat, flatten] = useState(false),
     [saved, save] = useState(demo ? ["1", "4"] : []),
     [filter, limit] = useState(initial),
@@ -259,11 +270,16 @@ function App({ catalog, controls }) {
               ]
             : [],
         );
+  const targets = dest.map((d) => destination(current, d));
+  const lines = demo ? [] : projections(current, dest);
   snapshot.current = {
+    rail,
+    subway,
+    lines,
     areas,
     night,
     chosen,
-    dest: demo ? dest : [],
+    dest: demo && current ? targets : [],
     moving,
     zone: demo && zone,
     homes,
@@ -271,9 +287,14 @@ function App({ catalog, controls }) {
   useEffect(() => {
     const launched =
       catalog?.key && catalog.homes.find((h) => h.key === catalog.key);
-    show(launched && !launched.placed ? "All homes" : "");
+    show(launched && !launched.placed && !launched.regional ? "All homes" : "");
     move(null);
   }, [catalog]);
+  useEffect(() => {
+    if (current?.regional && !current.placed)
+      setStyle((s) => (s === "City" ? "Region" : s));
+  }, [current]);
+  const regional = style !== "City";
   // One anonymous history entry lets the system Back button dismiss the sheet.
   useEffect(() => {
     if (!__PRIVATE__) return;
@@ -314,6 +335,7 @@ function App({ catalog, controls }) {
       view.current?.go({ x: homes[id].x, z: homes[id].z, zoom: 1.26 });
   }
   function reset() {
+    setStyle("City");
     view.current?.reset();
     flatten(ready === false);
   }
@@ -347,6 +369,7 @@ function App({ catalog, controls }) {
                       x: Math.round(data.x),
                       z: Math.round(data.z),
                       detail: "Custom point",
+                      nearest: false,
                     }
                   : d,
               ),
@@ -434,9 +457,25 @@ function App({ catalog, controls }) {
               <span className="symbol">
                 <Icon />
               </span>
-              <b>{d.name}</b>
+              <b
+                title={
+                  d.key === "beach"
+                    ? demo
+                      ? targets[i].detail
+                      : h.beachName
+                    : undefined
+                }
+              >
+                {d.name}
+              </b>
               <span className="distance">
-                {d.enabled ? (demo ? km(h, d) : trip(h, d)?.kind) : "Off"}
+                {d.enabled
+                  ? demo
+                    ? km(h, destination(h, d))
+                    : lines.some((line) => line.key === d.key)
+                      ? "Car path"
+                      : trip(h, d)?.kind
+                  : "Off"}
               </span>
               <strong>{duration(trip(h, d))}</strong>
             </button>
@@ -535,7 +574,23 @@ function App({ catalog, controls }) {
         </div>
       </header>
       <main ref={host} className={moving !== null ? "moving" : ""}>
-        <div className="map">
+        <div className={"map" + (regional ? " has-regional" : "")}>
+          <ModeSwitch mode={style} setMode={setStyle} />
+          {regional && (
+            <Metro
+              key={style}
+              mode={style}
+              current={current}
+              homes={filtered}
+              lines={lines}
+              choose={select}
+              details={() => open("Home details")}
+              cluster={(members) => {
+                setGroup(members);
+                open("Nearby homes");
+              }}
+            />
+          )}
           <canvas aria-label="Barcelona city model. Drag to pan, scroll or pinch to zoom, shift-drag to rotate." />
           <div className="haze" />
           {ready == null && (
@@ -544,7 +599,12 @@ function App({ catalog, controls }) {
             </div>
           )}
           <svg className="arcs" width="100%" height="100%" aria-hidden="true">
-            {!demo && <NetworkLayers areas={areas} />}
+            {!demo && (
+              <>
+                <NetworkLayers areas={areas} />
+                <JourneyLayers home={current} lines={lines} />
+              </>
+            )}
             {demo && zone && hidden.length < 3 && (
               <g>
                 <defs>
@@ -682,7 +742,7 @@ function App({ catalog, controls }) {
                   </span>
                   <div>
                     {d.name}
-                    <b>~{minutes(current, d, d.mode)} min</b>
+                    <b>~{minutes(current, targets[i], d.mode)} min</b>
                   </div>
                 </button>
               );
@@ -756,8 +816,11 @@ function App({ catalog, controls }) {
                   <ChevronRight />
                 </button>
                 <small>
-                  {demo ? "Illustrative radii & arcs" : "File evidence only"} ·
-                  no routing
+                  {demo
+                    ? "Illustrative radii & arcs · no routing"
+                    : lines.length
+                      ? "Estimated drives · private ends omitted"
+                      : "Imported evidence only"}
                 </small>
                 {areas.length > 0 && (
                   <small className="network-key">
@@ -807,6 +870,15 @@ function App({ catalog, controls }) {
             </div>
           )}
           <div className="map-tools">
+            <button
+              className="icon tunnel-toggle"
+              aria-pressed={subway}
+              aria-label="Underground metro"
+              title="Underground metro"
+              onClick={() => showSubway(!subway)}
+            >
+              <TrainFront />
+            </button>
             <Btn label="Face north" onClick={() => view.current?.north()}>
               <svg viewBox="0 0 26 26" className="north-arrow">
                 <path fill="#f35f5a" d="M13 1 19 14 13 12 7 14Z" />
@@ -871,7 +943,11 @@ function App({ catalog, controls }) {
               </div>
               <button className="title" onClick={() => open("Home details")}>
                 {current.name} <i /> {current.area ?? "No area"}
-                {current.placed ? "" : " · Unplaced"}
+                {current.placed
+                  ? ""
+                  : current.regional
+                    ? " · Region"
+                    : " · Unplaced"}
               </button>
               <Specs h={current} />
               {!demo && catalog.signal?.(current)}
@@ -1043,7 +1119,7 @@ function App({ catalog, controls }) {
             <>
               <p>
                 {demo
-                  ? "Move any destination or set individual limits. Arcs and radii are illustrative."
+                  ? "Each home uses its nearest listed beach. The circle follows the selected home. Move the beach marker for a shared destination. Arcs and radii are illustrative."
                   : "Work, beach and gym use imported trips only. Turn these off to explore personal places alone."}{" "}
                 A disabled place does not constrain results. Changes stay in
                 this tab.
@@ -1059,7 +1135,7 @@ function App({ catalog, controls }) {
                     <div>
                       <b>{d.name}</b>
                       <small>
-                        {demo ? d.detail : "From catalog"} ·{" "}
+                        {demo ? targets[i].detail : "From catalog"} ·{" "}
                         {d.enabled ? "On" : "Off"}
                       </small>
                       <select
@@ -1178,7 +1254,7 @@ function App({ catalog, controls }) {
                     status,
                 )
                 .join(" · ")}{" "}
-              · {list.filter((h) => !h.placed).length} unplaced
+              · {list.filter((h) => !h.placed && !h.regional).length} unplaced
             </p>
           )}
           {(modal === "Nearby homes" ||
@@ -1207,8 +1283,8 @@ function App({ catalog, controls }) {
                         {h.name}
                       </b>
                       <small>
-                        {h.placed ? h.precision : "Unplaced"} · {h.tier} ·{" "}
-                        {limiter(h, dest)}
+                        {h.placed || h.regional ? h.precision : "Unplaced"} ·{" "}
+                        {h.tier} · {limiter(h, dest)}
                       </small>
                       <small>
                         {h.area} · {money(h)}{" "}
@@ -1253,6 +1329,7 @@ function App({ catalog, controls }) {
               </div>
               {!demo && (
                 <>
+                  <JourneyDetails h={current} places={dest} />
                   <Insights h={current} />
                   {catalog.timeline?.(current)}
                 </>
@@ -1261,6 +1338,7 @@ function App({ catalog, controls }) {
               {trips(current)}
               {demo ? (
                 <p>
+                  {targets[1].detail} · {km(current, targets[1])} straight line.
                   Fictional home. Times are rough estimates. Availability is
                   unknown.
                 </p>
@@ -1310,7 +1388,12 @@ function App({ catalog, controls }) {
                         ))}
                       </select>
                       <Photo h={h} />
-                      {!demo && <Insights h={h} />}
+                      {!demo && (
+                        <>
+                          <JourneyDetails h={h} places={dest} compact />
+                          <Insights h={h} />
+                        </>
+                      )}
                       <Evidence h={h} />
                       <b>{money(h)}</b>
                       <small>{h.area}</small>
@@ -1386,6 +1469,23 @@ function App({ catalog, controls }) {
                 city. Select Barcelona to visit landmarks. Buildings are
                 simplified and landmarks exaggerated.
               </p>
+              <p>
+                Regional boundaries and Metro data © OpenStreetMap contributors.
+                Track depth is illustrative. Lines show geography only.
+              </p>
+              {!demo && (
+                <p>
+                  Local address matching uses{" "}
+                  <a
+                    href="https://opendata-ajuntament.barcelona.cat/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open Data BCN
+                  </a>
+                  . A matched address still needs confirmation.
+                </p>
+              )}
               <p>
                 Map by{" "}
                 <a

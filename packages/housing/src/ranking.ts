@@ -1,3 +1,4 @@
+import { rental } from "./enrichment.ts";
 import { housingFacts } from "./layout.ts";
 import { reviewTerms, type Review } from "./evidence.ts";
 import {
@@ -107,6 +108,20 @@ function traits(
     estimates.office = review.estimates.office;
   if (usable && knownBeach === null && review.estimates.beach)
     estimates.beach = review.estimates.beach;
+  const modelAt: Partial<Record<"office" | "beach", number>> = {};
+  const data = rental(row, now);
+  if (data)
+    for (const key of ["office", "beach"] as const) {
+      const ride = data.rides[key];
+      if (
+        ride &&
+        !estimates[key] &&
+        (key === "office" ? knownOffice : knownBeach) === null
+      ) {
+        estimates[key] = [ride.low, ride.high];
+        modelAt[key] = data.at;
+      }
+    }
   const office = knownOffice ?? estimates.office?.[1] ?? null;
   const beach = knownBeach ?? estimates.beach?.[1] ?? null;
 
@@ -195,6 +210,8 @@ function traits(
     id: key(row),
     review,
     estimates,
+    modelAt,
+    beachName: modelAt.beach ? data?.beach?.name : undefined,
     risks: [...new Set(risks)],
     layout,
     monthly,
@@ -505,9 +522,12 @@ export function cardLabels(language: Language) {
     return (
       (k === "office"
         ? t("🏢 Office ", "🏢 Офис ")
-        : t("🏖 Beach ", "🏖 Пляж ")) +
+        : x.beachName
+          ? "🏖 " + x.beachName + " "
+          : t("🏖 Beach ", "🏖 Пляж ")) +
       (range ? "≈ " + range.join("–") : (x[k] ?? "?")) +
-      (x[k] === null ? "" : t(" min", " мин"))
+      (x[k] === null ? "" : t(" min", " мин")) +
+      (x.modelAt[k] ? t(" · car model", " · авто, модель") : "")
     );
   };
   const checks = (x: Ranked) =>

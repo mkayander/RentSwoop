@@ -25,6 +25,7 @@ export function isScanProperty(name: string) {
   return (
     name === "Housing facts" ||
     name === "Location evidence" ||
+    name === "Rental evidence" ||
     Object.hasOwn(scanProperties, name)
   );
 }

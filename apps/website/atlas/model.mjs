@@ -1,3 +1,4 @@
+import coast from "./assets/coast.json" with { type: "json" };
 import { matchingArea } from "./areas.mjs";
 // Synthetic catalog. Local axes are east and south in metres from 2.19 E, 41.395 N.
 export const homes = [
@@ -139,7 +140,12 @@ export const homes = [
 }));
 export const places = [
   { name: "Work", detail: "22@ district", x: 963, z: -1090, color: "#6051e7" },
-  { name: "Beach", detail: "Bogatell", x: 1292, z: 283, color: "#008cab" },
+  {
+    name: "Beach",
+    detail: "Nearest bathing beach",
+    nearest: true,
+    color: "#008cab",
+  },
   { name: "Gym", detail: "City center", x: -1790, z: 810, color: "#e66429" },
 ].map((d, i) => ({
   ...d,
@@ -173,10 +179,22 @@ export const baseline = (demo) =>
   demo
     ? places
     : places.map((d) => ({ ...d, mode: -1, enabled: d.key !== "gym" }));
+const sites = coast.map(([detail, lon, lat]) => ({
+  detail,
+  x: (lon - 2.19) * 83500,
+  z: (41.395 - lat) * 111200,
+}));
+export function destination(h, d) {
+  if (!h || !d.nearest || h.trips || d.x != null) return d;
+  return {
+    ...d,
+    ...sites.reduce((a, b) => (distance(a, h) <= distance(b, h) ? a : b)),
+  };
+}
 export function trip(h, d) {
   if (d.personal) return matchingArea(d)?.evidence(h) ?? null;
   if (h.trips) return d.mode === -1 ? h.trips[d.key] : null;
-  const high = minutes(h, d, d.mode);
+  const high = minutes(h, destination(h, d), d.mode);
   return { low: high, high, kind: "illustrative" };
 }
 export function reach(h, dest) {

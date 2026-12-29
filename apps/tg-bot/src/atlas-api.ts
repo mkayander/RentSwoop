@@ -1,3 +1,5 @@
+import { garageRange } from "@rentswoop/housing/cost-evidence";
+import { enrichedExtras } from "@rentswoop/housing/enrichment";
 import { defaultPolicy } from "@rentswoop/housing";
 import { rank, shortlist } from "@rentswoop/housing/ranking";
 import { projectAtlas } from "@rentswoop/housing/atlas";
@@ -161,13 +163,18 @@ export async function atlasApi(req: Request, e: Env) {
     if (launch && !snapshot.homes.some((h) => h.key === key)) return end(404);
     const extras: Record<
       string,
-      { photo?: boolean; insights?: ReturnType<typeof insight> }
+      {
+        photo?: boolean;
+        enrichment?: ReturnType<typeof enrichedExtras>;
+        insights?: ReturnType<typeof insight>;
+      }
     > = {};
     const records = e.ATLAS_SURVEYS
       ? surveyRecords(e.ATLAS_SURVEYS)
       : undefined;
     const next = new Map<string, ReturnType<typeof photoLoader>>();
     const homes = new Map(snapshot.homes.map((h) => [h.key, h]));
+    const range = garageRange(rows, now);
     for (const [x, k] of keys) {
       const cover =
         !launch && e.ATLAS_PHOTOS === "on" ? photoLoader(x.row) : undefined;
@@ -180,7 +187,9 @@ export async function atlasApi(req: Request, e: Env) {
         (precision === "neighborhood" || precision === "building")
           ? insight(home, records.get(k), now)
           : undefined;
-      if (cover || insights) extras[k] = { photo: !!cover, insights };
+      const enrichment = enrichedExtras(x.row, now, range);
+      if (cover || insights || enrichment)
+        extras[k] = { photo: !!cover, insights, enrichment };
     }
     if (!launch) {
       installation = scope;

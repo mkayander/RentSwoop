@@ -54,7 +54,7 @@ The [policy](lighthouserc.cjs) requires full accessibility, SEO and best practic
 
 The home page uses a CSS preview. Choose **Try Barcelona demo** on the built site to open `/atlas/`. The public build contains nine fictional homes and ignores private launch parameters. The catalog renders before the optional 3D module and city geometry. Astro development mode does not build this standalone page. Use the build and preview commands above.
 
-1. Open **Travel zones**. At 15 minutes by bike, Marina loft fits all three limits. Choose **Try 20 min by bike**, then open the four matching homes. Balcony on Girona, Mercat studio and Seafront flat have joined the list.
+1. Open **Travel zones**. At 15 minutes by bike, Marina loft fits all three limits. Choose **Try 20 min by bike**, then open the five matching homes. Balcony on Girona, Mercat studio, Seafront flat and Provença penthouse have joined the list.
 2. Choose **Compare two** to see Marina loft against a new option. A trailing + marks a cost floor. Check the limiting journey and missing fees before choosing a home. Select a different comparison from the dropdown or open the setup guide.
 3. **Edit places** changes each journey independently. Disable a destination to drop that constraint, or move a demo destination on the map. **Undo** restores the baseline. The arrows switch homes, the homes count opens a keyboard-accessible list, and Escape closes a sheet. The Barcelona menu jumps to the landmarks. The compass faces north, 2D flattens the view, and the brand resets the camera.
 
@@ -135,3 +135,18 @@ node apps/website/scripts/atlas-graphhopper.mjs ~/router.json ~/cycle.geojson
 ```
 
 The command explicitly sends the destination to that local server. GraphHopper or its proxy may log request URLs. Use a trusted installation with private logs. Only literal HTTP IPv4 loopback with an explicit port is accepted. Redirects fail. The [GraphHopper isochrone API](https://docs.graphhopper.com/openapi/isochrones/getisochrone) receives latitude first, a limit in seconds and `reverse_flow=true` to calculate travel **to** the destination. Walk, cycle and drive use the `foot`, `bike` and `car` profiles. Use a timetable-aware inbound export for transit. Import the new file through **Edit places**. The browser never starts this command.
+
+### Rebuild the Barcelona metro layer
+
+The route asset uses a dated [Catalonia extract](https://download.geofabrik.de/europe/spain/cataluna.html), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Each branch uses one directional route relation. The extractor joins physical track ways, trims them to passenger terminals and verifies that the ordered stop nodes lie on the track. Interchanges can appear once per line. The layer describes infrastructure and does not provide schedules, closures or entrances.
+
+Using the [local Python environment and extract](../../docs/product/roads.md), run these commands from the repository root.
+
+```bash
+geo="$HOME/.config/rentswoop/geo"
+"$geo/road-env/bin/python" apps/website/scripts/transit.py "$geo/catalonia.osm.pbf"
+pnpm exec prettier --write apps/website/atlas/assets/transit.json
+node --test apps/website/scripts/atlas.test.mjs
+```
+
+The derived [transit database](atlas/assets/transit.json) records the source timestamp and relation IDs. Retain its license and the map credits when distributing the layer. Investigate missing branches or disconnected tracks before replacing the packaged snapshot.
