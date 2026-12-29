@@ -1,3 +1,4 @@
+import { beaches, gyms, kmBetween } from "./sites.ts";
 import type { Apartment } from "./index.ts";
 import type { garageRange } from "./cost-evidence.ts";
 import { listingOrigin } from "./location.ts";
@@ -7,8 +8,8 @@ export const day = 86400000;
 export const compact = (s: string) => s.replaceAll("-", "").toLowerCase();
 export const field = (row: Apartment, k: string) =>
   row.properties[k]?.rich_text?.map((x) => x.plain_text).join("") ?? "";
-type Ride = { low: number; high: number; path: [number, number][] };
-export type Rides = Partial<Record<"office" | "beach", Ride>>;
+export type Ride = { low: number; high: number; path: [number, number][] };
+export type Rides = Partial<Record<"office" | "beach" | "gym", Ride>>;
 export type Place = {
   precision: "building" | "street" | "district" | "neighborhood";
   latitude: number;
@@ -18,6 +19,10 @@ export type Place = {
   source: string;
   input: string;
 };
+export type Site = (typeof beaches)[number] & { km: number };
+type LegacyBeach = { name: string; source: string; km: number };
+type SiteRef = Pick<Site, "id" | "km">;
+export type Office = { name: string; source: string; ref: string };
 export type Rental = {
   version: 1;
   page: string;
@@ -28,7 +33,13 @@ export type Rental = {
   at: number;
   place: Place;
   rides: Rides;
-  beach?: { name: string; source: string; km: number };
+  beach?: LegacyBeach | Site;
+  office?: Office;
+  gym?: Site;
+};
+export type StoredRental = Omit<Rental, "gym" | "beach"> & {
+  gym?: SiteRef;
+  beach?: SiteRef | LegacyBeach;
 };
 
 // A change detector only. The local writer separately authenticates ownership.
@@ -58,6 +69,29 @@ const label = (s: string) =>
   s.trim().length > 0 &&
   s.length <= 120 &&
   !/[<>\p{Cc}\p{Cf}]|:\/\//u.test(s);
+function resolveSite(
+  ref: SiteRef,
+  sites: typeof beaches,
+  origin: Place,
+  margin: number,
+) {
+  const site = sites.find((s) => s.id === ref.id);
+  if (
+    !site ||
+    !Number.isFinite(ref.km) ||
+    ref.km < 0 ||
+    Math.abs(kmBetween(origin, site) - ref.km) > margin
+  )
+    throw Error("Invalid destination");
+  return {
+    id: site.id,
+    name: site.name,
+    source: site.source,
+    latitude: site.latitude,
+    longitude: site.longitude,
+    km: ref.km,
+  };
+}
 function validRide(r: Ride) {
   return (
     r &&
@@ -82,7 +116,7 @@ export function rental(row: Apartment, now: number): Rental | undefined {
       row.in_trash
     )
       return;
-    const data: Rental = JSON.parse(raw);
+    const data: StoredRental = JSON.parse(raw);
     const { place: p, rides, at, first } = data;
     const seen = Date.parse(first);
     if (
@@ -130,21 +164,38 @@ export function rental(row: Apartment, now: number): Rental | undefined {
       Array.isArray(rides) ||
       Object.entries(rides).some(
         ([k, r]) =>
-          !["office", "beach"].includes(k) || !validRide(r) || p.radius > 3000,
+          !["office", "beach", "gym"].includes(k) ||
+          !validRide(r) ||
+          p.radius > 3000,
       )
     )
       return;
+    const beach =
+      data.beach && "id" in data.beach
+        ? resolveSite(data.beach, beaches, p, 0.050001)
+        : data.beach;
+    const gym =
+      data.gym === undefined
+        ? undefined
+        : resolveSite(data.gym, gyms, p, 0.005001);
     if (
-      data.beach !== undefined &&
-      (!label(data.beach.name) ||
-        !label(data.beach.source) ||
-        !Number.isFinite(data.beach.km) ||
-        data.beach.km < 0 ||
-        data.beach.km > 200)
+      beach !== undefined &&
+      (!label(beach.name) ||
+        !label(beach.source) ||
+        !Number.isFinite(beach.km) ||
+        beach.km < 0 ||
+        beach.km > 200)
     )
       return;
-    if (rides.beach && !data.beach) return;
-    return data;
+    if ((rides.beach && !beach) || (rides.gym && !gym)) return;
+    if (
+      data.office !== undefined &&
+      (!label(data.office.name) ||
+        data.office.source !== "Private office profile" ||
+        !/^[a-f0-9]{32}$/.test(data.office.ref))
+    )
+      return;
+    return { ...data, beach, gym };
   } catch {
     return;
   }
@@ -153,6 +204,7 @@ export function enrichedExtras(
   row: Apartment,
   now: number,
   range: ReturnType<typeof garageRange>,
+  trips?: Partial<Record<"work" | "gym" | "beach", { place?: unknown } | null>>,
 ) {
   const data = rental(row, now);
   const garage =
@@ -163,17 +215,28 @@ export function enrichedExtras(
       : undefined;
   if (!data) return garage ? { garage } : undefined;
   const { latitude, longitude, radius, precision } = data.place;
-  const { office, beach } = data.rides;
+  const { office, beach, gym } = data.rides;
   return {
     garage,
     beachName: data.beach?.name,
     beachKm: data.beach?.km,
     center: radius ? { latitude, longitude, radius } : undefined,
-    routes: { work: office?.path, beach: beach?.path },
+    gymName: data.gym?.name,
+    gymKm: data.gym?.km,
+    // A stored or reviewed time may describe a different journey.
+    routes: {
+      work:
+        trips && data.office && !trips.work?.place ? undefined : office?.path,
+      beach:
+        trips && data.beach && "id" in data.beach && !trips.beach?.place
+          ? undefined
+          : beach?.path,
+      gym: trips && !trips.gym?.place ? undefined : gym?.path,
+    },
     method:
       (precision === "building"
         ? "Address match"
         : "Approximate " + precision) +
-      (office || beach ? " · OSM driving model" : ""),
+      (office || beach || gym ? " · OSM driving model" : ""),
   };
 }

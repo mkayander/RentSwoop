@@ -6,10 +6,16 @@ import {
   rentalColumn as column,
   day,
 } from "@rentswoop/housing/enrichment";
-import { rank } from "@rentswoop/housing/ranking";
-import { projectAtlas } from "@rentswoop/housing/atlas";
+import { rank, rankingText } from "@rentswoop/housing/ranking";
+import { beaches, gyms, kmBetween } from "@rentswoop/housing/sites";
+import { parseAtlas, projectAtlas } from "@rentswoop/housing/atlas";
 import { apartments } from "../src/scan-query.ts";
-import { publish, resolvePlace, update } from "../scripts/enrich.ts";
+import {
+  officeDestination,
+  publish,
+  resolvePlace,
+  update,
+} from "../scripts/enrich.ts";
 import { fixtures } from "../scripts/atlas.ts";
 
 const now = Date.parse("2026-03-08T12:00Z");
@@ -196,4 +202,130 @@ test("an exact match outside the declared area does not override location uncert
         : null,
   };
   expect(resolvePlace(home(), g, now)).toBeUndefined();
+});
+
+test("site references bind private driving times to the chosen public points and keep office coordinates local", () => {
+  const row = home();
+  row.properties["Beach transit"] = { number: null };
+  const nearest = (sites: typeof beaches) =>
+    sites.toSorted((a, b) => kmBetween(place, a) - kmBetween(place, b))[0];
+  const beach = nearest(beaches),
+    gym = nearest(gyms);
+  const ref = (site: typeof beach) => ({
+    id: site.id,
+    km: kmBetween(place, site),
+  });
+  const office = officeDestination(
+    key,
+    { longitude: 2.182345, latitude: 41.399876 },
+    "HQ",
+  );
+  const routes = {
+    ...rides,
+    beach: rides.office,
+    gym: { ...rides.office, low: 3, high: 8 },
+  };
+  const raw = update(
+    row,
+    now,
+    place,
+    routes,
+    key,
+    ref(beach),
+    ref(gym),
+    office,
+  )!;
+  expect(raw).not.toContain(gym.name);
+  expect(raw).not.toContain(beach.name);
+  expect(raw).not.toContain("2.182345");
+  put(row, raw);
+  expect(
+    update(row, now + 1, place, routes, key, ref(beach), ref(gym), office),
+  ).toBeUndefined();
+  expect(
+    update(
+      row,
+      now + 1,
+      place,
+      routes,
+      key,
+      ref(beach),
+      ref(gym),
+      officeDestination(
+        key,
+        { longitude: 2.182349, latitude: 41.399876 },
+        "HQ",
+      ),
+    ),
+  ).toBeTruthy();
+  const ranked = rank([row], defaultPolicy, now);
+  expect(rankingText(ranked, "why", 0, "en")).toContain(gym.name);
+  const project = () =>
+    projectAtlas(rank([row], defaultPolicy, now), now, true, () =>
+      "c".repeat(32),
+    );
+  const snap = project();
+  expect(snap.homes[0].trips).toMatchObject({
+    work: { place: { name: "HQ" } },
+    beach: { place: { id: beach.id, name: beach.name } },
+    gym: {
+      place: { id: gym.id, name: gym.name },
+      low: 3,
+      high: 8,
+      kind: "estimate",
+    },
+  });
+  expect(JSON.stringify(snap)).not.toContain(office.ref);
+  expect(enrichedExtras(row, now, null)?.routes?.gym).toEqual(routes.gym.path);
+  expect(parseAtlas(snap, now + 8 * day).homes[0].trips.gym).toBeNull();
+  const bad = structuredClone(snap);
+  Object.assign(bad.homes[0].trips.work!.place!, { longitude: 2.16 });
+  expect(() => parseAtlas(bad, now)).toThrow("Invalid Atlas snapshot");
+  row.properties["Office car"] = { number: 14 };
+  row.properties["Beach car"] = { number: 8 };
+  expect(project().homes[0].trips.beach?.place).toBeUndefined();
+  expect(project().homes[0].trips.work?.place).toBeUndefined();
+  expect(
+    enrichedExtras(row, now, null, project().homes[0].trips)?.routes,
+  ).toEqual({ work: undefined, beach: undefined, gym: routes.gym.path });
+  for (const wrong of [
+    { id: beach.id, km: 0 },
+    { ...ref(gym), km: 99 },
+    undefined,
+  ]) {
+    put(row, JSON.stringify({ ...JSON.parse(raw), gym: wrong }));
+    expect(rental(row, now)).toBeUndefined();
+  }
+});
+test("site IDs are unique, public locations are local and an unsnapped gym does not invent a time", () => {
+  const ids = new Set();
+  for (const [kind, list] of [
+    ["beach", beaches],
+    ["gym", gyms],
+  ] as const)
+    for (const point of list) {
+      expect(point.id).toMatch(new RegExp("^" + kind + "-[0-9]{3}$"));
+      expect(ids.has(point.id)).toBe(false);
+      ids.add(point.id);
+      expect(point.latitude).toBeGreaterThan(41.15);
+      expect(point.latitude).toBeLessThan(41.78);
+      expect(point.longitude).toBeGreaterThan(1.65);
+      expect(point.longitude).toBeLessThan(2.65);
+    }
+  const row = home(),
+    club = gyms[0],
+    origin = { ...place, latitude: club.latitude, longitude: club.longitude };
+  put(
+    row,
+    update(row, now, origin, {}, key, undefined, { id: club.id, km: 0 })!,
+  );
+  expect(enrichedExtras(row, now, null)).toMatchObject({
+    gymName: club.name,
+    gymKm: 0,
+  });
+  expect(
+    projectAtlas(rank([row], defaultPolicy, now), now, true, () =>
+      "c".repeat(32),
+    ).homes[0].trips.gym,
+  ).toBeNull();
 });

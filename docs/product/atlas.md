@@ -1,6 +1,6 @@
 # Atlas for one household
 
-Try the [Barcelona demo](https://rentswoop.online/atlas/) with nine fictional homes. Raise the bike limit from 15 to 20 minutes and compare the three additions. The public build has no private importer or catalog endpoint. See the [viewer guide](../../apps/website/README.md) for graphics, licenses and performance checks.
+Try the [Barcelona demo](https://rentswoop.online/atlas/) with nine fictional homes. Raise the bike limit from 15 to 20 minutes and compare the four additions. The public build has no private importer or catalog endpoint. See the [viewer guide](../../apps/website/README.md) for graphics, licenses and performance checks.
 
 ## Local file
 
@@ -20,9 +20,9 @@ For an installed source, configure a persistent random ATLAS_KEY in your secret 
 
 ### Snapshot v1
 
-The [validator and projection](../../packages/housing/src/atlas.ts) accept up to 2,000 shortlist homes and 4 MiB per file. Unknown versions, extra fields, duplicate keys and inconsistent prices fail validation. Export again with matching versions. The installation key authenticates an opaque identity derived from both the page and provider listing. Names are pseudonyms. Neither notes, destinations, external media nor source URLs belong in the file. Locations and costs remain sensitive.
+The [validator and projection](../../packages/housing/src/atlas.ts) accept up to 2,000 shortlist homes and 4 MiB per file. Unknown versions, extra fields, duplicate keys and inconsistent prices fail validation. Export again with matching versions. The installation key authenticates an opaque identity derived from both the page and provider listing. Names are pseudonyms. Notes, private destination coordinates, external media and source URLs stay outside the file. A modeled trip can include a place. Work carries a display alias and source only. Gym and beach carry the [public site](sites.md) ID, name, coordinates, distance in km and source. Older trips without places still load. Locations and costs remain sensitive.
 
-The as-of time covers the read. Incomplete inventory fails the whole request. An inaccessible or invalid review feed marks coverage partial. Partial or day-old snapshots suppress visit and pursuit prompts. Review estimates expire after seven days. Stored trips have no observation date or individual mode guarantee and come from the same car/transit selection as ranking. Gym is unknown unless supplied by a compatible snapshot. A different mode needs its own evidence. There is no geocoding, live traffic, external tile provider or private image fetch. Imported files are untrusted and cannot change the search policy or send messages. Telegram decisions stay in D1 and do not filter the ranking export.
+The as-of time covers the read. Incomplete inventory fails the whole request. An inaccessible or invalid review feed marks coverage partial. Partial or day-old snapshots suppress visit and pursuit prompts. Review estimates expire after seven days. Stored trips have no observation date or individual mode guarantee and come from the same car/transit selection as ranking. Gym starts as a preference. A supplied gym estimate can improve the order of matching homes without excluding them. Set it to Required to filter. The private viewer uses only supplied evidence. It leaves unsupported times unknown. A different mode needs its own evidence. There is no geocoding, live traffic, external tile provider or private image fetch. Imported files are untrusted and cannot change the search policy or send messages. Telegram decisions stay in D1 and do not filter the ranking export.
 
 ## Authenticated refresh
 

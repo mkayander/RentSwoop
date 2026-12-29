@@ -16,4 +16,6 @@ Barcelona metro tracks and stop points from OpenStreetMap contributors via the G
 https://download.geofabrik.de/europe/spain/cataluna.html
 https://www.openstreetmap.org/copyright
 The derived dataset is distributed under ODbL 1.0. See transit.json for the extract timestamp and route relation IDs.
-The public demo uses a city subset of nine OpenStreetMap bathing beach points (coast.json). Each example home uses the nearest point until the beach is moved. Public routes and radii are illustrative.
+Gyms and bathing beaches © OpenStreetMap contributors, Catalonia 2026-12-28 via Geofabrik, ODbL 1.0. Bathing selection uses the 2026 ACA annual report.
+https://github.com/mkayander/RentSwoop/tree/main/packages/housing/src/sites
+Each example home uses the closest listed points until a marker is moved. Public routes and radii are illustrative.

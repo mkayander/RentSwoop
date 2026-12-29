@@ -94,6 +94,10 @@ Save sanitized JSON outside the checkout. Use an absolute path, at most 256 KiB 
 - Measured car or transit times win per destination, followed by current estimates, then valid stored review ranges. Supply positive integer minutes up to 360. For each enabled destination at least one mode must fit at the upper end. At a 30-minute cap, 20–35 alone is borderline and 15–25 by another mode passes. A missing journey stays unknown.
 - State the observed sample size and shortfall. List `borderline` and `unverified` separately with reasons. Never fill gaps from discovery. If `complete` is false, inventory or queue evidence is incomplete and the shortfall is unknown. Use the connected view fallback above to identify gaps, preserve any safety warnings including `unmatchedWarnings` for missing rows and repeat the report with refreshed evidence when coverage is restored. A complete read applies only to the supplied sample and does not verify unchecked inventory.
 
+### Nearby gyms and beaches
+
+Use the [offline site catalog](sites.md) to compare the nearest listed gyms and monitored beaches. Match trips to their recorded destinations and retain origin precision. Keep distances, modeled times and measured journeys separate.
+
 ### Garage estimates
 
 The apartment's `costs.known`, `monthly` breakdown and `lowerBound` retain the ranking calculation in EUR. Show included parking, landlord parking (`Extra` or a known surcharge) and unknown parking separately. A nearby advert belongs only in the optional `garage` field of a check. Use a direct public HTTPS listing without query, credentials or tracking. A synthetic example follows.

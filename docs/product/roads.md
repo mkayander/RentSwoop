@@ -31,11 +31,11 @@ Run `bash apps/tg-bot/test/refresh-roads.sh` for an offline integration check us
 
 ## Run one batch
 
-Send a JSON object through stdin. Supply longitude before latitude, radius in metres and an empty array when there are no beaches. Set office to null to omit it. This example uses public coordinates.
+Send a JSON object through stdin. Supply longitude before latitude, radius in metres and an empty array when there are no beaches. Set office to null to omit it. Pass an optional `gyms` array of public club points. Omit it or use an empty array when no gyms are configured. This example uses public coordinates.
 
 ```bash
 "$python" apps/tg-bot/scripts/roads.py <<'JSON'
-{"office":[2.17,41.39],"beaches":[[2.19,41.38],[2.21,41.39]],"origins":[{"lon":2.11,"lat":41.55,"radius":150}]}
+{"office":[2.17,41.39],"beaches":[[2.19,41.38],[2.21,41.39]],"gyms":[[2.15,41.4],[2.18,41.38]],"origins":[{"lon":2.11,"lat":41.55,"radius":150}]}
 JSON
 ```
 
@@ -44,6 +44,7 @@ The output array follows the input order. Each available destination has a lower
 - The graph spans 1.65–2.65° E and 41.15–41.78° N. Only the largest strongly connected road component is used. Origins and destinations must snap within 400 m to a local road vertex. An origin uncertainty above 3 km yields no estimate.
 - The model respects way direction, roundabouts, road class and common motor vehicle access tags. It omits conditional access, private driveways and parking aisles. It does not evaluate turn restrictions, every barrier, closures, live traffic, parking availability or tolls. Never use these lines for navigation.
 - Reverse shortest paths estimate travel **from** each origin. The catalog uses `nearest: true` to choose each home’s closest listed bathing point by great-circle distance before routing. This returns the selected index and distance even when the point cannot be routed. The low-level batch without that option uses the fastest reachable road endpoint. Access walking time is added after selection. The resulting line is simplified and rounded. Office lines stop at least 1 km away with a margin for rounding. A chord crossing that area truncates the line.
+- For a nonempty gym list, `nearestGym` identifies the closest club by its zero-based input index and great-circle distance in kilometres rounded to two decimals. The unrounded distance selects the club, with ties going to the first point. Only this club can supply the `gym` travel band and road path. If routing fails, keep the selected place and leave its trip unknown. Beach selection flags do not affect gyms.
 - Effective road speeds range from 10 to 85 km/h with lower numeric limits respected. The planning band scales driving minutes by 0.9–1.6, adds 2–7 minutes of overhead and allows 75 m/min for walking from snapped points. Each kilometre of uncertainty widens the band by five minutes below and about seven above. These assumptions are uncalibrated. A broad range calls for a separate route check.
 
 Road data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. Retain attribution when presenting the routes.

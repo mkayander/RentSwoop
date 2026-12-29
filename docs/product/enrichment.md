@@ -6,7 +6,7 @@ A household computer can fill gaps for existing listings and new arrivals. This 
 
 1. From a clean release checkout, install the pinned Node and pnpm versions and run `pnpm install --frozen-lockfile`. Use the Text columns Notes, Location evidence and Housing facts for enrichment. Configure the existing ignored live profile and encrypted Notion credential. Run as the same user who owns that credential.
 2. Follow the [geocoder](geocoder.md) and [road cache](roads.md) instructions. Supply a unique local office address using the private environment variable `RENTSWOOP_OFFICE` or the household brief phrase `office at STREET NUMBER and the nearest`. Without a destination the job omits office estimates. An unresolvable configured address stops the batch.
-3. Prepare the [bathing beach list](beaches.md). The closest listed site is selected per home by great-circle distance to its representative point. Street and neighborhood estimates start at the area's center. The true closest beach can differ, especially at the edges. Road time is estimated to that same beach. Missing access within the snap limit leaves driving time unknown. The dataset does not establish current swimming conditions or opening status.
+3. The [bundled public site catalogs](sites.md) supply gyms and monitored beaches. No extra service, database table or download is required. Each listing uses the closest representative point of each kind by great-circle distance. Approximate locations use their center. The true nearest place may differ. The driving estimate is calculated for that exact site. A failed road snap leaves time unknown. Optionally set `RENTSWOOP_OFFICE_LABEL` to a shareable alias for the configured office. Use a neutral name such as HQ. Never put an address in the label.
 4. Run the following separately from the repository root. Preview prints aggregate counts only.
 
 ```bash
@@ -33,9 +33,15 @@ See [address matching](geocoder.md) and the [optional CartoCiudad index](cartoci
 
 ## Run automatically
 
-Schedule `bash apps/tg-bot/scripts/enrich-cycle.sh` every 30 minutes from a pinned, private installation with the pinned Node on PATH. Use a user timer on Linux or Windows Task Scheduler with WSL and the signed-in user. Pin the path to trusted release code and update it when deploying changes. After a new road extract arrives, the cycle rebuilds the bathing list against the pinned ACA edition. Review new annual classifications each season. The host must be awake. Runs do not overlap. On resumption the next cycle reads the entire active inventory, so a missed interval needs no replay.
+Schedule `bash apps/tg-bot/scripts/enrich-cycle.sh` every 30 minutes from a pinned, private installation with the pinned Node on PATH. Use a user timer on Linux or Windows Task Scheduler with WSL and the signed-in user. Pin the path to trusted release code and update it when deploying changes. Road refreshes run independently of the bundled site catalogs. After a [catalog change](sites.md), deploy the matching Worker and update the pinned enrichment checkout together. The host must be awake. Runs do not overlap. On resumption the next cycle reads the entire active inventory, so a missed interval needs no replay.
 
 Read `~/.config/rentswoop/enrich.status` for the latest UTC timestamp and aggregate result. A failed refresh will retry at the next interval. An expired extract, absent queue or incomplete inventory stops processing. Keep the local `enrich.key` private and backed up. Only previous values signed with this key are replaced. Manual changes prevent automated replacement. Access to the Notion workspace itself must be restricted to trusted editors.
+
+## Destination references
+
+The existing private Rental evidence field carries a short site ID and distance for each beach and gym, paired with the corresponding entry in `rides`. The reader resolves names, sources and coordinates from versioned JSON. Work uses a label and a keyed reference that changes when the configured coordinates change. Exact office coordinates stay on the enrichment host. Atlas exports the label and omits the private reference. The per-home estimates, clipped paths and timestamps stay private. Measured or reviewed times keep precedence and never inherit a modeled destination.
+
+Deploy the reader before enabling the new writer. Older named beach records remain readable. A pre-upgrade reader cannot interpret compact IDs or gym rides. Stop the new job and restore the prior machine records before reverting that reader. No database or Notion schema change is needed.
 
 ## Evidence and rollback
 

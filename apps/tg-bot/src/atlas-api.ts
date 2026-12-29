@@ -192,7 +192,7 @@ export async function atlasApi(req: Request, e: Env) {
         (precision === "neighborhood" || precision === "building")
           ? insight(home, records.get(k), now)
           : undefined;
-      const enrichment = enrichedExtras(x.row, now, range);
+      const enrichment = enrichedExtras(x.row, now, range, home?.trips);
       if (cover || insights || enrichment)
         extras[k] = { photo: !!cover, insights, enrichment };
     }

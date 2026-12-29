@@ -83,6 +83,38 @@ class RoadsTest(unittest.TestCase):
         data["office"] = None
         self.assertNotIn("office", roads.estimates(data, graph)[0])
 
+    def test_gym_selected_before_routing_and_independent_of_beach(self):
+        points = np.array([[2.12, 41.39], [2.17, 41.39], [2.19, 41.38], [2.21, 41.39]])
+        graph = points, np.ones(4, dtype=bool), csr_matrix([
+            [0, 600, 1500, 900], [1800, 0, 0, 0],
+            [0, 0, 0, 0], [0, 0, 0, 0]
+        ], dtype=float)
+        data = request(origin(2.12, 41.39, 0), origin(2.21, 41.39),
+                       origin(2.12, 41.39, 5000), origin(2.15, 41.39))
+        data["origins"] = list(data["origins"])
+        baseline = roads.estimates(data, graph)
+        data.update(gyms=[])
+        self.assertEqual(roads.estimates(data, graph), baseline)
+        data.update(gyms=[[2.21, 41.39], [2.19, 41.38]])
+        exact, colocated, wide, unsnapped = roads.estimates(data, graph)
+        self.assertEqual(exact["nearestGym"]["index"], 1)
+        self.assertEqual(exact["gym"]["path"][-1], data["gyms"][1])
+        self.assertEqual(exact["beach"], baseline[0]["beach"])
+        self.assertEqual(exact["beach"]["path"][-1], data["gyms"][0])
+        self.assertEqual(colocated["nearestGym"], {"index": 0, "km": 0.0})
+        self.assertEqual(colocated["gym"]["path"], [])
+        for result in wide, unsnapped:
+            self.assertEqual(result["nearestGym"]["index"], 1)
+            self.assertNotIn("gym", result)
+        data.update(nearest=True, compare=True, gyms=[[2.14, 41.39], [2.17, 41.39]])
+        exact = roads.estimates(data, graph)[0]
+        self.assertEqual(exact["nearestGym"]["index"], 0)
+        self.assertNotIn("gym", exact)  # Closest club has no road snap.
+        self.assertEqual(exact["beach"]["path"][-1], data["beaches"][0])
+        for bad in (None, [[]], [[True, 41.39]], [[2.19, 42]], [[2.19, 41.38]] * 2001):
+            with self.assertRaises(ValueError):
+                roads.estimates({**data, "gyms": bad}, graph)
+
     def test_privacy_mask_survives_simplification(self):
         point = np.array([2.17, 41.39])
         # A long sparse edge passing right through the protected radius.

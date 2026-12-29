@@ -19,6 +19,20 @@ export async function privateSmoke(browser) {
   const data = await snapshot(false, telegram.secret, now);
   const selected = data.homes[0];
   Object.assign(selected, { precision: "area", lat: null, lon: null });
+  selected.trips.gym = {
+    low: 4,
+    high: 11,
+    kind: "estimate",
+    at: data.asOf,
+    place: {
+      id: "gym-001",
+      name: "Test Fitness",
+      latitude: 41.396,
+      longitude: 2.193,
+      source: "Test source",
+      km: 0.27,
+    },
+  };
   const extras = {
     expose: () => ({
       [selected.key]: {
@@ -29,6 +43,10 @@ export async function privateSmoke(browser) {
           beachName: "Test Cove",
           beachKm: 1.75,
           routes: {
+            gym: [
+              [2.19, 41.395],
+              [2.193, 41.396],
+            ],
             work: [
               [2.19, 41.395],
               [2.192, 41.394],
@@ -69,6 +87,8 @@ export async function privateSmoke(browser) {
           ?.getAttribute("d")
           ?.endsWith("Z"),
     );
+    await page.waitForSelector(".road-gym.flow[d]");
+    await match("Test Fitness");
     assert.equal(await page.$(".origin"), null);
     assert.equal(await page.$(".road-beach"), null);
     await page.setViewport({ width: 1200, height: 840 });
@@ -91,6 +111,7 @@ export async function privateSmoke(browser) {
       .click();
     await page.locator('::-p-aria(View home details[role="button"])').click();
     await match("Test Cove · 1.75 km");
+    await match("Test Fitness · 0.27 km");
     await match("Parking across the catalog");
     await match("Local road graph");
     await page.locator('::-p-aria(Close[role="button"])').click();

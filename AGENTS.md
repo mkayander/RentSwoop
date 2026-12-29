@@ -19,6 +19,7 @@ Use the current default branch for operational guidance. For work on a specific 
 - **Evaluate alerts and handoffs.** Follow the [private acceptance checklist](docs/product/acceptance.md), [Promising trial](docs/product/promising.md), [import decision](docs/product/import-decision.md), [intake decisions](docs/product/intake-decisions.md) and [photo contract](docs/product/photo-contract.md). Keep new delivery and evidence writes disabled without separate authorization.
 - **Install a new system.** Follow the [setup skill](skills/rentswoop-setup/SKILL.md) and [operator runbook](docs/setup.md). Start with an offline plan.
 - **Rehearse storage migration.** Read the [catalog runbook](docs/product/catalog.md) before touching shadow storage. Keep Notion authoritative until the access and parity gates pass.
+- **Find nearby gyms or beaches.** Use the [offline site catalogs](docs/product/sites.md) and preserve each estimate’s destination and location precision.
 - **Run private Atlas.** See [viewer access](docs/product/atlas.md), [history](docs/product/atlas-history.md), [photos and surveys](docs/product/atlas-extras.md) and [travel areas](apps/website/README.md).
 - **Change the product.** Follow the engineering instructions below. Consult the [setup guide](docs/setup.md) for new installations and the operations guide for existing deployments.
 

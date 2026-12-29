@@ -212,6 +212,16 @@ function traits(
     estimates,
     modelAt,
     beachName: modelAt.beach ? data?.beach?.name : undefined,
+    gym: data?.gym
+      ? {
+          name: data.gym.name,
+          km: data.gym.km,
+          minutes: data.rides.gym
+            ? [data.rides.gym.low, data.rides.gym.high]
+            : undefined,
+          approximate: data.place.radius > 0,
+        }
+      : undefined,
     risks: [...new Set(risks)],
     layout,
     monthly,
@@ -688,6 +698,17 @@ export function rankingText(
     strengths.length && "✅ " + strengths.join(" · "),
     !i && view !== "deck" && lead,
     route(x, "office") + "\n" + route(x, "beach"),
+    view === "why" &&
+      x.gym &&
+      "🏋 " +
+        x.gym.name +
+        " · " +
+        x.gym.km +
+        t(" km straight line", " км по прямой") +
+        (x.gym.approximate ? t(" from area center", " от центра района") : "") +
+        (x.gym.minutes
+          ? " · ≈ " + x.gym.minutes.join("–") + t(" min by car", " мин на авто")
+          : ""),
     x.estimated &&
       t(
         "≈ Estimate · upper end used for fit",

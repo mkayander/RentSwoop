@@ -70,6 +70,19 @@ export function JourneyDetails({ h, places, compact = false }) {
           </small>
         </>
       )}
+      {h.gymName && (
+        <>
+          <strong>Nearest listed gym</strong>
+          <div>
+            {h.gymName} ·{" "}
+            {h.gymKm.toLocaleString("en-US", { maximumFractionDigits: 2 })} km
+          </div>
+          <small>
+            Straight line{h.uncertainty ? " from the area center" : ""}. Check
+            opening hours, equipment and membership.
+          </small>
+        </>
+      )}
       {lines.length > 0 && (
         <>
           <strong>Driving estimates</strong>

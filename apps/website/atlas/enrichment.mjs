@@ -68,22 +68,28 @@ export function enrich(home, data) {
     !/[<>]|:\/\//.test(data.method)
   )
     result.method = data.method;
-  if (
-    typeof data.beachName === "string" &&
-    data.beachName.trim() &&
-    data.beachName.length <= 120 &&
-    !/[<>\p{Cc}]/u.test(data.beachName) &&
-    Number.isFinite(data.beachKm) &&
-    data.beachKm >= 0 &&
-    data.beachKm <= 300
-  ) {
-    result.beachName = data.beachName.trim();
-    result.beachKm = data.beachKm;
+  for (const key of ["beach", "gym"]) {
+    const place = home.trips?.[key]?.place;
+    const name = place?.name ?? data[key + "Name"],
+      km = place?.km ?? data[key + "Km"];
+    if (
+      typeof name === "string" &&
+      name.trim() &&
+      name.length <= 120 &&
+      !/[<>\p{Cc}\p{Cf}]|:\/\//u.test(name) &&
+      Number.isFinite(km) &&
+      km >= 0 &&
+      km <= 300
+    ) {
+      result[key + "Name"] = name.trim();
+      result[key + "Km"] = km;
+    }
   }
   if (routes)
     result.roadLines = {
       work: routePoints(routes.work),
       beach: routePoints(routes.beach),
+      gym: routePoints(routes.gym),
     };
   if (
     (result.placed || result.precision === "building" || result.uncertainty) &&
