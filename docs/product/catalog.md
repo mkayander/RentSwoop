@@ -1,6 +1,6 @@
 # Catalog migration rehearsal
 
-**Hold live cutover.** Notion remains authoritative for all installations. The catalog is an isolated D1 rehearsal with no registered route, scheduler, public diagnostics or access token. A passing test does not establish that either scheduled assistant can call the contract. Keep current schedules, Contacts, Gmail intake, voting and summaries unchanged. Never mix live D1 decisions with Notion reads. No rollout is part of installation.
+**Hold live cutover.** Notion remains authoritative for all installations. The [private catalog trial](catalog-api.md) is a separate, disabled Worker with no registered route, scheduler or access token. A passing test does not establish that either scheduled assistant can call the contract. Keep current schedules, Contacts, Gmail intake, voting and summaries unchanged. Never mix live D1 decisions with Notion reads. No rollout is part of installation.
 
 Run from the pinned Linux checkout.
 

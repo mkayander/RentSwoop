@@ -880,7 +880,11 @@ test("scheduled and event grants page through intake and reauthorize lost respon
     items: [{ version: 1, row: { id: last.page } }],
   });
   const queue = { ...read, op: "queue" as const };
-  expect(await call("review", queue)).toEqual({ items: [], after: null });
+  expect(await call("review", queue)).toMatchObject({
+    items: [],
+    after: null,
+    total: 0,
+  });
   await expect(call("photo", queue)).rejects.toThrow("Denied");
   await expect(call("review", last)).rejects.toThrow("Denied");
   await expect(call("mail", { ...last, workspace: "other" })).rejects.toThrow(

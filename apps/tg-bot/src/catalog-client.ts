@@ -10,7 +10,7 @@ import {
 } from "./catalog.ts";
 import { parseReview, reviewWriterLimit } from "@rentswoop/housing/evidence";
 import { isReviewState, type ReviewState } from "@rentswoop/housing/review";
-type Action =
+export type Action =
   | { op: "claim" }
   | { op: "recover"; owner: string | null }
   | { op: "complete"; result: string; state?: ReviewState }
@@ -26,8 +26,8 @@ type Command = Action & {
   expected: number;
   replay: string;
 };
-type RequestData = { workspace: string; epoch: number } & (
-  Command | { op: "read" | "queue"; after: string }
+export type RequestData = { workspace: string; epoch: number } & (
+  Command | { op: "read" | "queue"; after: string; exact?: string }
 );
 const inventoryFields = {
   housing: [
@@ -80,6 +80,7 @@ const inventoryFields = {
   ],
 };
 export type Grant = {
+  ratingProperty?: string;
   inventory?: keyof typeof inventoryFields | "operator";
   workspace: string;
   actor: string;
@@ -136,19 +137,28 @@ export async function catalogCall(
     input.epoch !== c.epoch
   )
     throw Error("Fenced");
-  if (input.op === "read" && grant.inventory === "housing") {
+  if (input.op === "read" || input.op === "queue") {
+    const queue = input.op === "queue";
+    const mayRecover = queue && grant.operations.has("recover");
+    const table = queue ? "catalog_reviews" : "catalog_listings";
     // The watermark, expected count and page must describe the same transaction.
     const [meta, page] = await c.db.batch([
       c.db
         .prepare(
-          "SELECT (SELECT count(*) FROM catalog_listings WHERE workspace=?) AS total, (SELECT coalesce(max(seq),0) FROM catalog_events WHERE workspace=?) AS watermark FROM catalog_control WHERE workspace=? AND epoch=? AND mode='d1'",
+          `SELECT (SELECT count(*) FROM ${table} WHERE workspace=?${input.exact ? " AND page=?" : ""}) AS total, (SELECT coalesce(max(seq),0) FROM catalog_events WHERE workspace=?) AS watermark FROM catalog_control WHERE workspace=? AND epoch=? AND mode='d1'`,
         )
-        .bind(c.workspace, c.workspace, c.workspace, c.epoch),
+        .bind(
+          c.workspace,
+          ...(input.exact ? [input.exact] : []),
+          c.workspace,
+          c.workspace,
+          c.epoch,
+        ),
       c.db
         .prepare(
-          "SELECT page,home,version,listing,payload FROM catalog_listings WHERE workspace=? AND page>? ORDER BY page LIMIT 21",
+          `SELECT page,${queue ? "page AS home" : "home"},version,listing,payload${mayRecover ? ",owner" : ""} FROM ${table} WHERE workspace=? AND page${input.exact ? "=" : ">"}? ORDER BY page LIMIT 21`,
         )
-        .bind(c.workspace, input.after),
+        .bind(c.workspace, input.exact ?? input.after),
     ]);
     const stamp = meta.results[0] as
       { total: number; watermark: number } | undefined;
@@ -159,44 +169,25 @@ export async function catalogCall(
       listing: string;
       version: number;
       payload: string;
+      owner?: string | null;
     }[];
     return {
       total: Number(stamp.total),
       watermark: Number(stamp.watermark),
       items: rows.slice(0, 20).map((x) => {
-        const row = inventoryPage(JSON.parse(x.payload), "housing");
-        const id = identity(row, false);
+        const raw: SourcePage = JSON.parse(x.payload);
+        const id = identity(raw, queue);
         if (id.page !== x.page || id.listing !== x.listing)
           throw Error("Catalog mismatch");
-        return { home: x.home, row, version: x.version };
+        const row = queue ? raw : inventoryPage(raw, grant.inventory);
+        return {
+          home: x.home,
+          row,
+          version: x.version,
+          ...(mayRecover ? { owner: x.owner } : {}),
+        };
       }),
       after: rows.length > 20 ? rows[19].page : null,
-    };
-  }
-  if (input.op === "read" || input.op === "queue") {
-    const mayRecover = input.op === "queue" && grant.operations.has("recover");
-    const table = input.op === "queue" ? "catalog_reviews" : "catalog_listings";
-    const { results } = await c.db
-      .prepare(
-        `SELECT page,version,payload${mayRecover ? ",owner" : ""} FROM ${table} WHERE workspace=? AND page>? ORDER BY page LIMIT 21`,
-      )
-      .bind(c.workspace, input.after)
-      .all<{
-        page: string;
-        version: number;
-        payload: string;
-        owner?: string | null;
-      }>();
-    return {
-      items: results.slice(0, 20).map((x) => ({
-        version: x.version,
-        ...(mayRecover ? { owner: x.owner } : {}),
-        row:
-          input.op === "read"
-            ? inventoryPage(JSON.parse(x.payload), grant.inventory)
-            : (JSON.parse(x.payload) as SourcePage),
-      })),
-      after: results.length > 20 ? results[19].page : null,
     };
   }
   if (
@@ -279,7 +270,7 @@ export async function catalogCall(
         input.rating > 5
       )
         throw Error("Invalid rating");
-      p.Rating = { number: input.rating };
+      p[grant.ratingProperty ?? "Rating"] = { number: input.rating };
       break;
     case "stage":
       if (!["New", "History", "Shortlist", "Review"].includes(input.stage))
