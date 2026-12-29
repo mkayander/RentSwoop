@@ -18,7 +18,7 @@ Use the current default branch for operational guidance. For work on a specific 
 - **Prepare evidence and measure intake.** Use the [read-only field preview](docs/product/field-preview.md), [reconciliation runbook](docs/product/reconciliation.md) and [discovery pilot](docs/product/discovery-pilot.md). Use the [household comparison](docs/product/decision-outcome.md) for time and missed-home questions. Keep rehearsal data synthetic. A live cadence change requires separate approval.
 - **Evaluate alerts and handoffs.** Follow the [private acceptance checklist](docs/product/acceptance.md), [Promising trial](docs/product/promising.md), [import decision](docs/product/import-decision.md), [intake decisions](docs/product/intake-decisions.md) and [photo contract](docs/product/photo-contract.md). Keep new delivery and evidence writes disabled without separate authorization.
 - **Install a new system.** Follow the [setup skill](skills/rentswoop-setup/SKILL.md) and [operator runbook](docs/setup.md). Start with an offline plan.
-- **Rehearse storage migration.** Read the [catalog runbook](docs/product/catalog.md) before touching shadow storage. Keep Notion authoritative until the access and parity gates pass. Review [Worker selection and incremental scans](docs/product/worker-catalog.md) before testing another source.
+- **Rehearse storage migration.** Read the [catalog runbook](docs/product/catalog.md) before touching shadow storage. Keep Notion authoritative until the access and parity gates pass.
 - **Run private Atlas.** See [viewer access](docs/product/atlas.md), [history](docs/product/atlas-history.md), [photos and surveys](docs/product/atlas-extras.md) and [travel areas](apps/website/README.md).
 - **Change the product.** Follow the engineering instructions below. Consult the [setup guide](docs/setup.md) for new installations and the operations guide for existing deployments.
 
@@ -67,3 +67,5 @@ Keep the site in `apps/website`. Edit the three published guides in `docs/` and 
 Compare the [recovery check](docs/product/recovery.md#independent-status-check) to both saved views before verifying the scheduled handoff. Keep regular receipts separate from review summaries.
 
 Use the [natural batch audit](docs/product/acceptance.md) for private read-only checks and the [paired worksheet](docs/product/worksheet.md) for anonymous time comparisons. For isolated D1 work, verify [write ownership](docs/product/catalog-writes.md) and the [handoff and rollback procedure](docs/product/handoff.md). A simulated client cannot establish that an external scheduled actor has access.
+
+Review [Worker selection and incremental scans](docs/product/worker-catalog.md) before testing another source.
