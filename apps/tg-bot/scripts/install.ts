@@ -23,6 +23,7 @@ import {
   type Profile,
 } from "./installation.ts";
 import { workspace, type Api } from "./install-workspace.ts";
+import { handoff, type SchedulerCheckpoint } from "./install-handoff.ts";
 import { schedulerStep } from "./install-scheduler.ts";
 import { provision } from "./install-cloud.ts";
 import { credentialStore } from "./credentials.ts";
@@ -365,18 +366,28 @@ async function main() {
     options: {
       demo: { type: "boolean" },
       draft: { type: "boolean" },
+      role: { type: "string" },
+      operation: { type: "string" },
       approve: { type: "string" },
       activate: { type: "boolean" },
     },
   });
   if (
     cmd !== "setup" ||
+    (action !== "schedule" &&
+      (values.role !== undefined || values.operation !== undefined)) ||
+    (action === "schedule" &&
+      (!values.role || !values.operation || values.demo || values.activate)) ||
     (values.draft && (action || values.demo || existsSync(file))) ||
-    (action && !["plan", "apply", "resume", "doctor"].includes(action)) ||
+    (action &&
+      !["plan", "apply", "resume", "doctor", "schedule"].includes(action)) ||
     extra.length
   )
     throw Error("arguments");
-  const changing = action === "apply" || action === "resume";
+  const changing =
+    action === "apply" ||
+    action === "resume" ||
+    (action === "schedule" && values.approve !== undefined);
   if (
     (changing && (!values.approve || values.demo)) ||
     (!changing && (values.approve || values.activate))
@@ -407,6 +418,37 @@ async function main() {
   try {
     const p = checkProfile(privateFile(file));
     const state = accountState(p);
+    const scheduleFile = dir + "/scheduler.json";
+    const previous: SchedulerCheckpoint | undefined = existsSync(scheduleFile)
+      ? privateFile(scheduleFile)
+      : undefined;
+    if (action === "schedule") {
+      const inventory = privateFile(dir + "/tasks.json");
+      if (
+        hash(privateFile(dir + "/templates.json")) !==
+        hash(templates(p, state.sources))
+      )
+        throw Error("stale templates");
+      const { checkpoint: next, ...report } = handoff(
+        p,
+        state,
+        inventory,
+        previous,
+        values.role!,
+        values.operation!,
+        Date.now(),
+      );
+      if (!changing) return report;
+      if (!next || !report.approval || values.approve !== report.approval)
+        throw Error("approval");
+      save(scheduleFile, next);
+      return {
+        version: 1,
+        exit: next.pending ? 2 : report.exit,
+        status: next.pending ? "pending" : report.status,
+      };
+    }
+    if (changing && previous?.pending) throw Error("pending scheduler request");
     const plan = build(p, state);
     await plan.inspect();
     const result = plan.result();
