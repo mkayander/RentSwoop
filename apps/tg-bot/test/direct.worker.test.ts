@@ -256,3 +256,49 @@ test("connector telemetry exposes fixed outcome labels only", () => {
     expect(outcome(append, invalid)).toBe("journal_append unconfirmed");
   expect(outcome(mail.Subject, receipt)).toBe("invalid");
 });
+test("offline actor audit consumes signed local D1 read and replay receipts without changing ownership", async () => {
+  const { auditActors } = await import("../scripts/actor-audit.ts");
+  const { client, cfg } = await setup();
+  await provision(db, workspace, { mode: "merge", client }, Date.now());
+  const invoke = (name: string, args = {}) =>
+    call(cfg, "journal_" + name, args, (url, init) =>
+      direct(new Request(url, init), e),
+    );
+  await invoke("append", { revision: 1, rows: [mail] });
+  const expected = {
+    target: "d".repeat(64),
+    mail: "a".repeat(64),
+    review: "b".repeat(64),
+  };
+  const captures = [];
+  for (const role of ["mail", "review"] as const) {
+    const reference = role === "mail" ? mail : row;
+    const status = await invoke("status");
+    const query = { revision: status.revision, subject: reference.Subject };
+    const before = [await invoke("read", query)];
+    const request = { revision: status.revision, rows: [reference] };
+    const replay = await invoke("append", request);
+    const after = [await invoke("read", query)];
+    captures.push({
+      role,
+      trigger: role === "mail" ? "gmail" : "clock",
+      time: Date.now(),
+      original: true,
+      target: expected.target,
+      task: expected[role],
+      run: String(captures.length).repeat(64),
+      reference,
+      status,
+      before,
+      request,
+      replay,
+      after,
+    });
+  }
+  const result = auditActors({ version: 1, expected, captures } as Parameters<
+    typeof auditActors
+  >[0]);
+  expect(result.observations).toHaveLength(2);
+  expect((await latest(db, workspace))?.revision).toBe(2);
+  await provision(db, workspace, null, Date.now());
+});

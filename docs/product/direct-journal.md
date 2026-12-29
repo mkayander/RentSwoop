@@ -25,3 +25,13 @@ Use the current D1 backup for restore. Direct mode can advance beyond the old No
 ## Inspect connector outcomes
 
 Check the owner-private Site logs for fixed RentSwoop operation labels. A status reports the mode. Read pages report more or last. An append reports unchanged for zero additions or committed for new entries. An unconfirmed result requires reconciliation. Never log arguments, identifiers or receipt contents. HTTP 200 alone also covers MCP errors. Match the time window to the actual task history and inspect its own verification result before attributing an operation to a particular task. A terminal page alone cannot establish that all pages were read.
+
+## Audit paired actor evidence offline
+
+Keep merge mode. With separate authorization for the two original trigger checks above, an operator can stream their results privately to `node apps/tg-bot/scripts/actor-audit.ts`. This offline command makes no connections or changes. Do not retain or log the input. Supply a JSON object with version 1, expected and captures. The [synthetic test](../../apps/tg-bot/test/actor-audit.node.test.ts) shows the shape.
+
+- expected contains mail and review fingerprints of the independently pinned original task configurations including owner, task identity and full filters or cadence. target is the fingerprint of the original paired installation. Use lowercase SHA-256 hex of the same stable serialization in both sources. A missing original trigger or incomplete configuration blocks the audit.
+- captures must contain one entry per original role. Use role mail with trigger gmail and a Mail event, and role review with trigger clock and a Home event. Include task and target fingerprints from the corresponding run, run (distinct execution fingerprint), time (UTC milliseconds), and original true only after checking authentic task history. A manual run, background diagnostic, trial household or generic HTTP success is insufficient.
+- For each capture provide reference (the decoded six-field Live event from the independent private journal), status (journal_status result), before and after (complete ordered journal_read subject page arrays at that same revision), request (the exact one-row journal_append arguments) and replay (its response). Use decoded operation results, never a transport success code. Keep the two original owners until all handoff gates pass.
+
+Exit 2 means hold. A successful result contains only aggregate outcomes. It checks consistency of the supplied evidence and cannot authenticate the scheduler or prove that the claimed run occurred. Do not promote synthetic inputs to operational receipts, change ownership, file mail or retire the transport on this output alone.
