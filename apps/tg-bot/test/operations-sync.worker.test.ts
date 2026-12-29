@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { expect, vi, test } from "vitest";
 import { savedResult, syncOperations } from "../src/operations-sync.ts";
-import { latest } from "../src/operations.ts";
+import { latest, backup, unpack, commitOperations } from "../src/operations.ts";
 import type { Env } from "../src/transport.ts";
 import schema from "../schema.sql?raw";
 const db = (env as { DB: D1Database }).DB;
@@ -29,6 +29,7 @@ test("opt in, verify every cursor and D1 request, acknowledge after commit and s
     )
     .bind(page)
     .run();
+  let reads = 0;
   let enabled = false,
     receipt = "",
     truncated = false,
@@ -91,6 +92,7 @@ test("opt in, verify every cursor and D1 request, acknowledge after commit and s
         ],
         has_more: false,
       });
+    reads++;
     expect(url).toContain(source + "/query?");
     if (!body.start_cursor)
       return Response.json({
@@ -120,8 +122,39 @@ test("opt in, verify every cursor and D1 request, acknowledge after commit and s
   await expect(run()).rejects.toThrow("Incomplete operational snapshot");
   expect(receipt).toBe("hold journal");
   truncated = false;
+  const pair = (await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
+  const client = btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        (await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer,
+      ),
+    ),
+  )
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+  work["RentSwoop D1"] = rich("v2:" + source + ":merge:" + client);
+  const old = await latest(db, workspace);
+  const data = await unpack(workspace, old!);
+  const added = { ...data.rows[0], Event: "H/demo:2/" + at, Subject: "demo:2" };
+  await commitOperations(
+    db,
+    workspace,
+    await backup({ ...data, rows: [...data.rows, added] }),
+  );
+  expect(await run()).toMatchObject({ revision: 2, events: 2, added: 0 });
+  expect(receipt).toContain("mode=merge");
+  work["RentSwoop D1"] = rich("v2:" + source + ":direct:" + client);
+  const count = reads;
+  expect(await run()).toMatchObject({ revision: 2, events: 2, added: 0 });
+  expect(reads).toBe(count);
+  expect(receipt).toContain("mode=direct");
   work.State = select("Manual");
   await expect(run()).rejects.toThrow(/Invalid/);
   expect(receipt).toBe("hold queue");
-  expect((await latest(db, workspace))?.revision).toBe(1);
+  expect((await latest(db, workspace))?.revision).toBe(2);
 });

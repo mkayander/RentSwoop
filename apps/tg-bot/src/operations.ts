@@ -124,9 +124,12 @@ export async function commitOperations(
   workspace: string,
   b: Backup,
   restore = false,
+  expectedRevision?: number,
 ) {
   const next = await unpack(workspace, b),
     previous = await latest(db, workspace);
+  if (expectedRevision !== undefined)
+    requireValid(previous?.revision === expectedRevision);
   const store = journalStore(db, workspace);
   const before = await store.read();
   requireValid(before.complete);
