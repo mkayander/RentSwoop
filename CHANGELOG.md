@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.30.1](https://github.com/mkayander/RentSwoop/compare/v1.30.0...v1.30.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **connector:** retain bounded private outcomes when Sites logs go stale ([#256](https://github.com/mkayander/RentSwoop/issues/256)) ([0d534f0](https://github.com/mkayander/RentSwoop/commit/0d534f01181dd0f4bf0cdf3e242375f4f7b0e5cb))
+
 ## [1.30.0](https://github.com/mkayander/RentSwoop/compare/v1.29.1...v1.30.0) (2026-12-29)
 
 
