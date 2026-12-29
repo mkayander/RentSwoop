@@ -111,3 +111,11 @@ test("holds on unknown intake, outage, invalid budget and stale work", () => {
   expect(budget(db, [a], limits, a.deadline, true).jobs).toHaveLength(0);
   db.close();
 });
+test("an explicit household requires preview and cannot inherit another ledger", () => {
+  const db = new DatabaseSync(":memory:");
+  expect(() => budget(db, [a], limits, now, true, "one")).toThrow(/Invalid/);
+  budget(db, [a], limits, now, false, "one");
+  expect(() => budget(db, [a], limits, now, true, "two")).toThrow(/Invalid/);
+  expect(budget(db, [a], limits, now, true, "one").jobs).toHaveLength(1);
+  db.close();
+});

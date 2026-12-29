@@ -153,7 +153,7 @@ export type AgentCandidate = {
 export async function assistant(
   args: string[],
   now = Date.now(),
-  capture?: (rows: AgentCandidate[]) => void,
+  capture?: (rows: AgentCandidate[], scope: string) => void,
 ) {
   const {
     values,
@@ -671,6 +671,13 @@ export async function assistant(
             ],
           };
         }),
+        JSON.stringify([
+          values.live === true,
+          profile.NOTION_SOURCE,
+          Reflect.get(profile, "CATALOG_SELECTION"),
+          process.env.RENTSWOOP_INSTALLATION,
+          process.env.RENTSWOOP_HOUSEHOLD,
+        ]),
       );
     }
     const stats = {

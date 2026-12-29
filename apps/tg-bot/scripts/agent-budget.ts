@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath, URL } from "node:url";
 import { parseArgs } from "node:util";
 import { assistant, type AgentCandidate } from "./assistant.ts";
 import { requireValid } from "../lib/journal.ts";
@@ -30,6 +31,7 @@ export function budget(
   limits: Limits,
   now: number,
   reserve = false,
+  scope?: string,
 ) {
   const { minutes, batch, daily, available } = limits;
   requireValid(
@@ -46,6 +48,20 @@ export function budget(
     "CREATE TABLE IF NOT EXISTS attempts(ticket TEXT PRIMARY KEY,home TEXT NOT NULL,basis TEXT NOT NULL,started INTEGER NOT NULL,expires INTEGER NOT NULL,outcome TEXT CHECK(outcome IN ('done','retry'))); CREATE INDEX IF NOT EXISTS attempts_home ON attempts(home,started DESC)",
   );
   return transaction(db, () => {
+    if (scope) {
+      const fingerprint = createHash("sha256").update(scope).digest("hex");
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS binding(id INTEGER PRIMARY KEY CHECK(id=1),fingerprint TEXT NOT NULL)",
+      );
+      if (!reserve)
+        db.prepare("INSERT OR IGNORE INTO binding VALUES(1,?)").run(
+          fingerprint,
+        );
+      requireValid(
+        db.prepare("SELECT fingerprint FROM binding WHERE id=1").get()
+          ?.fingerprint === fingerprint,
+      );
+    }
     const start = Math.floor(now / day) * day;
     const last = Number(
       db.prepare("SELECT max(started) AS t FROM attempts").get()?.t ?? 0,
@@ -198,7 +214,9 @@ if (import.meta.main) {
         settle(db, readFileSync(0, "utf8").trim(), mode);
       else {
         const now = Date.now();
-        let rows: AgentCandidate[] | undefined;
+        let rows: AgentCandidate[] | undefined, scope: string | undefined;
+        requireValid(!values.history || values.history.startsWith("/"));
+        process.chdir(fileURLToPath(new URL("../", import.meta.url)));
         requireValid(
           mode === "preview" ||
             (values.live && values.history && !process.stdout.isTTY),
@@ -210,8 +228,9 @@ if (import.meta.main) {
             ...(values.history ? ["--file", values.history] : []),
           ],
           now,
-          (r) => {
+          (r, source) => {
             rows = r;
+            scope = source;
           },
         );
         const result = budget(
@@ -225,6 +244,7 @@ if (import.meta.main) {
           },
           now,
           mode === "reserve",
+          scope,
         );
         const { jobs, ...summary } = result;
         console.log(
