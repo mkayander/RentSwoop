@@ -35,3 +35,22 @@ When the paired integration cannot read the original journal, keep it in place. 
 ## Recovery
 
 Disable ingestion by clearing the single marker and wait for in-flight work to drain. Keep Notion available. A rollback to prior code leaves both tables inert. Compare the latest trusted backup with the complete private handoff by key and exact payload. Restore missing handoff entries only after resolving conflicting keys privately. Never replace newer decisions with a stale snapshot. If operational storage is lost, test the backup first, then re-enable on the installation with intact delivery and submission ledgers. The same validated handoff rebuilds empty operational tables. If the ledgers are damaged stop delivery, restore the complete D1 export to an isolated binding, reconcile later claims and uncertain sends before re-pairing. Check receipt and replay again. Do not re-enqueue old work.
+
+## Checkpoint inventory and isolated retention drill
+
+Use a **trusted, frozen, single-workspace SQLite image** made in an isolated environment from the full private export. Never execute untrusted SQL. Include every table and index, finish the WAL checkpoint, close all connections, restrict directory access and store an independent SHA-256 receipt of this exact image. Keep the immutable original and an independently secured second copy outside the database. A sidecar, late change, revision gap, changed event, missing queue history or mismatched receipt blocks the drill. A checksum cannot prove upstream completeness. Compare the latest trusted Worker revision and digest separately before proceeding.
+
+```bash
+umask 077
+tool=apps/tg-bot/scripts/checkpoints.ts
+node "$tool" inventory "$IMAGE"
+node "$tool" restore "$IMAGE" "$EMPTY_PATH" < "$RECEIPT"
+node "$tool" rehearse "$IMAGE" "$OTHER_EMPTY_PATH" 7 < "$RECEIPT"
+node "$tool" inventory "$OTHER_EMPTY_PATH"
+```
+
+Compare the first restore byte for byte and repeat to another fresh path. Run the operational D1 replay above and verify all ledgers, unknown sends, pending work, catalog epoch, cursor and latest acknowledgements against independent receipts. Only then rehearse keeping the latest seven revisions (minimum two) in a **new disposable copy**. This retains the complete event journal, queue head and other tables. Keep every earlier revision and pinned rollback point in the full private archive. This approach trades private storage for a self-contained restore without a delta chain. Rehearsal requires uninterrupted revisions from one. Never feed compacted copies back as full archives. An interruption may leave a private temporary file, never use it as a checkpoint. Start again from the sealed original. Roll back by discarding the rehearsal and restoring the full archive to a fresh path. No migration, live pruning or automatic policy is installed.
+
+Inventory measures SQLite pages including indexes, payload bytes, snapshot frequency and growth over the complete interval. Other bytes include delivery tables. Storage days project backup payload growth alone to a conservative 500,000,000 bytes. Payload days use net size change toward 1,750,000 bytes. Estimates omit future index, journal and catalog growth. Missing or nonpositive rates return null. Earliest known days excludes unknowns. Measure actual account and database storage separately before any decision. Investigate at 80% of either limit or 30 projected days. If near or over the payload cap, suspend new commits, retain complete private inputs and the last valid receipt, and require a partitioned format migration before resuming. Never truncate a snapshot or acknowledge a failed batch. Retention alone cannot resolve an oversized head.
+
+Free limits checked 2026-12-29 against [D1 limits](https://developers.cloudflare.com/d1/platform/limits/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) and [Worker limits](https://developers.cloudflare.com/workers/platform/limits/). Measure account totals against 5 GB storage, 5 million rows read and 100,000 rows written daily, 100,000 Worker requests daily and 10 ms CPU per Free invocation. An isolated image cannot establish hosted headroom.

@@ -101,7 +101,7 @@ export async function latest(db: D1Database, workspace: string) {
 export async function prepareOperations(db: D1Database) {
   await db.batch(schema.map((sql) => db.prepare(sql)));
 }
-function extendsSnapshot(old: Snapshot, next: Snapshot) {
+export function extendsSnapshot(old: Snapshot, next: Snapshot) {
   const rows = new Map(next.rows.map((r) => [r.Event, r]));
   requireValid(old.rows.every((r) => sameEntry(r, rows.get(r.Event))));
   const work = new Map(next.queue.map((r) => [r.request, r]));
