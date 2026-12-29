@@ -149,6 +149,10 @@ node apps/website/scripts/atlas-graphhopper.mjs ~/router.json ~/cycle.geojson
 
 The command explicitly sends the destination to that local server. GraphHopper or its proxy may log request URLs. Use a trusted installation with private logs. Only literal HTTP IPv4 loopback with an explicit port is accepted. Redirects fail. The [GraphHopper isochrone API](https://docs.graphhopper.com/openapi/isochrones/getisochrone) receives latitude first, a limit in seconds and `reverse_flow=true` to calculate travel **to** the destination. Walk, cycle and drive use the `foot`, `bike` and `car` profiles. Use a timetable-aware inbound export for transit. Import the new file through **Edit places**. The browser never starts this command.
 
+### Explore the Metro layer
+
+City and Region share the train toggle. Region draws the full map behind the listing card and keeps the selected home and line controls in the clear area. Use **All** for the complete network, select a line to inspect its stations, or choose **Fit region** to return to the homes. Region reuses the City overview for parks and streets. Its built-in outlines and main roads also work if the overview fails.
+
 ### Rebuild the Barcelona metro layer
 
 The route asset uses a dated [Catalonia extract](https://download.geofabrik.de/europe/spain/cataluna.html), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Each branch uses one directional route relation. The extractor joins physical track ways, trims them to passenger terminals and verifies that the ordered stop nodes lie on the track. Interchanges can appear once per line. The layer describes infrastructure and does not provide schedules, closures or entrances.

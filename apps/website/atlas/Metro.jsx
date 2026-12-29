@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TrainFront, Map, Box, LocateFixed, Minus, Plus } from "lucide-react";
 import metro from "./assets/metro.json";
 import transit from "./assets/transit.json";
+import { RegionDetail } from "./RegionDetail.jsx";
 import { money } from "./model.mjs";
 import { Stroke } from "./Journeys.jsx";
 
@@ -27,7 +28,7 @@ const path = (list, screen) =>
           .join(" "),
     )
     .join("");
-function frame(points, width, height, network) {
+function frame(points, width, height) {
   const xs = points.map((p) => p.x),
     zs = points.map((p) => p.z);
   const left = Math.min(...xs),
@@ -35,10 +36,10 @@ function frame(points, width, height, network) {
   const w = Math.max(...xs) - left,
     h = Math.max(...zs) - top;
   const scale = Math.min(
-    (width - 98) / Math.max(w, 4900),
-    (height - (network ? 222 : 174)) / Math.max(h, 4900),
+    (width - 154) / Math.max(w, 4900),
+    (height - 240) / Math.max(h, 4900),
   );
-  return { x: left + w / 2, z: top + h / 2, k: Math.max(0.004, scale) };
+  return { x: left + w / 2, z: top + h / 2, k: Math.max(0.001, scale) };
 }
 function nearby(home) {
   if (!home || !(home.placed || home.regional)) return;
@@ -55,7 +56,6 @@ export function ModeSwitch({ mode, setMode }) {
       {[
         [Box, "City"],
         [Map, "Region"],
-        [TrainFront, "Metro"],
       ].map(([Icon, name]) => (
         <button
           key={name}
@@ -70,8 +70,24 @@ export function ModeSwitch({ mode, setMode }) {
   );
 }
 
-export function Metro({
-  mode,
+export function MetroToggle({ enabled, onClick }) {
+  return (
+    <button
+      type="button"
+      className="icon tunnel-toggle"
+      aria-label="Metro layer"
+      title="Metro layer"
+      aria-pressed={enabled}
+      onClick={onClick}
+    >
+      <TrainFront />
+    </button>
+  );
+}
+
+export function RegionMap({
+  network,
+  toggleNetwork,
   homes,
   current,
   lines,
@@ -82,45 +98,63 @@ export function Metro({
 }) {
   const host = useRef(),
     drag = useRef();
-  const [[w, h], size] = useState([720, 720]);
+  const [[w, h, left], size] = useState([720, 720, 0]);
   const [custom, move] = useState(null);
   const [line, focus] = useState(null);
   const [station, pick] = useState(null);
-  const network = mode === "Metro";
+  const [wholeNetwork, showAll] = useState(false);
   const visible = homes.filter((x) => x.placed || x.regional);
   const active = current?.placed || current?.regional;
   const closest = nearby(current);
-  useEffect(() => {
+  // The drawing surface fills the screen. Only the camera and labels
+  // reserve room for the floating card. The mobile sheet is below the map.
+  useLayoutEffect(() => {
     const node = host.current;
-    const update = () => size([node.clientWidth, node.clientHeight]);
+    const toolbar = node.parentElement.querySelector(".map-switch");
+    const update = () =>
+      size([
+        node.clientWidth,
+        node.clientHeight,
+        node.clientWidth < 760 ? 0 : toolbar.offsetLeft,
+      ]);
     const ob = new ResizeObserver(update);
     ob.observe(node);
     update();
     return () => ob.disconnect();
   }, []);
-  useEffect(() => {
+  function fitHomes() {
     move(null);
     pick(null);
-  }, [current?.key, line]);
-  const extent = network
-    ? line
-      ? line.stations
-      : stations
-    : [...visible, ...sites, ...lines.flatMap((d) => d.points)];
-  const fit = frame(extent.length ? extent : stations, w, h, network);
+    focus(null);
+    showAll(false);
+  }
+  useEffect(fitHomes, [current?.key]);
+  function fitLine(next) {
+    focus(next);
+    showAll(!next);
+    pick(null);
+    move(null);
+  }
+  const extent = line
+    ? line.stations
+    : wholeNetwork
+      ? stations
+      : [...visible, ...sites, ...lines.flatMap((d) => d.points)];
+  const fit = frame(extent.length ? extent : stations, w - left, h);
   const { x, z, k } = custom ?? fit;
-  const tx = w / 2 - x * k,
-    ty = h / 2 - z * k + (network ? -34 : 12);
+  const tx = (w + left) / 2 - x * k,
+    ty = h / 2 - z * k - 20;
   const screen = (p) => [p.x * k + tx, p.z * k + ty];
   const zoom = (factor) =>
-    move({ x, z, k: Math.min(0.6, Math.max(0.003, k * factor)) });
+    move({ x, z, k: Math.min(0.6, Math.max(0.001, k * factor)) });
   const reserved = [];
   function reserve(a, b, width, height) {
     if (
-      a < width / 2 ||
+      a < left + width / 2 ||
       b < 60 ||
-      (b < 79 && a - width / 2 < 276) ||
+      (b < 79 && a - width / 2 < left + 190) ||
       a > w - width / 2 ||
+      (a + width / 2 > w - 76 && b > h - 330) ||
       b > h - (network ? 132 : 65) ||
       reserved.some(
         ([px, py, pw, ph]) =>
@@ -148,23 +182,22 @@ export function Metro({
     }
   }
   const highlight = station ?? (!line ? closest : null);
-  const stopLabels = network
-    ? (line ? line.stations : stations).flatMap((s) => {
-        const [a, b] = screen(s);
-        return reserve(a, b - 13, s.name.length * 6 + 14, 21)
-          ? [
-              <text
-                key={a + "-" + b + "-" + s.name}
-                x={a}
-                y={b - 10}
-                className="station-label"
-              >
-                {s.name}
-              </text>,
-            ]
-          : [];
-      })
-    : [];
+  // A transfer can have a separate stop node for each line. Keep all
+  // clickable stops but only label the first unobstructed one per name.
+  const labelled = new Set();
+  const stopLabels = [];
+  if (network)
+    for (const s of line?.stations ?? stations) {
+      if (labelled.has(s.name)) continue;
+      const [a, b] = screen(s);
+      if (!reserve(a, b - 13, s.name.length * 6 + 14, 21)) continue;
+      labelled.add(s.name);
+      stopLabels.push(
+        <text key={s.name} x={a} y={b - 10} className="station-label">
+          {s.name}
+        </text>,
+      );
+    }
   return (
     <div className="metro-view" ref={host}>
       <svg
@@ -173,6 +206,7 @@ export function Metro({
         aria-label={
           network ? "Metro lines and stations" : "Barcelona metropolitan area"
         }
+        viewBox={"0 0 " + w + " " + h}
         width="100%"
         height="100%"
         onPointerDown={(e) => {
@@ -200,6 +234,7 @@ export function Metro({
             className="region-land"
             vectorEffect="non-scaling-stroke"
           />
+          <RegionDetail tx={tx} ty={ty} k={k} w={w} h={h} />
           <path
             d={metro.roads}
             className="region-roads"
@@ -252,14 +287,13 @@ export function Metro({
               })}
             </g>
           ))}
-        {!network &&
-          lines.map((d) => (
-            <Stroke
-              key={d.key}
-              line={{ ...d, path: path(d.points, screen) }}
-              preview
-            />
-          ))}
+        {lines.map((d) => (
+          <Stroke
+            key={d.key}
+            line={{ ...d, path: path(d.points, screen) }}
+            preview
+          />
+        ))}
         {network &&
           rail
             .filter((l) => !line || line === l)
@@ -290,20 +324,19 @@ export function Metro({
               </g>
             ))}
         {stopLabels}
-        {!network &&
-          sites.map((site) => (
-            <circle
-              key={site.key}
-              cx={screen(site)[0]}
-              cy={screen(site)[1]}
-              r="6"
-              stroke="white"
-              strokeWidth="2"
-              fill={site.color}
-            >
-              <title>{site.detail}</title>
-            </circle>
-          ))}
+        {sites.map((site) => (
+          <circle
+            key={site.key}
+            cx={screen(site)[0]}
+            cy={screen(site)[1]}
+            r="6"
+            stroke="white"
+            strokeWidth="2"
+            fill={site.color}
+          >
+            <title>{site.detail}</title>
+          </circle>
+        ))}
         {network && highlight && (
           <circle
             cx={screen(highlight)[0]}
@@ -348,14 +381,18 @@ export function Metro({
       {network && (
         <div className="rail-info">
           <div className="rail-chips" role="group" aria-label="Metro line">
-            <button aria-pressed={!line} onClick={() => focus(null)}>
+            <button
+              aria-pressed={!line}
+              onClick={() => fitLine(null)}
+              title="Fit all metro lines"
+            >
               All
             </button>
             {rail.map((l) => (
               <button
                 key={l.name}
                 aria-pressed={l === line}
-                onClick={() => focus(l === line ? null : l)}
+                onClick={() => fitLine(l === line ? null : l)}
                 style={{ "--rail": l.color }}
               >
                 {l.name}
@@ -403,7 +440,8 @@ export function Metro({
         </div>
       )}
       <div className="region-controls">
-        <button aria-label="Fit region" onClick={() => move(null)}>
+        <MetroToggle enabled={network} onClick={toggleNetwork} />
+        <button aria-label="Fit region" onClick={fitHomes}>
           <LocateFixed />
         </button>
         <button aria-label="Zoom region in" onClick={() => zoom(1.5)}>

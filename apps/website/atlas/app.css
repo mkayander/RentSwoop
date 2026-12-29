@@ -187,6 +187,7 @@ main {
   min-height: 0;
 }
 .map {
+  --panel-clearance: calc(var(--side) + var(--gutter) * 2);
   position: absolute;
   inset: 0;
   isolation: isolate;
@@ -1563,7 +1564,7 @@ dialog {
   border-radius: 16px;
 }
 .map-switch {
-  left: calc(var(--side) + var(--gutter) * 2);
+  left: var(--panel-clearance);
   top: var(--gutter);
   z-index: 8;
   display: flex;
@@ -1612,6 +1613,38 @@ dialog {
   fill: #f1f0e9;
   stroke: #d9dcd5;
   stroke-width: 1;
+}
+.region-parks {
+  fill: #cbdfbf;
+}
+.region-sand {
+  fill: #ffe4ad;
+}
+.region-lakes {
+  fill: #b1daed;
+}
+.region-streets {
+  stroke: #fff;
+  stroke-width: 9;
+  fill: none;
+}
+.region-streets.major {
+  stroke-width: 18;
+}
+.night .region-parks {
+  fill: #1e4449;
+}
+.night .region-lakes {
+  fill: #1c344f;
+}
+.night .region-sand {
+  fill: #545245;
+}
+.night .region-streets {
+  stroke: #344e62;
+}
+.night .region-streets.major {
+  stroke: #40586b;
 }
 .region-roads {
   stroke: white;
@@ -1668,6 +1701,15 @@ dialog {
   padding: 4px;
   z-index: 3;
 }
+.region-controls .tunnel-toggle {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  width: 100%;
+  left: 0;
+  height: 42px;
+  background: var(--paper);
+  box-shadow: var(--float);
+}
 .region-controls button {
   height: 39px;
 }
@@ -1687,9 +1729,9 @@ dialog {
   color: inherit;
 }
 .rail-info {
-  left: 50%;
+  left: calc((100% + var(--panel-clearance)) / 2);
   bottom: 36px;
-  width: min(560px, calc(100% - 146px));
+  width: min(560px, calc(100% - var(--panel-clearance) - 154px));
   transform: translateX(-50%);
   padding: 10px;
   z-index: 4;
@@ -1733,20 +1775,16 @@ dialog {
   gap: 3px;
 }
 .rail-summary select {
+  max-width: 100%;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
   height: 30px;
-}
-.map.has-regional .metro-view {
-  left: calc(var(--side) + var(--gutter) * 2 - 8px);
-}
-.map.has-regional {
-  background: var(--subtle);
 }
 .map.has-regional > :not(.metro-view, .map-switch) {
   visibility: hidden !important;
   pointer-events: none;
-}
-.map.has-regional .map-switch {
-  margin-left: 10px;
 }
 @media (max-width: 759px) {
   .map-switch {
@@ -1763,14 +1801,11 @@ dialog {
   .map-switch svg {
     display: none;
   }
-  .map.has-regional .metro-view {
-    left: 0;
-  }
-  .map.has-regional .map-switch {
-    margin-left: 0;
+  .map {
+    --panel-clearance: 0px;
   }
   .region-controls {
-    bottom: 134px;
+    bottom: 145px;
     right: 10px;
   }
   .region-controls button {
@@ -1786,7 +1821,7 @@ dialog {
     font-size: 11px;
   }
 }
-.tunnel-toggle[aria-pressed="true"] {
+.map .tunnel-toggle[aria-pressed="true"] {
   color: var(--link);
   box-shadow:
     0 0 0 2px var(--blue),

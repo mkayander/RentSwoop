@@ -1,5 +1,5 @@
 import { cities, inCity } from "./extent.mjs";
-import { ModeSwitch, Metro, rail } from "./Metro.jsx";
+import { ModeSwitch, MetroToggle, RegionMap, rail } from "./Metro.jsx";
 import { JourneyDetails, JourneyLayers } from "./Journeys.jsx";
 import { projections } from "./enrichment.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -41,7 +41,6 @@ import {
   EyeOff,
   PenLine,
   House,
-  TrainFront,
 } from "lucide-react";
 import {
   homes as examples,
@@ -654,9 +653,9 @@ function App({ catalog, controls }) {
             }}
           />
           {regional && (
-            <Metro
-              key={style}
-              mode={style}
+            <RegionMap
+              network={subway}
+              toggleNetwork={() => showSubway(!subway)}
               current={current}
               homes={filtered}
               lines={lines}
@@ -953,15 +952,7 @@ function App({ catalog, controls }) {
             </div>
           )}
           <div className="map-tools">
-            <button
-              className="icon tunnel-toggle"
-              aria-pressed={subway}
-              aria-label="Underground metro"
-              title="Underground metro"
-              onClick={() => showSubway(!subway)}
-            >
-              <TrainFront />
-            </button>
+            <MetroToggle enabled={subway} onClick={() => showSubway(!subway)} />
             <Btn label="Face north" onClick={() => view.current?.north()}>
               <svg viewBox="0 0 26 26" className="north-arrow">
                 <path fill="#f35f5a" d="M13 1 19 14 13 12 7 14Z" />
