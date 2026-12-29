@@ -81,7 +81,10 @@ test("frozen receipt, bounded rehearsal and independent full restores", async ()
       expect(existsSync(target)).toBe(false);
     }
     await checkpoints(path, { target, receipt, keep: 2 });
-    expect(await checkpoints(target)).toMatchObject({ count: 2 });
+    expect(await checkpoints(target)).toMatchObject({
+      count: 2,
+      deliveryBytes: expect.any(Number),
+    });
     const copy = new DatabaseSync(target);
     expect(copy.prepare("SELECT id FROM votes").get()?.id).toBe("uncertain");
     expect(

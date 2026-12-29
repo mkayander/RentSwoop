@@ -79,7 +79,19 @@ function inspect(db: DatabaseSync) {
     ),
     journalBytes: bytes(/^rental_journal$/),
     catalogBytes: bytes(/^catalog_/),
-    otherBytes: bytes(/^(?!catalog_|rental_journal$|rental_backups$)/),
+    deliveryBytes: bytes(
+      /^(alerts$|votes$|verification_|availability_|promising_alerts$)/,
+    ),
+    reusableBytes: Number(
+      db
+        .prepare(
+          "SELECT freelist_count*page_size AS n FROM pragma_freelist_count,pragma_page_size",
+        )
+        .get()?.n,
+    ),
+    otherBytes: bytes(
+      /^(?!catalog_|rental_journal$|rental_backups$|alerts$|votes$|verification_|availability_|promising_alerts$)/,
+    ),
     payload,
     latest,
     count: snapshots.length,
@@ -97,7 +109,7 @@ function inspect(db: DatabaseSync) {
     oversized: latest >= cap,
   };
 }
-async function verify(db: DatabaseSync) {
+async function verify(db: DatabaseSync, previous = 0) {
   requireValid(
     db.prepare("PRAGMA integrity_check").get()?.integrity_check === "ok" &&
       !db.prepare("PRAGMA foreign_key_check").get(),
@@ -105,12 +117,12 @@ async function verify(db: DatabaseSync) {
   requireValid(
     !db
       .prepare(
-        "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND tbl_name='rental_backups'",
+        "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND lower(tbl_name)='rental_backups'",
       )
       .get(),
   );
   let prior: Snapshot | undefined,
-    revision = 0;
+    revision = previous;
   for (const row of db
     .prepare("SELECT * FROM rental_backups ORDER BY revision")
     .iterate()) {
@@ -169,8 +181,8 @@ export async function checkpoints(
   standalone(target);
   const tmp = target + "." + randomUUID();
   copyFileSync(path, tmp, constants.COPYFILE_EXCL);
-  chmodSync(tmp, 0o600);
   try {
+    chmodSync(tmp, 0o600);
     requireValid((await checksum(tmp)) === receipt);
     const copy = new DatabaseSync(tmp);
     try {
@@ -192,7 +204,8 @@ export async function checkpoints(
           copy.prepare("SELECT count(*) AS n FROM rental_backups").get()?.n ===
             keep,
         );
-        copy.exec("COMMIT; VACUUM");
+        requireValid((await verify(copy, head - keep)) === head);
+        copy.exec("COMMIT");
       }
       requireValid(
         copy.prepare("PRAGMA integrity_check").get()?.integrity_check === "ok",
