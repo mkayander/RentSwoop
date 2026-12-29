@@ -85,6 +85,9 @@ async function fixture(workspace: string) {
       "DELETE FROM verification_batches",
       "DELETE FROM votes",
       "DELETE FROM alerts",
+      "DELETE FROM rental_backup_parts",
+      "DELETE FROM rental_backups",
+      "DELETE FROM rental_journal",
       "DELETE FROM catalog_cursor",
       "DELETE FROM catalog_events",
       "DELETE FROM catalog_reviews",
@@ -282,6 +285,73 @@ test("isolated Worker handoff, restart, duplicate digest, one owner, one summary
       )
       .first("message"),
   ).toBe(1);
+});
+
+test("segmented journal freeze is mandatory, including a late revision after drain", async () => {
+  const { backup, commitOperations } = await import("../src/operations.ts");
+  const { shadow, seed } = await fixture("journal-freeze");
+  await backfill(shadow, seed, "isolated-shadow");
+  const pause = await transition(shadow, "shadow", "paused");
+  const workspace = "e".repeat(32);
+  const first = await commitOperations(
+    db,
+    workspace,
+    await backup({ workspace, rows: [], queue: [] }, true),
+  );
+  const pinned = {
+    ...checks,
+    journal: { workspace, digest: first.digest, revision: first.revision },
+  };
+  expect(await preflight(pause, checks)).toContain("restore");
+  expect(await preflight(pause, pinned)).toEqual([]);
+  await hold(pause, "preserved");
+  const Observed = stamp;
+  await expect(
+    activate(pause, pinned, async () => {
+      await commitOperations(
+        db,
+        workspace,
+        await backup(
+          {
+            workspace,
+            rows: [
+              {
+                Kind: "Home",
+                Event: "H/demo:1/" + Observed,
+                Subject: "demo:1",
+                Detail: '{"rent":1200}',
+                Basis: "Live",
+                Observed,
+              },
+            ],
+            queue: [],
+          },
+          true,
+        ),
+      );
+      return true;
+    }),
+  ).rejects.toThrow("Hold");
+  await expect(transition(pause, "paused", "d1", pinned, 2)).rejects.toThrow(
+    "Fenced",
+  );
+  const { latest } = await import("../src/operations.ts");
+  const current = await latest(db, workspace);
+  const next = {
+    ...checks,
+    journal: {
+      workspace,
+      digest: current!.digest,
+      revision: current!.revision,
+    },
+  };
+  expect(await preflight(pause, next)).toEqual([]);
+  await db
+    .prepare("UPDATE rental_journal SET detail=?")
+    .bind('{"rent":1500}')
+    .run();
+  expect(await preflight(pause, next)).toContain("restore");
+  expect((await control(pause))?.mode).toBe("paused");
 });
 
 test("late drift and elapsed reconciliation stop activation after external drain", async () => {

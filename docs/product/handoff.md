@@ -52,3 +52,20 @@ Pipe private aggregate JSON to `node apps/tg-bot/scripts/hosted-capacity.ts`. Ex
 Use hosted true, measuredAt (UTC milliseconds within 24 hours), storageDays (earliest projected storage limit), payloadDays and three objects named steady, peak and recovery. Each contains daily account totals reads, writes and requests including retries, peak accountBytes and databaseBytes, per-invocation maxima queries (D1 calls including batches) and external (external subrequests), samples, cpuP95Ms, cpuP99Ms and cpuMaxMs. Record at least 100 hosted invocations per phase. Separate incremental scans, full audits, initial migration and recovery in the private measurement log. Retain raw aggregate values with the utilization report. Missing measures, 80% utilization or 30 days or less to either limit require investigation. These margins are rehearsal policy.
 
 Free limits checked 2026-12-29 against [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) and [Worker limits](https://developers.cloudflare.com/workers/platform/limits/). Recheck limits before any hosted trial.
+
+## Pair a journal restore with the catalog freeze
+
+With all writers paused, keep the full archive, the [restored disposable image](operations-d1.md#checkpoint-inventory-and-isolated-retention-drill) and an independent operator receipt private. Within 15 minutes run the following local check on the two standalone SQLite files. Never use a live binding. Keep the receipt outside Git.
+
+```bash
+node apps/tg-bot/scripts/restore-pair.ts "$IMAGE" "$RESTORED" < "$RECEIPT"
+```
+
+The input is a private JSON object with freeze and current fields. Capture freeze at the pause and current independently just before validation. Never generate the expected digest from the copy being checked.
+
+- freeze includes image (trusted SHA-256), frozenAt in UTC milliseconds, journal (workspace, revision, digest), catalog (workspace, paused epoch, watermark, listings and reviews counts), siteGeneration, policy (the previous active scan policy fingerprint) and cursor (the exact worker-regular-v1 position or null if absent).
+- current includes the paused catalog workspace and epoch, Site generation as siteGeneration, and policy recomputed with the pre-pause epoch and same Worker version, household, channel settings and Promising quota availability. Keep the private Site lock throughout the drill.
+- Exit 2 holds the handoff. A legacy cursor missing an explicit epoch, a pending page or a mismatched position requires a fresh full audit on a separate isolated target. An absent cursor always requires full capture. Reconcile retained work before rebuilding. Repeat both comparisons and take a new freeze. Never overwrite the original.
+- After a matched independent restore, supply the verified journal object as checks.journal to preflight, activate and restore. An installation with operational backups now rejects a bare restore flag. Journal continuity, exact events, settled claims and the last revision are rechecked during handoff. A late commit prevents the final authority change. An installation without journal rows or backups can omit this field.
+
+This read-only consistency check cannot attest provider access, active scheduling, upstream completeness, a verified Site lock or authorization. Keep every other gate active.
