@@ -93,6 +93,10 @@ CREATE TABLE IF NOT EXISTS rental_backups (
  created INTEGER NOT NULL, digest TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)),
  PRIMARY KEY(workspace,revision)
 );
+CREATE TABLE IF NOT EXISTS rental_backup_parts (
+ workspace TEXT NOT NULL, digest TEXT NOT NULL, part BLOB NOT NULL CHECK(length(part) BETWEEN 1 AND 131072),
+ PRIMARY KEY(workspace,digest)
+);
 CREATE TABLE IF NOT EXISTS owner_decisions (
  revision INTEGER PRIMARY KEY AUTOINCREMENT, installation TEXT NOT NULL,
  home TEXT NOT NULL, update_id INTEGER NOT NULL, created INTEGER NOT NULL,

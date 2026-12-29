@@ -36,6 +36,15 @@ async function drill(workspace: string, input: Backup) {
   try {
     const db = runtime.env.DB;
     await prepareOperations(db);
+    if (input.chunked)
+      await db
+        .prepare(
+          readFileSync(
+            new URL("../migrations/0011_checkpoint_parts.sql", import.meta.url),
+            "utf8",
+          ),
+        )
+        .run();
     const first = await commitOperations(db, workspace, input, true);
     const replay = await commitOperations(db, workspace, input, true);
     requireValid(!replay.added && first.revision === replay.revision);
