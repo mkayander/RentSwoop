@@ -1,0 +1,226 @@
+import { env } from "cloudflare:workers";
+import { expect, test } from "vitest";
+import site, { call } from "../connector/index.js";
+import {
+  accessSchema,
+  direct,
+  journalPath,
+  provision,
+  mergeRows,
+} from "../src/direct.ts";
+import {
+  backup,
+  commitOperations,
+  latest,
+  prepareOperations,
+} from "../src/operations.ts";
+import type { Env } from "../src/transport.ts";
+import migration from "../migrations/0009_direct.sql?raw";
+const db = (env as { DB: D1Database }).DB;
+const origin = "https://test.example.org";
+const workspace = "c".repeat(32);
+const e = { ATLAS_ORIGIN: origin, NOTION_SOURCE: workspace, DB: db } as Env;
+const base64 = (b: ArrayBuffer) =>
+  btoa(String.fromCharCode(...new Uint8Array(b)));
+const observed = "2026-03-01T10:01:00.000Z";
+const row = {
+  Kind: "Home" as const,
+  Event: "H/demo:1/" + observed,
+  Subject: "demo:1",
+  Detail: '{"rent":1200}',
+  Basis: "Live" as const,
+  Observed: observed,
+};
+const mail = {
+  Kind: "Mail" as const,
+  Event: "M/demo_" + Date.parse(observed) + "/0/" + observed,
+  Subject: "demo_" + Date.parse(observed),
+  Detail: JSON.stringify({
+    provider: "demo",
+    received: observed,
+    id: "1",
+    position: 0,
+    expectedCards: 1,
+    outcome: "imported",
+    reason: "read_back",
+  }),
+  Basis: "Live" as const,
+  Observed: observed,
+};
+async function setup() {
+  const pair = (await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
+  const client = base64(
+    (await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer,
+  )
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+  const cfg = {
+    RS_OWNER: "test@example.org",
+    RS_ORIGIN: origin,
+    RS_KEY: base64(
+      (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer,
+    ),
+    RS_WORKSPACE: workspace,
+  };
+  await prepareOperations(db);
+  await db.exec("DELETE FROM rental_backups;\nDELETE FROM rental_journal;");
+  await commitOperations(
+    db,
+    workspace,
+    await backup({ workspace, rows: [row], queue: [] }),
+  );
+  return { client, cfg };
+}
+test("private site rejects missing/wrong caller and advertises the three narrow tools", async () => {
+  const { cfg } = await setup();
+  const invoke = async (method: string, user = "") =>
+    (
+      await site.fetch(
+        new Request("https://example.org/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "oai-authenticated-user-id": "id",
+            "oai-authenticated-user-email": user,
+          },
+          body: JSON.stringify({
+            method,
+            id: 2,
+            params: { name: "journal_status" },
+          }),
+        }),
+        { ...cfg, RS_ORIGIN: "" },
+      )
+    ).json();
+  expect(await invoke("server/discover")).toMatchObject({
+    result: { supportedVersions: ["2026-07-28"] },
+  });
+  expect(await invoke("tools/list")).toMatchObject({
+    result: {
+      tools: [
+        { name: "journal_status" },
+        { name: "journal_read" },
+        { name: "journal_append" },
+      ],
+    },
+  });
+  expect(await invoke("tools/call", "someone@example.org")).toMatchObject({
+    error: { code: -32001 },
+  });
+  expect(await invoke("tools/call", cfg.RS_OWNER)).toMatchObject({
+    result: { isError: true },
+  });
+});
+test("real client signs scoped requests, limits probes, rejects replay and stale revisions, and reads back after loss", async () => {
+  expect(accessSchema).toEqual(
+    migration
+      .split(";")
+      .map((s) => s.trim().replace(/\s+/g, " "))
+      .filter(Boolean),
+  );
+  const { client, cfg } = await setup();
+  const send = (url: string, init: RequestInit) =>
+    direct(new Request(url, init), e);
+  const invoke = (name: string, args = {}) =>
+    call(cfg, "journal_" + name, args, send);
+  expect(await invoke("status")).toMatchObject({ error: 401 });
+  await provision(db, workspace, { mode: "probe", client }, Date.now());
+  expect(await invoke("status")).toMatchObject({
+    mode: "probe",
+    revision: 1,
+    events: 1,
+  });
+  expect(await invoke("read", { revision: 1 })).toMatchObject({ error: 403 });
+  await provision(db, workspace, { mode: "merge", client }, Date.now());
+  const args = { revision: 1, rows: [mail] };
+  let repeated = 0;
+  const response = await call(
+    cfg,
+    "journal_append",
+    args,
+    async (url, init) => {
+      const first = await send(url, init);
+      repeated = (await send(url, init)).status;
+      return first;
+    },
+  );
+  expect(repeated).toBe(409);
+  expect(response).toMatchObject({ added: 1, events: 2, revision: 2 });
+  expect(await invoke("append", args)).toMatchObject({ error: 409 });
+  expect(await invoke("append", { ...args, revision: 2 })).toMatchObject({
+    added: 0,
+    revision: 2,
+  });
+  expect(
+    (await invoke("read", { subject: mail.Subject, revision: 2 })).rows,
+  ).toHaveLength(1);
+  expect(
+    await invoke("append", {
+      revision: 2,
+      rows: [{ ...row, Detail: '{"rent":1500}' }],
+    }),
+  ).toMatchObject({ error: 409 });
+  expect(
+    await invoke("append", { revision: 2, rows: [{ ...row, Note: "unsafe" }] }),
+  ).toMatchObject({ error: 409 });
+  expect((await latest(db, workspace))?.revision).toBe(2);
+  await provision(db, workspace, null, Date.now());
+  expect(await invoke("status")).toMatchObject({ error: 401 });
+});
+test("auth binds bytes, method, installation, expiry and destination", async () => {
+  const { client, cfg } = await setup();
+  await provision(db, workspace, { client, mode: "direct" }, Date.now());
+  const check = async (delta = 0, body?: string) =>
+    call(cfg, "journal_status", {}, (url, init) =>
+      direct(
+        new Request(url, { ...init, ...(body ? { body } : {}) }),
+        e,
+        Date.now() + delta,
+      ),
+    );
+  expect(await check(61000)).toMatchObject({ error: 401 });
+  expect(await check(0, "{}")).toMatchObject({ error: 401 });
+  expect(await check(0, "x".repeat(66000))).toMatchObject({ error: 413 });
+  expect(
+    await call(
+      { ...cfg, RS_WORKSPACE: "a".repeat(32) },
+      "journal_status",
+      {},
+      (url, init) => direct(new Request(url, init), e),
+    ),
+  ).toMatchObject({ error: 401 });
+  expect((await direct(new Request(origin + journalPath), e)).status).toBe(404);
+  expect(await check()).toMatchObject({ mode: "direct" });
+});
+test("semantic retries, collisions and an out of order observation cannot rewrite a decision", () => {
+  const later = "2026-03-01T11:01:00.000Z";
+  const retry = {
+    ...mail,
+    Observed: later,
+    Event: mail.Event.replace(observed, later),
+  };
+  const all = [row, mail];
+  expect(mergeRows(all, [retry], Date.now())).toHaveLength(2);
+  expect(
+    mergeRows(
+      all,
+      [{ ...row, Observed: later, Event: row.Event.replace(observed, later) }],
+      Date.now(),
+    ),
+  ).toHaveLength(2);
+  expect(() =>
+    mergeRows(
+      all,
+      [{ ...retry, Detail: retry.Detail.replace('"1"', '"3"') }],
+      Date.now(),
+    ),
+  ).toThrow(/Invalid/);
+  expect(() =>
+    mergeRows(all, [{ ...retry, Basis: "Baseline" }], Date.now()),
+  ).toThrow(/Invalid/);
+});

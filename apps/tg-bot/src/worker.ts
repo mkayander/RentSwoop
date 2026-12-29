@@ -1,3 +1,4 @@
+import { direct, journalPath } from "./direct.ts";
 import { atlasApi } from "./atlas-api.ts";
 import { openAtlas } from "./atlas-link.ts";
 import { syncOperations } from "./operations-sync.ts";
@@ -225,6 +226,7 @@ export default {
     }
   },
   async fetch(req: Request, e: Env) {
+    if (new URL(req.url).pathname === journalPath) return direct(req, e);
     if (
       new URL(req.url).pathname.startsWith("/api/atlas") ||
       new URL(req.url).pathname === "/atlas-login"
