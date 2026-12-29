@@ -49,6 +49,10 @@ function polygonPath(rings, project, view, distance) {
     .join("");
 }
 
+// The closest roofs remain well beyond a quarter of the orbit radius
+// even at maximum tilt and zoom. Keep precision as the camera pulls back.
+export const cityNear = (distance) => distance / 4;
+
 export async function makeView(host, notify) {
   const mapArea = host.querySelector(".map");
   const canvas = host.querySelector("canvas"),
@@ -109,6 +113,7 @@ export async function makeView(host, notify) {
     const b = view.bearing * radians,
       t = view.tilt * radians,
       d = scale / view.zoom;
+    camera.near = cityNear(d);
     camera.position.set(
       view.x + Math.sin(b) * d * Math.sin(t),
       d * Math.cos(t),

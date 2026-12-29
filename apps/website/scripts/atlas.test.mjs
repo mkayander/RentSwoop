@@ -355,3 +355,110 @@ await test("each demo home selects a real named beach until its destination is m
   };
   assert.equal(destination(homes[1], custom), custom);
 });
+
+import { buildingFaces } from "./atlas-buildings.mjs";
+import { miniature } from "../atlas/city.js";
+import { cityNear } from "../atlas/viewport.js";
+import { gunzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+
+const rect = (x, z, u, v) => [x, z, u, z, u, v, x, v];
+await test("repeated footprints keep the taller roof, preserve holes and separate overlapping roof levels", () => {
+  const shell = rect(0, 0, 10, 10);
+  const hole = [2, 2, 2, 4, 4, 4, 4, 2];
+  const houses = [
+    [10, shell, hole],
+    [15, [10, 10, 0, 10, 0, 0, 10, 0], hole],
+    [10, shell],
+    ...Array.from({ length: 5 }, (_, i) => [
+      10,
+      rect(20 + i * 10, 20, 25 + i * 10, 25),
+    ]),
+    [15, rect(5, 5, 15, 15)],
+  ];
+  const { tops } = buildingFaces(houses);
+  assert.equal(tops[0], 0);
+  assert.ok(tops[1] > 0 && tops[2] > 0);
+  assert.ok(Math.abs(tops[1] - tops[8]) >= 50);
+});
+await test("party walls retain only the exposed step, partial overlaps and courtyard openings", () => {
+  const { tops, walls } = buildingFaces([
+    [20, rect(0, 0, 10, 10)],
+    [8, rect(10, 2, 20, 6)],
+    [12, rect(30, 0, 40, 10), [32, 2, 32, 8, 38, 8, 38, 2]],
+    [7, rect(32, 2, 38, 8)],
+  ]);
+  assert.deepEqual(walls[0][1][2], [
+    [10, 0, 10, 2, 0],
+    [10, 2, 10, 6, tops[1]],
+    [10, 6, 10, 10, 0],
+  ]);
+  assert.deepEqual(walls[1][1][0], []);
+  assert.equal(walls[2][2][1], tops[3]);
+  assert.deepEqual(walls[3][1][0], []);
+  const overlap = buildingFaces([
+    [12, [0, 0, 10, 10, 0, 10]],
+    [20, [3, 3, 7, 7, 3, 6]],
+  ]);
+  assert.deepEqual(overlap.walls[0][1][1], [
+    [0, 0, 3, 3, 0],
+    [7, 7, 10, 10, 0],
+  ]);
+});
+
+await test("Barcelona mesh has no overlapping vertical facade spans across the full zoom range", () => {
+  const [houses] = JSON.parse(
+    gunzipSync(
+      readFileSync(new URL("../atlas/assets/city.json.gz", import.meta.url)),
+    ),
+  );
+  const faces = JSON.parse(JSON.stringify(buildingFaces(houses)));
+  const mesh = miniature([houses, [], [], [], [], faces]);
+  const { array: positions } = mesh.geometry.attributes.position;
+  const { array: index } = mesh.geometry.index;
+  // Inspect the actual triangles independently of the compiler's line keys.
+  // Each facade starts with a horizontal sill and ends in a vertical edge.
+  const lines = new Map();
+  for (let i = 0; i < index.length; i += 3) {
+    const a = 3 * index[i],
+      b = 3 * index[i + 1],
+      c = 3 * index[i + 2];
+    if (
+      positions[a + 1] !== positions[b + 1] ||
+      positions[b + 1] === positions[c + 1]
+    )
+      continue;
+    const x = positions[a],
+      z = positions[a + 2],
+      u = positions[b],
+      v = positions[b + 2];
+    const vertical = x === u;
+    const line = vertical
+      ? "x" + x
+      : [(v - z) / (u - x), (u * z - x * v) / (u - x)].join(",");
+    const spans = lines.get(line) ?? [];
+    spans.push(
+      vertical
+        ? [Math.min(z, v), Math.max(z, v)]
+        : [Math.min(x, u), Math.max(x, u)],
+    );
+    lines.set(line, spans);
+  }
+  assert.ok(lines.size > 100000);
+  for (const spans of lines.values()) {
+    spans.sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < spans.length; i++)
+      assert.ok(spans[i - 1][1] <= spans[i][0]);
+  }
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+  const maxHeight = Math.max(...faces.tops) / 1000;
+  for (const d of [3180 / 0.5359 / 4.8, 6640 / 0.5359 / 0.83]) {
+    const tilt = (49 * Math.PI) / 180;
+    const nearest =
+      (d * Math.cos(tilt) - maxHeight) /
+      (Math.cos(tilt) + 1.04 * Math.tan(Math.PI / 12) * Math.sin(tilt));
+    assert.ok(cityNear(d) < nearest);
+    assert.ok((d * d) / (cityNear(d) * 2 ** 24) < 0.005);
+  }
+});
