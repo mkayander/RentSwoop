@@ -87,11 +87,20 @@ export async function readAnalysis(
     },
     201,
   );
+  if ((await client.capabilities()).ratingProperty !== rating)
+    throw Error("Rating mismatch");
   const listings = await client.inventory(),
     queue = await client.inventory("queue");
   if (listings.watermark !== queue.watermark) throw Error("Catalog drift");
   const all = listings.rows.map((item) => decode(item, false, rating));
   const ids = new Map(all.map((r) => [r.id, r]));
+  const homes = new Map(listings.rows.map((item) => [item.page, item.home]));
+  if (
+    listings.rows.some(
+      (item) => !item.home || homes.get(item.home) !== item.home,
+    )
+  )
+    throw Error("Invalid alias");
   const records = queue.rows.map((item) => decode(item, true, rating));
   if (records.some((r) => !ids.has(identity(r, true).target!)))
     throw Error("Missing target");

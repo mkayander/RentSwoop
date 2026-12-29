@@ -73,6 +73,7 @@ function fixture(drift = false) {
         return Response.json({
           version: 1,
           role: "analysis",
+          ratingProperty: "Rating",
           operations: ["read", "queue"],
           pageSize: 20,
           receipts: false,
@@ -129,6 +130,10 @@ test("D1 analysis powers local Atlas and assistant while holding legacy writers"
 });
 test("drift and missing credentials fail closed without Notion", async () => {
   const mock = fixture(true);
+  await expect(
+    readAnalysis(liveProfile(true).CATALOG_SELECTION!, "Another rating"),
+  ).rejects.toThrow("Rating mismatch");
+  mock.mockClear();
   await expect(snapshot(true, "k".repeat(32), now)).rejects.toThrow(
     "Catalog drift",
   );

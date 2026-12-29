@@ -264,7 +264,10 @@ export default {
         client.role,
         input.command,
       );
-      if (client.role === "operator" && input.command.op === "capabilities")
+      if (
+        (client.role === "operator" || client.role === "analysis") &&
+        input.command.op === "capabilities"
+      )
         return Response.json(
           { ...result, ratingProperty: cfg.ratingProperty },
           { headers },
