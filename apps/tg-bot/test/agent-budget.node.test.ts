@@ -119,3 +119,87 @@ test("an explicit household requires preview and cannot inherit another ledger",
   expect(budget(db, [a], limits, now, true, "one").jobs).toHaveLength(1);
   db.close();
 });
+
+test("warns before quota and cadence block eligibility, keeps unresolved work after expiry", () => {
+  const db = new DatabaseSync(":memory:");
+  const caps = { ...limits, daily: 1 };
+  const preview = budget(db, [a, b], caps, now);
+  expect(preview).toMatchObject({
+    remainingToday: 1,
+    nextEligibleAt: now,
+    afterSelection: now + 24 * hour,
+    expiringBeforeNext: 1,
+    earliestDeferredDeadline: b.deadline,
+  });
+  expect(preview.recovery).toContain("compare_current_evidence_manually");
+  const reserved = budget(db, [a, b], caps, now, true);
+  expect(reserved).toMatchObject({
+    remainingToday: 0,
+    nextEligibleAt: now + 24 * hour,
+    usedBefore: 0,
+  });
+  const past = budget(db, [a, a, b], caps, a.deadline);
+  expect(past).toMatchObject({
+    eligible: 0,
+    pending: 0,
+    expired: 2,
+    unresolvedBefore: 1,
+  });
+  expect(past.recovery).toContain("reconcile_unconfirmed_tickets");
+  expect(past.recovery).toContain("refresh_expired_evidence");
+  const disabled = budget(db, [a], { ...limits, daily: 0 }, now);
+  expect(disabled.nextEligibleAt).toBeNull();
+  expect(disabled.recovery).toContain("manual_only_until_budget_enabled");
+  const offline = budget(db, [b], { ...limits, available: false }, now);
+  expect(offline.afterSelection).toBeNull();
+  expect(offline.recovery).toContain("restore_original_agent_access");
+  expect(budget(db, undefined, limits, now).recovery).toContain(
+    "refresh_complete_inventory_and_holds",
+  );
+  db.close();
+});
+test("synthetic comparison isolates quota and cache effects with outbound requests denied", async () => {
+  const denied = vi.fn<() => never>(() => {
+    throw Error("offline");
+  });
+  vi.stubGlobal("fetch", denied);
+  const { compare } = await import("../scripts/agent-budget-comparison.ts");
+  const config = { minutes: 360, batch: 3, daily: 6 };
+  const report = compare(config);
+  expect(report).toMatchObject({
+    modelCalls: 0,
+    hostingRequests: 0,
+    providerCost: null,
+    tokens: null,
+  });
+  const s = report.scenarios;
+  for (const name of ["duplicate", "unchanged"]) {
+    expect(s[name].perInput.simulatedReviews).toBe(4);
+    expect(s[name].budgeted).toMatchObject({
+      simulatedReviews: 2,
+      manualReadbacks: 0,
+      missedByDeadline: 0,
+    });
+  }
+  for (const name of ["changed", "relisted"])
+    expect(s[name].budgeted).toMatchObject({
+      simulatedReviews: 2,
+      missedByDeadline: 0,
+    });
+  expect(s.outage.budgeted.missedByDeadline).toBe(1);
+  expect(s.uncertain.budgeted).toMatchObject({
+    manualReadbacks: 1,
+    simulatedReviews: 1,
+    missedByDeadline: 0,
+  });
+  expect(s.expiry.budgeted.missedByDeadline).toBe(1);
+  expect(s.expiry.perInput.missedByDeadline).toBe(0);
+  expect(s.reset.budgeted.missedByDeadline).toBe(0);
+  expect(
+    compare({ ...config, batch: 4 }).scenarios.expiry.budgeted.missedByDeadline,
+  ).toBe(0);
+  expect(
+    compare({ ...config, daily: 0 }).scenarios.expiry.budgeted.missedByDeadline,
+  ).toBe(4);
+  expect(denied).not.toHaveBeenCalled();
+});
