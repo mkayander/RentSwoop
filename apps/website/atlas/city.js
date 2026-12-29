@@ -36,11 +36,12 @@ const roofs = [
   0xeeb595, 0xf1cbae, 0xf5dcc2, 0xf4dfc6, 0xd99071,
 ];
 const pick = (arr, i) => arr[i % arr.length];
-function height(f, i) {
+function height(f, i, faces) {
+  if (faces) return faces.tops[i] / 1000;
   return Math.max(6, f[0]) * (1.15 + (i % 7) * 0.043);
 }
 export function basemap(
-  [houses, water, roads, green, land],
+  [houses, water, roads, green, land, faces],
   night,
   flat = false,
   mobile = false,
@@ -167,7 +168,8 @@ export function basemap(
     c.restore();
   }
   for (let i = 0; i < houses.length; i++) {
-    const h = height(houses[i], i);
+    const h = height(houses[i], i, faces);
+    if (!h) continue;
     c.save();
     c.translate(h * 0.5, -h * 0.23);
     area(houses[i], night ? "#040a2480" : "#77566a46");
@@ -175,6 +177,7 @@ export function basemap(
   }
   if (flat)
     for (let i = 0; i < houses.length; i++) {
+      if (faces && !faces.tops[i]) continue;
       area(houses[i], night ? "#394763" : "#" + pick(roofs, i).toString(16));
       c.strokeStyle = night ? "#536785" : "#af907e";
       c.lineWidth = 1.5;
@@ -184,7 +187,7 @@ export function basemap(
 }
 // Batch the entire miniature into a single draw call. Day and night tints share geometry.
 export function miniature(payload) {
-  const [houses, , roads, greens] = payload;
+  const [houses, , roads, greens, , faces] = payload;
   const r = dice(),
     sz = 1900000;
   const pts = new Float32Array(sz * 3),
@@ -215,14 +218,32 @@ export function miniature(payload) {
     tri(a, b, c);
     tri(a, c, d);
   }
+  function wall(x, z, u, v, base, h, d1, k1, d2, k2) {
+    // Retain the original vertical gradient where a neighboring roof cuts
+    // through the wall. The two faces share exactly the same sill height.
+    if (base) {
+      const blend = (bottom, top) =>
+        bottom.map((c, i) => c + ((top[i] - c) * base) / h);
+      d2 = blend(d2, d1);
+      k2 = blend(k2, k1);
+    }
+    const start = add(x, base, z, d2, k2);
+    add(u, base, v, d2, k2);
+    add(u, h, v, d1, k1);
+    add(x, h, z, d1, k1);
+    side(start, start + 1, start + 2, start + 3);
+  }
   function shade(x, z) {
     return 0.82 + (-x * 0.81 + z * 0.55) * 0.17;
   }
   for (const [i, f] of houses.entries()) {
-    const h = height(f, i),
+    const h = height(f, i, faces),
       w = pick(wallTints, i),
       roof = pick(roofs, i),
-      val = 0.86 + r() * 0.29;
+      val = 0.86 + r() * 0.29,
+      roofTint = 0.972 + r() * 0.05;
+    // Keep tree placement and tints stable when skipping repeated footprints.
+    if (!h) continue;
     const p = f.length === 2 ? f[1] : f.slice(1).flat(),
       holes = [];
     let b = count,
@@ -232,13 +253,14 @@ export function miniature(payload) {
       holes.push(total);
     }
     let top = earcut(p, holes),
-      d = color(roof, 0.972 + r() * 0.05),
+      d = color(roof, roofTint),
       k = color(0x465577, val);
     for (let j = 0; j < p.length; j += 2) add(p[j], h, p[j + 1], d, k);
     for (let j = 0; j < top.length; j += 3)
       tri(b + top[j], b + top[j + 1], b + top[j + 2]);
     for (let j = 1; j < f.length; j++) {
-      const ring = f[j];
+      const ring = f[j],
+        cuts = faces?.walls[i]?.[j];
       let x = ring.at(-2),
         z = ring.at(-1);
       for (let a = 0; a < ring.length; a += 2) {
@@ -252,11 +274,12 @@ export function miniature(payload) {
           d2 = color(w, 0.78 * factor),
           k1 = color(0x38456a, factor),
           k2 = color(0x17233e, factor);
-        const start = add(x, 0, z, d2, k2);
-        add(u, 0, v, d2, k2);
-        add(u, h, v, d1, k1);
-        add(x, h, z, d1, k1);
-        side(start, start + 1, start + 2, start + 3);
+        const cut = cuts?.[a / 2];
+        if (Array.isArray(cut)) {
+          for (const [x0, z0, x1, z1, base] of cut)
+            wall(x0, z0, x1, z1, base / 1000, h, d1, k1, d2, k2);
+        } else if (dx || dz)
+          wall(x, z, u, v, (cut ?? 0) / 1000, h, d1, k1, d2, k2);
         x = u;
         z = v;
       }
