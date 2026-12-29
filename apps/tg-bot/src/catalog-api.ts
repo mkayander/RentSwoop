@@ -263,6 +263,11 @@ export default {
         client.role,
         input.command,
       );
+      if (client.role === "operator" && input.command.op === "capabilities")
+        return Response.json(
+          { ...result, ratingProperty: cfg.ratingProperty },
+          { headers },
+        );
       return Response.json(result, { headers });
     } catch (error) {
       if (error instanceof Rejected) return fail(error.status);

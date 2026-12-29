@@ -59,6 +59,7 @@ export function remoteCatalog(
       projection: boolean;
       pageSize: number;
       receipts: boolean;
+      ratingProperty?: string;
     }>({ op: "capabilities" });
     if (
       report.version !== 1 ||
@@ -116,6 +117,27 @@ export function remoteCatalog(
     }
     throw Error("Incomplete catalog");
   }
+  async function inspect(page: string, queue = false) {
+    await authorize(queue ? "queue" : "read");
+    if (!/^[a-f0-9]{32}$/.test(page)) throw Error("Invalid page");
+    const resultPage = await call<Page>({
+      op: queue ? "queue" : "read",
+      after: "",
+      exact: page,
+    });
+    const current = resultPage.items[0];
+    if (
+      resultPage.total !== 1 ||
+      resultPage.items.length !== 1 ||
+      resultPage.after !== null ||
+      current?.page !== page ||
+      !Number.isSafeInteger(current.version) ||
+      current.version < 1 ||
+      !current.fields
+    )
+      throw Error("Missing catalog row");
+    return current;
+  }
   async function apply(input: Edit) {
     const edit = structuredClone(input);
     await authorize(edit.op);
@@ -134,22 +156,13 @@ export function remoteCatalog(
       )
         throw Error("Unconfirmed catalog receipt");
     const queue = ["recover", "claim", "complete"].includes(edit.op);
-    const resultPage = await call<Page>({
-      op: queue ? "queue" : "read",
-      after: "",
-      exact: edit.page,
-    });
-    const current = resultPage.items[0];
+    const current = await inspect(edit.page, queue);
     if (
-      resultPage.total !== 1 ||
-      resultPage.items.length !== 1 ||
-      resultPage.after !== null ||
-      current?.page !== edit.page ||
       current.version !== edit.expected + 1 ||
       current.listing !== edit.listing
     )
       throw Error("Reconcile newer catalog revision");
     return { receipt: result.receipt, current };
   }
-  return { capabilities, inventory, apply };
+  return { capabilities, inventory, inspect, apply };
 }

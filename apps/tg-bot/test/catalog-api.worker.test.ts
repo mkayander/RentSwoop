@@ -109,6 +109,9 @@ test("private route fences disabled, foreign, expired, revoked and stale request
     (await send(2, { ...intake, source: { ...intake.source, Stage: "New" } }))
       .status,
   ).toBe(400);
+  expect(await (await send(1, probe)).json()).toMatchObject({
+    ratingProperty: "My rating",
+  });
   const result = await send(0, probe);
   expect(result.headers.get("cache-control")).toBe("no-store");
   expect(await result.json()).toMatchObject({
