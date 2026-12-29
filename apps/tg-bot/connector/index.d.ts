@@ -19,3 +19,4 @@ export function call(
 }>;
 declare const site: { fetch(req: Request, env: SiteEnv): Promise<Response> };
 export default site;
+export function outcome(name: string, result?: object): string;

@@ -125,6 +125,36 @@ export async function call(env, name, args, send = fetch) {
     throw Error("Invalid receipt");
   return result;
 }
+// An MCP error can still be an HTTP 200. Emit fixed labels only.
+export function outcome(name, result) {
+  if (!tools.some((t) => t.name === name)) return "invalid";
+  if (!result || result.error || result.paired === false)
+    return name + " unconfirmed";
+  if (
+    !Number.isSafeInteger(result.revision) ||
+    result.revision < 1 ||
+    !/^[0-9a-f]{64}$/.test(result.digest) ||
+    !["merge", "probe", "direct"].includes(result.mode)
+  )
+    return name + " unconfirmed";
+  if (name === "journal_append") {
+    if (
+      !Number.isSafeInteger(result.added) ||
+      result.added < 0 ||
+      result.added > 25
+    )
+      return name + " unconfirmed";
+    return name + (result.added === 0 ? " unchanged" : " committed");
+  }
+  if (name === "journal_read") {
+    if (!Array.isArray(result.rows)) return name + " unconfirmed";
+    if (result.next === null) return name + " last";
+    if (!Number.isSafeInteger(result.next) || result.next < 1)
+      return name + " unconfirmed";
+    return name + " more";
+  }
+  return name + " " + result.mode;
+}
 const headers = {
   "cache-control": "no-store",
   "content-security-policy":
@@ -141,7 +171,8 @@ export default {
     if (req.method === "GET" && path === "/") return page(!!env.RS_ORIGIN);
     if (req.method !== "POST" || path !== "/mcp")
       return new Response(null, { status: 404 });
-    let id = null;
+    let id = null,
+      operation;
     const rpc = (body) =>
       Response.json({ jsonrpc: "2.0", id, ...body }, { headers });
     try {
@@ -183,11 +214,13 @@ export default {
         return rpc({
           error: { code: -32001, message: "Owner access required" },
         });
+      operation = msg.params.name;
       const result = await call(
         env,
         msg.params.name,
         msg.params.arguments ?? {},
       );
+      console.info("RentSwoop " + outcome(operation, result));
       return rpc({
         result: {
           content: [{ type: "text", text: JSON.stringify(result) }],
@@ -195,6 +228,7 @@ export default {
         },
       });
     } catch {
+      if (operation) console.info("RentSwoop " + outcome(operation));
       return rpc({
         result: {
           isError: true,
