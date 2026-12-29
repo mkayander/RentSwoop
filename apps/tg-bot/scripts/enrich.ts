@@ -23,6 +23,7 @@ import { costEvidence, garageRange } from "@rentswoop/housing/cost-evidence";
 import { apartments } from "../src/scan-query.ts";
 import { notion } from "../src/transport.ts";
 import { loadEvidence } from "../src/evidence.ts";
+import { readAnalysis } from "./catalog-analysis.ts";
 import { liveProfile } from "./assistant.ts";
 import { credentialStore } from "./credentials.ts";
 import { placeInputs } from "./place-input.ts";
@@ -277,8 +278,9 @@ export async function publish(
   return true;
 }
 
-async function run() {
+export async function runEnrichment(args = process.argv.slice(2)) {
   const { values } = parseArgs({
+    args,
     options: {
       live: { type: "boolean" },
       apply: { type: "boolean" },
@@ -286,8 +288,23 @@ async function run() {
     },
   });
   if (!values.live || (values.apply && values.upgrade)) throw Error("usage");
+  const profile = liveProfile(true);
+  if (profile.CATALOG_SELECTION) {
+    if (values.upgrade || values.apply) throw Error("D1 preview only");
+    const now = Date.now();
+    const { rows, evidence } = await readAnalysis(
+      profile.CATALOG_SELECTION,
+      profile.RATING_PROPERTY,
+      now,
+    );
+    return {
+      ...(await plan(rows, evidence, now, false)),
+      source: "d1",
+      writeEnabled: false,
+    };
+  }
   const e = {
-    ...liveProfile(),
+    ...profile,
     NOTION:
       process.env.RENTSWOOP_NOTION?.trim().replace(/^Bearer\s+/i, "") ||
       credentialStore().load("notion").trim(),
@@ -328,10 +345,20 @@ async function run() {
   }
   const evidence = await loadEvidence(e, rows, now);
   if (evidence.status !== "ok") throw Error("reviews");
+  return plan(rows, evidence, now, !!installed, values.apply ? e : undefined);
+}
+
+async function plan(
+  rows: Apartment[],
+  evidence: Extract<Awaited<ReturnType<typeof loadEvidence>>, { status: "ok" }>,
+  now: number,
+  installed: boolean,
+  writer?: Source,
+) {
   const keyFile = join(root, "enrich.key");
   const key = existsSync(keyFile) ? readFileSync(keyFile) : randomBytes(32);
   if (key.length !== 32) throw Error("key");
-  if (values.apply && !existsSync(keyFile))
+  if (writer && !existsSync(keyFile))
     writeFileSync(keyFile, key, { mode: 0o600, flag: "wx" });
   const g = await loadGeocoder();
   const seen = new Set<string>(),
@@ -399,7 +426,7 @@ async function run() {
       changes.set(row, { row, costs });
     }
   }
-  const rides = drive([...located.values()], g);
+  const rides = located.size ? drive([...located.values()], g) : [];
   let i = 0;
   for (const [row, place] of located) {
     const { pair, beach } = rides[i++];
@@ -411,15 +438,15 @@ async function run() {
     if (text)
       changes.set(row, { row, text, costs: changes.get(row)?.costs ?? {} });
   }
-  if (values.apply && changes.size) {
+  if (writer && changes.size) {
     backup([...changes.keys()], now);
     for (const change of changes.values()) {
-      if (await publish(e, change)) metrics.verified++;
+      if (await publish(writer, change)) metrics.verified++;
       else metrics.changed++;
     }
   }
   return {
-    mode: values.apply ? "apply" : "preview",
+    mode: writer ? "apply" : "preview",
     installed: !!installed,
     ...metrics,
     beachNames: new Set(rides.map((r) => r.beach.name)).size,
@@ -438,7 +465,7 @@ if (
   process.argv[1] &&
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
-  run()
+  runEnrichment()
     .then((result) => console.log(JSON.stringify(result)))
     .catch((err: unknown) => {
       const message = err instanceof Error ? err.message : "";

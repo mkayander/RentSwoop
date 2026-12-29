@@ -48,6 +48,7 @@ export type Command =
   Edit | Query | { op: "receipt"; replay: string } | { op: "capabilities" };
 export const roles = {
   housing: ["read"],
+  analysis: ["read", "queue"],
   discovery: ["read", "intake"],
   mail: ["read", "intake"],
   recovery: ["read", "intake"],
@@ -165,10 +166,10 @@ export async function execute(store: CatalogStore, role: Role, cmd: Command) {
       role,
       operations,
       pageSize: 20,
-      receipts: operations.length > 1,
+      receipts: role !== "housing" && role !== "analysis",
       projection: false,
     };
-  if (cmd.op === "receipt" && operations.length > 1) {
+  if (cmd.op === "receipt" && role !== "housing" && role !== "analysis") {
     if (!key(cmd.replay)) throw new Rejected(400);
     return { receipt: await store.receipt(cmd.replay) };
   }

@@ -29,7 +29,15 @@ type Command = Action & {
 export type RequestData = { workspace: string; epoch: number } & (
   Command | { op: "read" | "queue"; after: string; exact?: string }
 );
+import { scanProperties } from "./notion-schema.ts";
 const inventoryFields = {
+  analysis: [
+    ...Object.keys(scanProperties),
+    "Housing facts",
+    "Location evidence",
+    "Rental evidence",
+    "Notes",
+  ],
   housing: [
     "Listing ID",
     "URL",
@@ -87,12 +95,18 @@ export type Grant = {
   operations: ReadonlySet<RequestData["op"]>;
 };
 const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
-function inventoryPage(row: SourcePage, scope: Grant["inventory"]): SourcePage {
+function inventoryPage(
+  row: SourcePage,
+  scope: Grant["inventory"],
+  rating = "Rating",
+): SourcePage {
   if (scope === "operator") return row;
   if (!scope || !Object.hasOwn(inventoryFields, scope)) throw Error("Denied");
   const { id, created_time, last_edited_time, archived, in_trash } = row;
   const properties: SourcePage["properties"] = {};
-  for (const field of inventoryFields[scope]) {
+  for (const field of scope === "analysis"
+    ? [...inventoryFields.analysis, rating]
+    : inventoryFields[scope]) {
     const value = row.properties[field];
     if (value) properties[field] = value;
   }
@@ -179,7 +193,9 @@ export async function catalogCall(
         const id = identity(raw, queue);
         if (id.page !== x.page || id.listing !== x.listing)
           throw Error("Catalog mismatch");
-        const row = queue ? raw : inventoryPage(raw, grant.inventory);
+        const row = queue
+          ? raw
+          : inventoryPage(raw, grant.inventory, grant.ratingProperty);
         return {
           home: x.home,
           row,

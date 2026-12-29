@@ -34,6 +34,7 @@ const inventory = {
   recovery: "intake",
   photo: "photo",
   housing: "housing",
+  analysis: "analysis",
   reviewer: "review",
   operator: "operator",
 } as const;

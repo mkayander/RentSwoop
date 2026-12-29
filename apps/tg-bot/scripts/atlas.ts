@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { defaultPolicy, type Apartment } from "@rentswoop/housing";
 import { rank } from "@rentswoop/housing/ranking";
 import { projectAtlas } from "@rentswoop/housing/atlas";
+import { readAnalysis } from "./catalog-analysis.ts";
 import { liveProfile } from "./assistant.ts";
 import { credentialStore } from "./credentials.ts";
 import { apartments } from "../src/scan-query.ts";
@@ -71,22 +72,36 @@ export async function snapshot(
   extras?: AtlasExtras,
 ) {
   if (secret.length < 32) throw Error("Missing Atlas key");
-  const profile = live ? liveProfile() : undefined;
-  const source = profile
-    ? {
-        ...profile,
-        VERIFICATION_SOURCE:
-          process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE,
-        NOTION:
-          process.env.RENTSWOOP_NOTION?.trim().replace(/^Bearer\s+/i, "") ||
-          credentialStore().load("notion").trim(),
-      }
+  const profile = live ? liveProfile(true) : undefined;
+  const analysis = profile?.CATALOG_SELECTION
+    ? await readAnalysis(
+        profile.CATALOG_SELECTION,
+        profile.RATING_PROPERTY,
+        now,
+      )
     : undefined;
+  const source =
+    profile && !analysis
+      ? {
+          ...profile,
+          VERIFICATION_SOURCE:
+            process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE,
+          NOTION:
+            process.env.RENTSWOOP_NOTION?.trim().replace(/^Bearer\s+/i, "") ||
+            credentialStore().load("notion").trim(),
+        }
+      : undefined;
   if (source && !source.NOTION) throw Error("Missing token");
-  const rows = source
-    ? await apartments(source, false, true, "optional")
-    : fixtures(now);
-  const evidence = source ? await loadEvidence(source, rows, now) : undefined;
+  const rows = analysis
+    ? analysis.rows
+    : source
+      ? await apartments(source, false, true, "optional")
+      : fixtures(now);
+  const evidence = analysis
+    ? analysis.evidence
+    : source
+      ? await loadEvidence(source, rows, now)
+      : undefined;
   const ranked = rank(
     rows,
     { ...defaultPolicy, ...profile?.SEARCH_POLICY },

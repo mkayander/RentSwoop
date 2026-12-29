@@ -79,7 +79,9 @@ function examples(now: number): Apartment[] {
     },
   }));
 }
+import { readAnalysis, type Selection } from "./catalog-analysis.ts";
 type Profile = {
+  CATALOG_SELECTION?: Selection;
   START?: string;
   NOTION_SOURCE: string;
   VERIFICATION_SOURCE?: string;
@@ -98,11 +100,26 @@ class DiagnosticFailure extends Error {}
 const fallback =
   "For a read-only check, use the connected Notion view in docs/product/assistant.md.";
 
-export function liveProfile(): Profile {
+export function liveProfile(analysis = false): Profile {
   try {
     const profile: Profile = JSON.parse(
       readFileSync("wrangler.live.json", "utf8"),
     ).vars;
+    const selected = profile.CATALOG_SELECTION;
+    if (selected !== undefined) {
+      if (
+        !selected ||
+        !analysis ||
+        selected.mode !== "d1" ||
+        !Number.isSafeInteger(selected.epoch) ||
+        selected.epoch < 1 ||
+        !selected.workspace
+      )
+        throw new DiagnosticFailure(
+          "Selected catalog unavailable for this command. Hold all writes.",
+        );
+      profile.NOTION_SOURCE = "catalog";
+    }
     const verification =
       process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE;
     const compact = (id: string) => id.replaceAll("-", "").toLowerCase();
@@ -134,6 +151,7 @@ export function liveProfile(): Profile {
     if (policy.budget <= 0) throw Error("Invalid budget");
     return profile;
   } catch (error) {
+    if (error instanceof DiagnosticFailure) throw error;
     const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT";
     throw new DiagnosticFailure(
       (missing ? "Missing" : "Invalid or unreadable") +
@@ -254,7 +272,7 @@ export async function assistant(args: string[], now = Date.now()) {
   let stage = "configuration";
   try {
     const profile: Profile = values.live
-      ? liveProfile()
+      ? liveProfile(true)
       : { NOTION_SOURCE: "fixture" };
     if (
       values.start !== undefined &&
@@ -371,61 +389,73 @@ export async function assistant(args: string[], now = Date.now()) {
       : checked
         ? readRun(snapshot, now)
         : undefined;
-    stage = "Notion credentials";
-    const source = values.live
-      ? {
-          SEARCH_POLICY: policy,
-          NOTION_SOURCE: profile.NOTION_SOURCE,
-          RATING_PROPERTY: rating,
-          VERIFICATION_SOURCE:
-            process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE,
-          NOTION:
-            process.env.RENTSWOOP_NOTION?.trim().replace(/^Bearer\s+/i, "") ||
-            credentialStore().load("notion").trim(),
-        }
+    stage = "D1 inventory";
+    const analysis = profile.CATALOG_SELECTION
+      ? await readAnalysis(profile.CATALOG_SELECTION, rating, now, reviewsSince)
       : undefined;
+    stage = "Notion credentials";
+    const source =
+      values.live && !analysis
+        ? {
+            SEARCH_POLICY: policy,
+            NOTION_SOURCE: profile.NOTION_SOURCE,
+            RATING_PROPERTY: rating,
+            VERIFICATION_SOURCE:
+              process.env.VERIFICATION_SOURCE || profile.VERIFICATION_SOURCE,
+            NOTION:
+              process.env.RENTSWOOP_NOTION?.trim().replace(/^Bearer\s+/i, "") ||
+              credentialStore().load("notion").trim(),
+          }
+        : undefined;
     if (source && !source.NOTION) throw Error("Missing token");
     stage = "Notion inventory";
     let incomplete = false;
     let inventoryFailure = "";
     const diagnose = mode === "doctor" || mode === "promising";
     let schema: Awaited<ReturnType<typeof inspectSchema>> | undefined;
-    const rows = source
-      ? await apartments(
-          source,
-          false,
-          true,
-          ["verify", "status"].includes(mode)
-            ? "optional"
-            : diagnose || policy.workspaceException,
-        ).catch(async (error: unknown) => {
-          if (diagnose) {
-            const message = error instanceof Error ? error.message : "";
-            if (message === "HTTP 400")
-              schema = await inspectSchema(source).catch(() => undefined);
-            inventoryFailure =
-              error instanceof IncompleteInventory
-                ? "pagination"
-                : /^HTTP (401|403|404)$/.test(message)
-                  ? "access_denied"
-                  : message === "HTTP 400"
-                    ? schema && schema.housing !== "ok"
-                      ? "housing_" + schema.housing
-                      : "query_rejected"
-                    : "read_failed";
-            if (mode === "doctor" && inventoryFailure === "read_failed")
-              throw new DiagnosticFailure(
-                "Unable to check Notion inventory. Retry later and verify source permissions.",
-              );
-          }
-          if (!checked && !diagnose && mode !== "recheck" && mode !== "verify")
-            throw error;
-          incomplete = true;
-          return [];
-        })
-      : examples(now);
+    const rows = analysis
+      ? analysis.rows
+      : source
+        ? await apartments(
+            source,
+            false,
+            true,
+            ["verify", "status"].includes(mode)
+              ? "optional"
+              : diagnose || policy.workspaceException,
+          ).catch(async (error: unknown) => {
+            if (diagnose) {
+              const message = error instanceof Error ? error.message : "";
+              if (message === "HTTP 400")
+                schema = await inspectSchema(source).catch(() => undefined);
+              inventoryFailure =
+                error instanceof IncompleteInventory
+                  ? "pagination"
+                  : /^HTTP (401|403|404)$/.test(message)
+                    ? "access_denied"
+                    : message === "HTTP 400"
+                      ? schema && schema.housing !== "ok"
+                        ? "housing_" + schema.housing
+                        : "query_rejected"
+                      : "read_failed";
+              if (mode === "doctor" && inventoryFailure === "read_failed")
+                throw new DiagnosticFailure(
+                  "Unable to check Notion inventory. Retry later and verify source permissions.",
+                );
+            }
+            if (
+              !checked &&
+              !diagnose &&
+              mode !== "recheck" &&
+              mode !== "verify"
+            )
+              throw error;
+            incomplete = true;
+            return [];
+          })
+        : examples(now);
     if (
-      !source &&
+      !values.live &&
       (checked ||
         mode === "promising" ||
         mode === "recheck" ||
@@ -455,8 +485,9 @@ export async function assistant(args: string[], now = Date.now()) {
       }
     }
     stage = "verification queue";
-    const evidence =
-      source && !incomplete && mode !== "preview"
+    const evidence = analysis
+      ? analysis.evidence
+      : source && !incomplete && mode !== "preview"
         ? await loadEvidence(source, rows, now, reviewsSince)
         : undefined;
     if (
@@ -574,7 +605,7 @@ export async function assistant(args: string[], now = Date.now()) {
     };
     const complete =
       !incomplete &&
-      (!source || (evidence?.status === "ok" && !evidence.invalid));
+      (!values.live || (evidence?.status === "ok" && !evidence.invalid));
     const decisions =
       mode === "promising"
         ? promising(ranked, policy, now, since, options, complete)
@@ -652,15 +683,23 @@ export async function assistant(args: string[], now = Date.now()) {
       next: action(picks[0]),
     };
     const diagnostics =
-      mode === "doctor" && source
+      mode === "doctor" && analysis
         ? {
             configuration: "ok",
-            notion: incomplete ? "incomplete" : "ok",
+            notion: "unused",
             diagnosis,
-            telegram: await telegramHealth(),
-            d1: databaseHealth(),
+            telegram: { status: "unchecked" },
+            d1: { status: "ok" },
           }
-        : undefined;
+        : mode === "doctor" && source
+          ? {
+              configuration: "ok",
+              notion: incomplete ? "incomplete" : "ok",
+              diagnosis,
+              telegram: await telegramHealth(),
+              d1: databaseHealth(),
+            }
+          : undefined;
     const selected = ["status", "doctor"].includes(mode)
       ? []
       : mode === "follow-up"
@@ -682,7 +721,7 @@ export async function assistant(args: string[], now = Date.now()) {
     );
     return {
       mode,
-      source: values.live ? "notion" : "fixture",
+      source: analysis ? "d1" : values.live ? "notion" : "fixture",
       modelVersion,
       diagnostics,
       checked: run
@@ -693,7 +732,7 @@ export async function assistant(args: string[], now = Date.now()) {
             limit,
             mode,
             details: !!values.details,
-            source: source ? "notion" : "fixture",
+            source: analysis ? "d1" : source ? "notion" : "fixture",
             complete: reviewCoverage,
             busy: evidence?.status === "ok" ? evidence.busy : new Set(),
           })
@@ -718,7 +757,7 @@ export async function assistant(args: string[], now = Date.now()) {
       promising:
         mode === "promising"
           ? {
-              source: source ? "notion" : "fixture",
+              source: analysis ? "d1" : source ? "notion" : "fixture",
               observedAt: new Date(now).toISOString(),
               since: new Date(since).toISOString(),
               setupKnown: cutoff !== undefined,
@@ -734,7 +773,7 @@ export async function assistant(args: string[], now = Date.now()) {
               inventory: incomplete ? "incomplete" : "complete",
               safety: incomplete
                 ? "not_attempted"
-                : source
+                : values.live
                   ? evidence?.status === "ok"
                     ? evidence.invalid
                       ? "invalid"
@@ -744,7 +783,7 @@ export async function assistant(args: string[], now = Date.now()) {
               assessment:
                 !complete ||
                 ambiguous ||
-                !source ||
+                !values.live ||
                 cutoff === undefined ||
                 !additional.length
                   ? "hold"
@@ -949,6 +988,10 @@ export async function assistant(args: string[], now = Date.now()) {
     };
   } catch (error) {
     if (error instanceof DiagnosticFailure) throw error;
+    if (stage === "D1 inventory")
+      throw new DiagnosticFailure(
+        "D1 catalog unavailable or incomplete. Verify the analysis grant and selected epoch.",
+      );
     if (stage === "Notion credentials")
       throw new DiagnosticFailure(
         "Notion credentials unavailable. Check RENTSWOOP_NOTION or the encrypted cache. " +

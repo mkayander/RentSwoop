@@ -65,7 +65,7 @@ export function remoteCatalog(
       report.role !== role ||
       report.pageSize !== 20 ||
       report.projection !== false ||
-      report.receipts !== (role !== "housing") ||
+      report.receipts !== (role !== "housing" && role !== "analysis") ||
       JSON.stringify(report.operations) !== JSON.stringify(roles[role])
     )
       throw Error("Unexpected catalog grant");
