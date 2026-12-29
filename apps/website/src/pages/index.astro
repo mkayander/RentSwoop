@@ -2,13 +2,8 @@
 import "@fontsource-variable/manrope/index.css";
 import "@fontsource-variable/inter/index.css";
 import "../styles/home.css";
-import { readFileSync } from "node:fs";
-const skill = readFileSync("../../skills/rentswoop-setup/SKILL.md", "utf8");
-const prompt = skill
-  .split("<!-- preview-start -->")[1]
-  .split("<!-- preview-end -->")[0]
-  .trim()
-  .replace("{{PREVIEW}}", new URL("/start/", Astro.site).href);
+import { setupSkill } from "../setup-skill.ts";
+const { prompt, digest } = setupSkill(Astro.site);
 import Demo from "../components/Demo";
 const title = "RentSwoop — Rental alerts from Notion to Telegram";
 const description =
@@ -129,6 +124,17 @@ const steps = [
                 aria-label="Setup prompt"
                 rows="8"
               >{prompt}</textarea>
+              <a href="/rentswoop-setup-v1.zip" download>
+                Optional preview skill (ZIP)
+              </a>
+              <p>
+                If your workspace allows skill uploads, review the file and
+                choose Skills → Add → Upload. Ask for a RentSwoop preview. This
+                grants no service access.
+              </p>
+              <small>
+                SHA-256 <code>{digest}</code>
+              </small>
             </details>
           </div>
         </div>
@@ -270,6 +276,9 @@ const steps = [
   }
   .handoff a {
     text-decoration: underline;
+  }
+  .handoff code {
+    overflow-wrap: anywhere;
   }
   .handoff summary {
     cursor: pointer;

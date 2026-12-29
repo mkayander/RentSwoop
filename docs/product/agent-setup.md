@@ -2,6 +2,10 @@
 
 The pilot uses ChatGPT Work with a reviewed copy prompt. One homepage button copies the preview section of the existing setup skill. Open an agent, paste and submit it. The origin is the configured HTTPS site and the destination is a fixed /start/ path without parameters. The local example domain is for builds only. Confirm the origin and read the prompt before use. No remote installation, private checkout, model key or RentSwoop inference is needed to preview. The form also works independently of an agent. Corrections rerun the housing rules locally.
 
+### Optional installation
+
+Expand **Read the prompt** to review and download the versioned preview ZIP. The build pins the canonical HTTPS preview origin and prints the archive SHA-256 for integrity checking. This same-site checksum is not an independent publisher signature. Only one instruction file is included. No scripts, credentials or installer are packaged. Where workspace policy permits, review the ZIP, use Skills → Add → Upload and ask the agent to use rentswoop-setup for a preview. Do not overwrite an existing operator skill. Remove the preview skill from the host to revoke it. Review a new archive before any update. Actual account upload and invocation remain pilot checks.
+
 ## Capability evidence
 
 | Capability                         | Documented support and limits                                                                                                                                                                                                                                              | Evidence in this change                                                                                                                                                                         |

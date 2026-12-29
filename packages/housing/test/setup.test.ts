@@ -61,3 +61,25 @@ test("incomplete, contradictory or credential-bearing drafts cannot grant rights
     /draft|areas|budget|minutes|choices|zone/i,
   );
 });
+
+test("lowest accepted budget and disabled limits survive the handoff", () => {
+  const input = {
+    ...draft,
+    budget: 1,
+    officeMinutes: null,
+    beachMinutes: null,
+  };
+  const { profile, examples } = previewDraft(input);
+  expect(profile.policy).toMatchObject({
+    budget: 1,
+    earlyBudget: 1,
+    officeMinutes: null,
+    beachMinutes: null,
+    earlyBeachMinutes: null,
+  });
+  expect(examples.map((x) => x.result)).toEqual([
+    "matched",
+    "over_budget",
+    "pets_forbidden",
+  ]);
+});
