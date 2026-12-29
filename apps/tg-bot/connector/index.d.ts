@@ -1,4 +1,5 @@
 export type SiteEnv = {
+  DB?: D1Database;
   RS_KEY: string;
   RS_OWNER: string;
   RS_WORKSPACE: string;
