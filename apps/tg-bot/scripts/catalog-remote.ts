@@ -143,11 +143,19 @@ export function remoteCatalog(
     await authorize(edit.op);
     if (requests < 3) throw Error("Catalog request budget exhausted");
     const result = await call<{ receipt: Receipt }>(edit);
+    if (!result.receipt) throw Error("Unconfirmed catalog receipt");
+    return check(edit, result.receipt);
+  }
+  async function check(edit: Edit, submitted: Receipt | null | undefined) {
+    await authorize(edit.op);
     const confirmed = await call<{ receipt: Receipt | null }>({
       op: "receipt",
       replay: edit.replay,
     });
-    for (const r of [result.receipt, confirmed.receipt])
+    for (const r of [
+      confirmed.receipt,
+      ...(submitted === null ? [] : [submitted]),
+    ])
       if (
         !r ||
         r.replay !== edit.replay ||
@@ -162,7 +170,13 @@ export function remoteCatalog(
       current.listing !== edit.listing
     )
       throw Error("Reconcile newer catalog revision");
-    return { receipt: result.receipt, current };
+    return { receipt: confirmed.receipt!, current };
   }
-  return { capabilities, inventory, inspect, apply };
+  return {
+    capabilities,
+    inventory,
+    inspect,
+    apply,
+    confirm: (edit: Edit) => check(structuredClone(edit), null),
+  };
 }

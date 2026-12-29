@@ -16,6 +16,7 @@ export type Mutation = {
   owner?: string;
   observed?: string;
   opKey?: string;
+  watermark?: number;
 };
 // Only retain the command fingerprint beside the source snapshot.
 export async function fingerprint(input: unknown) {
@@ -235,12 +236,17 @@ export async function persist(
             ]),
       ]
     : [];
+  // A concurrent review can invalidate the assessment without changing the listing.
+  const snapshotGuard =
+    m.watermark === undefined
+      ? ""
+      : " AND (SELECT coalesce(max(seq),0) FROM catalog_events WHERE workspace=?)=?";
   const add = db
     .prepare(
       `INSERT INTO catalog_events(workspace,epoch,actor,replay,command,page,version,home,observed,ingested,snapshot)
  SELECT workspace,epoch,?,?,?,?,?,?,?,?,? FROM catalog_control WHERE workspace=? AND epoch=? AND mode=?
  AND COALESCE((SELECT version FROM ${table} WHERE workspace=? AND page=?),0)=?
- ${guard} ${voteGuard} ON CONFLICT(workspace,actor,replay) DO NOTHING`,
+ ${guard} ${voteGuard} ${snapshotGuard} ON CONFLICT(workspace,actor,replay) DO NOTHING`,
     )
     .bind(
       actor,
@@ -264,6 +270,7 @@ export async function persist(
           ? [workspace, home, home, workspace, page, page]
           : []),
       ...voteParams,
+      ...(m.watermark === undefined ? [] : [workspace, m.watermark]),
     );
   // changes() refers to the immediately preceding statement in this D1 batch.
   const update = queue

@@ -116,5 +116,6 @@ export async function readAnalysis(
     ),
     evidence,
     watermark: listings.watermark,
+    items: listings.rows,
   };
 }

@@ -18,12 +18,19 @@ export type Intake = {
   beds?: number | null;
   useful?: number | null;
 };
+export type Enrichment = {
+  op: "enrich";
+  watermark: number;
+  costs: { Fees?: number; Parking?: number };
+  text: string | null;
+};
 export type Edit = {
   page: string;
   listing: string;
   expected: number;
   replay: string;
 } & (
+  | Enrichment
   | { op: "claim" }
   | { op: "recover"; owner: string | null }
   | {
@@ -49,6 +56,7 @@ export type Command =
 export const roles = {
   housing: ["read"],
   analysis: ["read", "queue"],
+  enrichment: ["read", "enrich"],
   discovery: ["read", "intake"],
   mail: ["read", "intake"],
   recovery: ["read", "intake"],
@@ -88,6 +96,7 @@ export class Rejected extends Error {
   }
 }
 const attrs = {
+  enrich: ["watermark", "costs", "text"],
   claim: [],
   recover: ["owner"],
   complete: ["state", "result"],
@@ -114,6 +123,24 @@ function validate(edit: Edit) {
     expected < 0 ||
     Object.keys(edit).length !== keys.length ||
     keys.some((k) => !Object.hasOwn(edit, k))
+  )
+    throw new Rejected(400);
+  if (
+    op === "enrich" &&
+    (!Number.isSafeInteger(edit.watermark) ||
+      edit.watermark < 1 ||
+      !edit.costs ||
+      typeof edit.costs !== "object" ||
+      Array.isArray(edit.costs) ||
+      Object.entries(edit.costs).some(
+        ([k, v]) =>
+          !["Fees", "Parking"].includes(k) || !Number.isFinite(v) || v < 0,
+      ) ||
+      (edit.text === null
+        ? !Object.keys(edit.costs).length
+        : typeof edit.text !== "string" ||
+          !edit.text ||
+          edit.text.length > 12000))
   )
     throw new Rejected(400);
   if (op === "intake") {

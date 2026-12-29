@@ -1,5 +1,5 @@
 import { validPortalPair } from "./portal.ts";
-export { validPortalPair, rentalDetail } from "./portal.ts";
+export { validPortalPair, rentalDetail, primaryIdentity } from "./portal.ts";
 type TextPart = { plain_text: string };
 export type Property = {
   title?: TextPart[];

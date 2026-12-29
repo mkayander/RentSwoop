@@ -33,3 +33,19 @@ export function validPortalPair(listing: string, url: string) {
     return rentalDetail(url)?.listing === listing;
   return true;
 }
+
+// Check the raw URL before fetch can normalize path traversal, credentials or ports.
+export function primaryIdentity(url: string) {
+  if (typeof url !== "string" || url.length > 512 || /\s/.test(url)) return;
+  const idealista =
+    /^https:\/\/(?:www\.)?idealista\.com\/(?:en\/)?inmueble\/([1-9]\d{0,19})\/?$/.exec(
+      url,
+    );
+  if (idealista) return "idealista:" + idealista[1];
+  const fotocasa =
+    /^https:\/\/(?:www\.)?fotocasa\.es\/es\/alquiler\/vivienda\/(?:[a-z0-9-]+\/){1,6}([1-9]\d{0,19})\/d\/?$/.exec(
+      url,
+    );
+  if (fotocasa) return "fotocasa:" + fotocasa[1];
+  return rentalDetail(url)?.listing;
+}

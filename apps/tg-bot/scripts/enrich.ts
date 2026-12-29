@@ -23,6 +23,7 @@ import { costEvidence, garageRange } from "@rentswoop/housing/cost-evidence";
 import { apartments } from "../src/scan-query.ts";
 import { notion } from "../src/transport.ts";
 import { loadEvidence } from "../src/evidence.ts";
+import { enrichmentSession } from "./catalog-enrichment.ts";
 import { readAnalysis } from "./catalog-analysis.ts";
 import { liveProfile } from "./assistant.ts";
 import { credentialStore } from "./credentials.ts";
@@ -285,20 +286,79 @@ export async function runEnrichment(args = process.argv.slice(2)) {
       live: { type: "boolean" },
       apply: { type: "boolean" },
       upgrade: { type: "boolean" },
+      "prepare-d1": { type: "string" },
+      "check-d1": { type: "boolean" },
+      page: { type: "string" },
     },
   });
-  if (!values.live || (values.apply && values.upgrade)) throw Error("usage");
+  if (
+    !values.live ||
+    (values.apply && values.upgrade) ||
+    (values["check-d1"] && (!values["prepare-d1"] || values.apply))
+  )
+    throw Error("usage");
   const profile = liveProfile(true);
+  const file = values["prepare-d1"];
+  if (
+    (file !== undefined || values.page !== undefined) &&
+    (!profile.CATALOG_SELECTION ||
+      !file ||
+      values.upgrade ||
+      (values.apply || values["check-d1"]
+        ? values.page !== undefined
+        : !values.page || !/^[a-f0-9]{32}$/.test(values.page)))
+  )
+    throw Error("usage");
   if (profile.CATALOG_SELECTION) {
-    if (values.upgrade || values.apply) throw Error("D1 preview only");
+    if (values.upgrade || (values.apply && !file))
+      throw Error("D1 preview only");
     const now = Date.now();
-    const { rows, evidence } = await readAnalysis(
+    const session = file
+      ? enrichmentSession(profile.CATALOG_SELECTION, file)
+      : undefined;
+    if ((values.apply || values["check-d1"]) && session) {
+      if (process.stdin.isTTY) throw Error("approval");
+      return session.apply(
+        readFileSync(0, "utf8").trim(),
+        Date.now(),
+        values["check-d1"],
+      );
+    }
+    const { rows, evidence, items, watermark } = await readAnalysis(
       profile.CATALOG_SELECTION,
       profile.RATING_PROPERTY,
       now,
     );
+    const planned: Change[] = [];
+    const stats = await plan(rows, evidence, now, false, undefined, {
+      page: values.page,
+      stage: session ? (change) => planned.push(change) : undefined,
+    });
+    let approval;
+    if (session) {
+      const before = items.find((r) => r.page === values.page);
+      const change = planned[0];
+      if (
+        !before ||
+        planned.length !== 1 ||
+        change.row.id !== before.page ||
+        listing(change.row) !== before.listing
+      )
+        throw Error("no eligible change");
+      approval = await session.prepare(
+        before,
+        {
+          op: "enrich",
+          costs: change.costs,
+          text: change.text ?? null,
+          watermark,
+        },
+        now,
+      );
+    }
     return {
-      ...(await plan(rows, evidence, now, false)),
+      ...stats,
+      approval,
       source: "d1",
       writeEnabled: false,
     };
@@ -354,11 +414,12 @@ async function plan(
   now: number,
   installed: boolean,
   writer?: Source,
+  trial?: { page?: string; stage?: (c: Change) => void },
 ) {
   const keyFile = join(root, "enrich.key");
   const key = existsSync(keyFile) ? readFileSync(keyFile) : randomBytes(32);
   if (key.length !== 32) throw Error("key");
-  if (writer && !existsSync(keyFile))
+  if ((writer || trial?.stage) && !existsSync(keyFile))
     writeFileSync(keyFile, key, { mode: 0o600, flag: "wx" });
   const g = await loadGeocoder();
   const seen = new Set<string>(),
@@ -390,7 +451,17 @@ async function plan(
     changed: 0,
   };
   for (const row of rows) {
+    if (trial?.page && trial.page !== row.id) continue;
     const p = row.properties;
+    if (
+      trial &&
+      (evidence.busy.has(row.id) ||
+        evidence.providerStops.has(row.id) ||
+        ["Blocked", "Conflict"].includes(p.Check?.select?.name ?? ""))
+    ) {
+      metrics.held++;
+      continue;
+    }
     if (p.Fees?.number == null) metrics.unknownFees++;
     if (p.Parking?.number == null) metrics.unknownParking++;
     if (rental(row, now)) metrics.current++;
@@ -438,6 +509,7 @@ async function plan(
     if (text)
       changes.set(row, { row, text, costs: changes.get(row)?.costs ?? {} });
   }
+  if (trial?.stage) for (const change of changes.values()) trial.stage(change);
   if (writer && changes.size) {
     backup([...changes.keys()], now);
     for (const change of changes.values()) {
@@ -471,7 +543,7 @@ if (
       const message = err instanceof Error ? err.message : "";
       console.error(
         "Enrichment stopped",
-        /^(usage|office|beaches|roads|identity|readback|validation|schema|access|projection|reviews|key|backup|HTTP \d{3})$/.test(
+        /^(usage|approval|expired|no eligible change|office|beaches|roads|identity|readback|validation|schema|access|projection|reviews|key|backup|HTTP \d{3})$/.test(
           message,
         )
           ? message
