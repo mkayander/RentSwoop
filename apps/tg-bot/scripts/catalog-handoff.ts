@@ -14,9 +14,26 @@ export async function preflight(c: Catalog, checks: Checks) {
     .prepare("SELECT COUNT(*) AS n FROM catalog_control")
     .first<number>("n");
   const schema = await c.db
-    .prepare("SELECT MAX(version) AS version FROM catalog_versions")
+    .prepare(
+      "SELECT CASE WHEN COUNT(*)=1 THEN MAX(version) END AS version FROM catalog_versions",
+    )
     .first<number>("version");
   const mapping = await history(c);
+  const drift = await c.db
+    .prepare(
+      `WITH current AS (
+ SELECT workspace,page,version,payload,home FROM catalog_listings WHERE workspace=?
+ UNION ALL SELECT workspace,page,version,payload,NULL FROM catalog_reviews WHERE workspace=?)
+ SELECT EXISTS(SELECT 1 FROM current r LEFT JOIN catalog_events e
+ ON e.workspace=r.workspace AND e.page=r.page AND e.version=r.version
+ WHERE e.seq IS NULL OR e.snapshot<>r.payload OR (r.home IS NOT NULL AND e.home<>r.home)
+ OR r.version<>(SELECT count(*) FROM catalog_events h WHERE h.workspace=r.workspace AND h.page=r.page))
+ OR EXISTS(SELECT 1 FROM catalog_events e LEFT JOIN current r
+ ON r.workspace=e.workspace AND r.page=e.page
+ WHERE e.workspace=? AND (r.page IS NULL OR e.version<1 OR r.version<e.version)) AS drift`,
+    )
+    .bind(c.workspace, c.workspace, c.workspace)
+    .first<number>("drift");
   const active = await c.db
     .prepare(
       "SELECT COUNT(*) AS n FROM catalog_reviews WHERE workspace=? AND state IN ('Working','Queued')",
@@ -35,7 +52,7 @@ export async function preflight(c: Catalog, checks: Checks) {
     ...checks,
     fenced: owners === 1 && state?.epoch === c.epoch && checks.fenced,
     schema: schema === 1 && checks.schema,
-    mapping: !mapping.unresolved && checks.mapping,
+    mapping: drift === 0 && !mapping.unresolved && checks.mapping,
     drained: active === 0 && pending === 0 && checks.drained,
   });
 }
@@ -80,6 +97,14 @@ export async function restore(
     throw Error("Hold");
   if (checkpoint !== (await rollbackPosition(c)))
     throw Error("Invalid checkpoint");
+  if ((await preflight(c, checks)).length) throw Error("Hold");
+  const head = await c.db
+    .prepare(
+      "SELECT COALESCE(MAX(seq),0) AS n FROM catalog_events WHERE workspace=?",
+    )
+    .bind(c.workspace)
+    .first<number>("n");
+  if (head === null || checkpoint > head) throw Error("Invalid checkpoint");
   const { results } = await c.db
     .prepare(
       "SELECT seq,page,home,version,snapshot FROM catalog_events WHERE workspace=? AND seq>? AND actor!='shadow' ORDER BY seq LIMIT 21",
@@ -102,11 +127,16 @@ export async function restore(
     await saveCheckpoint(c, last, c.epoch - 1);
     return { status: "more" as const, last };
   }
+  if (
+    (await preflight(c, checks)).length ||
+    checkpoint !== (await rollbackPosition(c))
+  )
+    throw Error("Hold");
   // Final comparison and stop-the-world proof are external operator attestations.
   return {
     status: "restored" as const,
     last,
-    store: await transition(c, "paused", "notion", checks),
+    store: await transition(c, "paused", "notion", checks, head),
   };
 }
 
@@ -154,22 +184,24 @@ export async function activate(
 ) {
   await requirePause(c);
   if ((await preflight(c, checks)).length) throw Error("Hold");
-  const receipt = await c.db
-    .prepare(
-      `SELECT position,detail,
+  const readReceipt = () =>
+    c.db
+      .prepare(
+        `SELECT position,detail,
  (SELECT COALESCE(MAX(seq),0) FROM catalog_events WHERE workspace=?) AS checkpoint,
  (SELECT COUNT(*) FROM catalog_listings WHERE workspace=?) AS listings,
  (SELECT COUNT(*) FROM catalog_reviews WHERE workspace=?) AS reviews
  FROM catalog_cursor WHERE workspace=? AND stream='backfill'`,
-    )
-    .bind(c.workspace, c.workspace, c.workspace, c.workspace)
-    .first<{
-      position: string;
-      detail: string;
-      checkpoint: number;
-      listings: number;
-      reviews: number;
-    }>();
+      )
+      .bind(c.workspace, c.workspace, c.workspace, c.workspace)
+      .first<{
+        position: string;
+        detail: string;
+        checkpoint: number;
+        listings: number;
+        reviews: number;
+      }>();
+  const receipt = await readReceipt();
   if (!receipt) throw Error("Missing reconciliation");
   const report = JSON.parse(receipt.detail);
   const age = Date.now() - Number(receipt.position);
@@ -185,11 +217,21 @@ export async function activate(
   )
     throw Error("Incomplete reconciliation");
   if (await drainHeld(c, drain)) return { status: "more" as const };
+  if ((await preflight(c, checks)).length) throw Error("Hold");
+  const current = await readReceipt();
+  const elapsed = Date.now() - Number(receipt.position);
+  if (
+    !current ||
+    JSON.stringify(current) !== JSON.stringify(receipt) ||
+    elapsed < 0 ||
+    elapsed > 900000
+  )
+    throw Error("Reconciliation changed");
   await saveCheckpoint(c, receipt.checkpoint, c.epoch + 1);
   return {
     status: "active" as const,
     checkpoint: receipt.checkpoint,
-    store: await transition(c, "paused", "d1", checks),
+    store: await transition(c, "paused", "d1", checks, receipt.checkpoint),
   };
 }
 export async function rollbackPosition(c: Catalog) {

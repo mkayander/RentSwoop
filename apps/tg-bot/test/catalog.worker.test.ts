@@ -680,6 +680,20 @@ test.each([32, 1000])("aggregate D1 profile at %i rows", async (size) => {
 });
 
 test("failure before and after D1-only writes fences stale clients and reconciles deltas before rollback", async () => {
+  await run(schema);
+  for (const name of [
+    "catalog_cursor",
+    "catalog_reviews",
+    "catalog_listings",
+    "catalog_events",
+    "catalog_control",
+    "alerts",
+    "promising_alerts",
+    "verification_requests",
+    "verification_batches",
+    "votes",
+  ])
+    await db.exec("DELETE FROM " + name);
   const s = await setup("rollback");
   expect(await preflight(s, {})).toContain("actors");
   const adapter = { apply: async () => true, drain: async () => true };

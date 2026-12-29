@@ -281,6 +281,65 @@ test("isolated Worker handoff, restart, duplicate digest, one owner, one summary
   ).toBe(1);
 });
 
+test("late drift and elapsed reconciliation stop activation after external drain", async () => {
+  const { shadow, seed } = await fixture("late-drift");
+  await backfill(shadow, seed, "isolated-shadow");
+  const pause = await transition(shadow, "shadow", "paused");
+  await hold(pause, "arrival");
+  await expect(
+    activate(pause, checks, async () => {
+      vi.spyOn(Date, "now").mockReturnValue(Date.parse(stamp) + 900001);
+      return true;
+    }),
+  ).rejects.toThrow("Reconciliation changed");
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse(stamp));
+  await hold(pause, "second");
+  await expect(
+    activate(pause, checks, async () => {
+      await db.exec("UPDATE catalog_listings SET payload='{}'");
+      return true;
+    }),
+  ).rejects.toThrow("Hold");
+  expect((await control(pause))?.mode).toBe("paused");
+});
+test("rollback rechecks revoked actor approval and the journal of catalog changes", async () => {
+  const { shadow, seed } = await fixture("rollback-drift");
+  const c = await start(shadow, seed);
+  const paused = await transition(c, "d1", "paused");
+  const checkpoint = await rollbackPosition(paused);
+  await hold(paused, "arrival");
+  const gates = { ...checks };
+  await expect(
+    restore(paused, checkpoint, gates, {
+      apply: async () => true,
+      drain: async () => {
+        gates.actors = false;
+        return true;
+      },
+    }),
+  ).rejects.toThrow("Hold");
+  expect((await control(paused))?.mode).toBe("paused");
+  await expect(
+    transition(paused, "paused", "notion", checks, checkpoint + 1),
+  ).rejects.toThrow("Fenced");
+});
+test("a missing intermediate event cannot be hidden behind a current head", async () => {
+  const { shadow, seed } = await fixture("lost-event");
+  const c = await start(shadow, seed);
+  for (const expected of [1, 2]) {
+    const row = home(page, listing);
+    row.properties.Notes = rich(String(expected));
+    await persist(
+      c,
+      { expected, actor: "operator", replay: "write" + expected, row },
+      false,
+      "d1",
+    );
+  }
+  await db.exec("DELETE FROM catalog_events WHERE version=2");
+  expect(await preflight(c, checks)).toContain("mapping");
+});
+
 test("incomplete backfill and stale writer block cutover even with positive attestations", async () => {
   const { shadow } = await fixture("gaps");
   const stopped = await transition(shadow, "shadow", "paused");

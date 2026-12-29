@@ -32,6 +32,8 @@ Default to read-only analysis. For requested updates, check for duplicates and p
 
 ## Engineering workflow
 
+Verify [external writers and hosted capacity](docs/product/handoff.md#external-writer-checklist) before a storage handoff.
+
 These instructions apply across the workspace. Read the relevant source, tests and [contributor guide](CONTRIBUTING.md) before editing. Check `git status --short` and preserve unrelated changes.
 
 ## Where changes belong

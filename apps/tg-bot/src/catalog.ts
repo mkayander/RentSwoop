@@ -113,6 +113,7 @@ export async function transition(
   from: Mode,
   to: Mode,
   checks: Checks = {},
+  expectedHead?: number,
 ) {
   if (!(
     (from === "notion" && to === "shadow") ||
@@ -124,9 +125,16 @@ export async function transition(
     throw Error("Hold");
   const result = await c.db
     .prepare(
-      "UPDATE catalog_control SET epoch=epoch+1,mode=? WHERE workspace=? AND epoch=? AND mode=? AND NOT EXISTS (SELECT 1 FROM catalog_cursor h WHERE h.workspace=catalog_control.workspace AND h.stream LIKE 'hold:%') RETURNING epoch",
+      "UPDATE catalog_control SET epoch=epoch+1,mode=? WHERE workspace=? AND epoch=? AND mode=? AND NOT EXISTS (SELECT 1 FROM catalog_cursor h WHERE h.workspace=catalog_control.workspace AND h.stream LIKE 'hold:%') AND (? IS NULL OR (SELECT COALESCE(MAX(seq),0) FROM catalog_events WHERE workspace=catalog_control.workspace)=?) RETURNING epoch",
     )
-    .bind(to, c.workspace, c.epoch, from)
+    .bind(
+      to,
+      c.workspace,
+      c.epoch,
+      from,
+      expectedHead ?? null,
+      expectedHead ?? null,
+    )
     .first<{ epoch: number }>();
   if (!result) throw Error("Fenced");
   return { ...c, epoch: result.epoch };
