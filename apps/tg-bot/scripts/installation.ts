@@ -25,6 +25,7 @@ export type Profile = {
   archiveProcessedMail?: boolean;
   rentalChecks?: boolean;
   journal?: string;
+  directJournal?: boolean;
   reviewer: string;
   rights: boolean;
 };
@@ -60,6 +61,7 @@ export function checkProfile(p: Profile) {
           "archiveProcessedMail",
           "rentalChecks",
           "journal",
+          "directJournal",
           "queueConfirmed",
         ].includes(k),
     ) ||
@@ -82,6 +84,7 @@ export function checkProfile(p: Profile) {
       p.queueConfirmed,
       p.archiveProcessedMail,
       p.rentalChecks,
+      p.directJournal,
     ].every((x) => x === undefined || typeof x === "boolean") ||
     !p.policy ||
     typeof p.policy !== "object" ||
@@ -92,7 +95,8 @@ export function checkProfile(p: Profile) {
     (x) => x !== undefined,
   );
   if (
-    (p.journal !== undefined &&
+    (p.directJournal && p.journal !== undefined) ||
+    ((p.journal !== undefined || p.directJournal) &&
       (p.mode !== "automated" || p.rentalChecks !== true)) ||
     ids.some((x) => !text(x) || !/^[a-f0-9]{32}$/.test(x)) ||
     new Set(ids).size !== ids.length ||
@@ -142,6 +146,21 @@ export type Task = {
   observed: boolean;
 };
 export function templates(p: Profile, sources: Partial<Record<Role, string>>) {
+  const journal = p.directJournal
+    ? [
+        " Follow docs/product/rental-journal.md and docs/product/direct-journal.md.",
+        "Keep Apartments and operator decisions in Notion. Use only RentSwoop Direct for events. Never copy to a Notion journal.",
+        "Require journal_status mode direct and complete journal_read pagination at that revision before processing.",
+        "Use journal_append with the expected revision for up to 25 redacted events at a time. Preserve original keys and timestamps.",
+        "Before filing require a confirmed D1 receipt and journal_read matching all six fields for every decision.",
+        "On stale or uncertain results read again before retrying only missing keys. Never repeat apartment writes.",
+        "On unavailable access, incomplete reads, mode change or conflict keep mail in Inbox, preserve the checkpoint and report the gap.",
+      ].join(" ")
+    : p.journal
+      ? " Follow docs/product/rental-journal.md in private journal collection://" +
+        p.journal +
+        "."
+      : "";
   const base = {
     version: 1,
     installation: p.installation,
@@ -166,10 +185,9 @@ export function templates(p: Profile, sources: Partial<Record<Role, string>>) {
         (p.rentalChecks === true
           ? " Follow docs/product/rental-checks.md. Screen recent distinct addresses and hold suspicious clusters and viewing payments before recommending or archiving. Immediately after each successful new listing read-back, use rental:check in intake mode on its public original. Preserve user decisions. Do not stamp Checked on failure or retry imports. Retain private intake decisions for the daily audit."
           : "") +
-        (p.journal
-          ? " Follow docs/product/rental-journal.md in private journal collection://" +
-            p.journal +
-            ". Append and read back a Mail decision per original position and material Home changes before filing. Reconcile lost responses. Defer ambiguous cards and never replay apartment writes."
+        (journal
+          ? journal +
+            " Append and read back a Mail decision per original position and material Home changes before filing. Reconcile lost responses. Defer ambiguous cards and never replay apartment writes."
           : "") +
         (p.archiveProcessedMail === true ? " " + archiveInstructions : ""),
     },
@@ -182,10 +200,9 @@ export function templates(p: Profile, sources: Partial<Record<Role, string>>) {
         (p.rentalChecks === true
           ? " Once daily after the queue follow docs/product/rental-checks.md. Use rental:check in daily mode for up to five stale leaders. Compare garage:search offers and network:routes using approved public landmarks only. Keep estimates separate. Run intake:audit read-only over 48 hours including labeled mail with a 30 minute grace period. Carry private state forward and report only new gaps and material changes in the existing report. Never replay imports."
           : "") +
-        (p.journal
-          ? " Follow docs/product/rental-journal.md in private journal collection://" +
-            p.journal +
-            ". Append supported Home changes, reconcile existing Mail decisions and include journal:quality counts and unknowns in the existing daily summary. Never infer fit from publication. In a separate authorized recovery phase use mail:recover for all four providers after 30 minutes. Include archives and at least 48 hours since the last safe checkpoint. Resume only missing positions after checking trigger ownership, original IDs, aliases and current read-back. Reconcile uncertain writes. Repair filing only when enabled and every position is confirmed. Never advance on incomplete reads or unresolved work."
+        (journal
+          ? journal +
+            " Append supported Home changes, reconcile existing Mail decisions and include journal:quality counts and unknowns in the existing daily summary. Never infer fit from publication. In a separate authorized recovery phase use mail:recover for all four providers after 30 minutes. Include archives and at least 48 hours since the last safe checkpoint. Resume only missing positions after checking trigger ownership, original IDs, aliases and current read-back. Reconcile uncertain writes. Repair filing only when enabled and every position is confirmed. Never advance on incomplete reads or unresolved work."
           : ""),
     },
     ...(p.photos
