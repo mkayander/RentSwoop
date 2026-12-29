@@ -1,3 +1,4 @@
+import { enqueueMany } from "./catalog-ledger.ts";
 import { savedResult } from "./operations-sync.ts";
 import { priorityNotes } from "./priority.ts";
 import { newMetrics, trackSend, type ScanMetrics } from "./metrics.ts";
@@ -29,13 +30,14 @@ const key = (r: Entry) => r.batch + ":" + r.page;
 
 const normalize = (s: string) => s.replaceAll("-", "").toLowerCase();
 function enabled(e: Env) {
+  if (e.catalog) return !!e.VERIFICATION_SOURCE;
   return (
     e.VERIFICATION_SOURCE &&
     normalize(e.VERIFICATION_SOURCE) !== normalize(e.NOTION_SOURCE)
   );
 }
 
-async function scheduleEmail(e: Env, scheduled: number) {
+export async function scheduleEmail(e: Env, scheduled: number) {
   const stamp = new Date(scheduled).toISOString();
   if (stamp.slice(11, 16) !== e.EMAIL_REVIEW_UTC) return;
   await assertGroup(e);
@@ -66,6 +68,16 @@ export async function enqueue(
       throw Error("Invalid verification lead");
     return { page: id, listing };
   });
+  if (e.catalog)
+    return (
+      await enqueueMany(
+        e.catalog,
+        batch,
+        claims,
+        automatic,
+        (await e.catalog.read()).watermark,
+      )
+    ).length;
   // A single bound JSON array keeps even 50 leads within D1's parameter budget.
   const priority = batch.startsWith("VP");
   const insert = e.DB.prepare(
@@ -237,7 +249,23 @@ export async function results(e: Env, batch: string, index: number) {
   const entry = rows[index];
   if (!entry) return { text: unavailable, count: 0 };
   const state = entry.terminal as State;
-  const saved = await savedResult(e, key(entry), entry.listing, state);
+  const direct =
+    e.catalog &&
+    (await e.catalog.read()).records.find(
+      (r) =>
+        !r.archived &&
+        !r.in_trash &&
+        r.properties.Request.title?.map((p) => p.plain_text).join("") ===
+          key(entry) &&
+        r.properties.State.select?.name === state &&
+        r.properties["Listing ID"].rich_text
+          ?.map((p) => p.plain_text)
+          .join("") === entry.listing,
+    );
+  const saved = e.catalog
+    ? (direct?.properties.Result.rich_text?.map((p) => p.plain_text).join("") ??
+      "")
+    : await savedResult(e, key(entry), entry.listing, state);
   const record =
     saved === undefined
       ? (await lookup(e, [entry])).get(key(entry))

@@ -12,7 +12,10 @@ import { rank } from "@rentswoop/housing/ranking";
 import type { Env } from "./transport.ts";
 import { readPages } from "./scan-query.ts";
 
-type Source = Pick<Env, "NOTION" | "NOTION_SOURCE" | "VERIFICATION_SOURCE">;
+type Source = Pick<
+  Env,
+  "NOTION" | "NOTION_SOURCE" | "VERIFICATION_SOURCE" | "catalog"
+>;
 type RecordPage = Apartment & {
   created_time: string;
 };
@@ -269,6 +272,7 @@ export function collect(
   };
 }
 export async function reviewRecords(e: Source) {
+  if (e.catalog) return (await e.catalog.read()).records;
   const source = e.VERIFICATION_SOURCE ?? (await discover(e));
   if (
     !/^[a-zA-Z0-9-]+$/.test(source) ||

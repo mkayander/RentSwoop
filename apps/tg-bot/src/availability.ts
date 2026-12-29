@@ -104,6 +104,8 @@ export async function openings(
     .bind(workspace, now - 86400000, e.CHAT)
     .all<Watch>();
   if (!results.length) return counts;
+  if (e.catalog && results.some((w) => w.epoch !== e.catalog!.epoch))
+    throw Error("Fenced");
   const reviews = await e.DB.prepare(
     "SELECT payload FROM catalog_reviews WHERE workspace=? LIMIT 2001",
   )

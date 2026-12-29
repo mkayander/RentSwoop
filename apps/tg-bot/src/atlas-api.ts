@@ -121,7 +121,12 @@ export async function atlasApi(req: Request, e: Env) {
         return end(303);
       }
     }
-    const scope = e.NOTION_SOURCE + "-" + url.origin;
+    const scope = JSON.stringify([
+      e.NOTION_SOURCE,
+      e.CATALOG_SELECTION,
+      url.origin,
+      e.OWNER_ID ?? e.MAX,
+    ]);
     const jpeg = async (load: ReturnType<typeof photoLoader>) => {
       const bytes = await load?.();
       if (!bytes) return end(404);

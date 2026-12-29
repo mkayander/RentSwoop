@@ -47,3 +47,69 @@ export async function saveVote(
         : "/5 saved in Notion"),
   }).catch(() => {});
 }
+
+export async function vote(
+  e: Env,
+  u: {
+    update_id: number;
+    callback_query?: {
+      data?: string;
+      id: string;
+      from: { id: number };
+      message?: {
+        chat: { id: number };
+        message_id: number;
+        photo?: unknown[];
+        from?: { id: number; is_bot: boolean };
+      };
+    };
+  },
+) {
+  const q = u.callback_query;
+  const who =
+    q?.from?.id && String(q.from.id) === (e.OWNER_ID ?? e.MAX)
+      ? e.RATING_PROPERTY || "Rating"
+      : null;
+  const m = /^([a-f0-9]{32}):([1-5])$/.exec(q?.data ?? "");
+  if (
+    !q?.message ||
+    !who ||
+    isScanProperty(who) ||
+    !m ||
+    String(q.message?.chat?.id) !== e.CHAT ||
+    !Number.isSafeInteger(u.update_id)
+  )
+    return;
+  const [, page, rating] = m;
+  let delivery = await e.DB.prepare(
+    "SELECT listing FROM alerts WHERE page=? AND message=? AND state='sent'",
+  )
+    .bind(page, q.message.message_id)
+    .first<{ listing: string }>();
+  if (!delivery && e.PROMISING) {
+    delivery = await e.DB.prepare(
+      "SELECT listing FROM promising_alerts WHERE page=? AND message=? AND state='sent' AND room=?",
+    )
+      .bind(page, q.message.message_id, e.CHAT)
+      .first<{ listing: string }>();
+  }
+  if (!delivery?.listing) return;
+  // A delivered card can outlive its listing or a move to a different source.
+  const current = await notion<
+    Apartment & { parent?: { data_source_id?: string } }
+  >(e, "pages/" + page, undefined, "GET");
+  const compact = (id: string) => id.replaceAll("-", "").toLowerCase();
+  if (
+    current.archived ||
+    current.in_trash ||
+    compact(current.id) !== page ||
+    !current.parent?.data_source_id ||
+    compact(current.parent.data_source_id) !== compact(e.NOTION_SOURCE) ||
+    current.properties["Listing ID"]?.rich_text
+      ?.map((t) => t.plain_text)
+      .join("")
+      .trim() !== delivery.listing
+  )
+    return;
+  await saveVote(e, u.update_id, q.id, page, +rating);
+}

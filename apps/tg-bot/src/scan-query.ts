@@ -88,12 +88,25 @@ export async function readPages<T extends Apartment>(
 export function apartments(
   e: Pick<
     Env,
-    "NOTION" | "NOTION_SOURCE" | "RATING_PROPERTY" | "SEARCH_POLICY"
+    "NOTION" | "NOTION_SOURCE" | "RATING_PROPERTY" | "SEARCH_POLICY" | "catalog"
   >,
   email = false,
   personalize = false,
   facts: boolean | "optional" = false,
 ): Promise<Apartment[]> {
+  if (e.catalog)
+    return e.catalog
+      .read()
+      .then(({ rows }) =>
+        rows.filter(
+          (r) =>
+            !r.archived &&
+            !r.in_trash &&
+            ["New", "Review", "Shortlist"].includes(
+              r.properties.Stage?.select?.name ?? "",
+            ),
+        ),
+      );
   // Legacy schemas may have either optional field independently. Never
   // retry failed pagination, access denial, or drop required workspace evidence.
   const read = (housing: boolean, location: boolean, rental = false) =>

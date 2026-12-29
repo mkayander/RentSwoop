@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { expect, vi, test } from "vitest";
-import { defaultPolicy } from "@rentswoop/housing";
+import { alertFor, defaultPolicy } from "@rentswoop/housing";
 import { sample } from "./catalog-capacity.ts";
 import {
   backfill,
@@ -163,4 +163,104 @@ test.each([32, 1000])(
     console.info("Local shadow report", JSON.stringify(aggregate));
   },
   60000,
+);
+
+import schema from "../schema.sql?raw";
+import reviewIndex from "../migrations/0010_catalog_review_listing.sql?raw";
+import { scanWindow } from "../src/catalog-delta.ts";
+import { persist } from "../src/catalog.ts";
+import type { Env } from "../src/transport.ts";
+test.each([32, 1000, 1600])(
+  "regular scan delta versus audit at %i homes",
+  async (size) => {
+    await db.exec(
+      schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim(),
+    );
+    await db.exec(reviewIndex);
+    const workspace = "delta" + size;
+    const now = Date.now();
+    const source = sample(size, now);
+    await db
+      .prepare("INSERT INTO catalog_control(workspace,mode) VALUES(?,'d1')")
+      .bind(workspace)
+      .run();
+    // Fixture initialization outside the measured region.
+    for (const [kind, rows] of [
+      ["listing", source.inventory],
+      ["review", source.reviews],
+    ] as const) {
+      for (let i = 0; i < rows.length; i += 40) {
+        const data = rows.slice(i, i + 40).map((r) => ({
+          page: r.id,
+          listing: r.properties["Listing ID"].rich_text![0].plain_text,
+          stage: r.properties.Stage?.select?.name,
+          seen: r.properties["First seen"]?.date?.start ?? null,
+          request: r.properties.Request?.title?.[0].plain_text,
+          state: r.properties.State?.select?.name,
+          payload: JSON.stringify(r),
+        }));
+        await db
+          .prepare(
+            kind === "listing"
+              ? `INSERT INTO catalog_listings SELECT ?,value->>'listing',value->>'page',value->>'page',1,value->>'stage',value->>'seen',value->>'payload' FROM json_each(?)`
+              : `INSERT INTO catalog_reviews SELECT ?,value->>'request',value->>'page',value->>'listing',1,NULL,value->>'state',value->>'payload' FROM json_each(?)`,
+          )
+          .bind(workspace, JSON.stringify(data))
+          .run();
+      }
+    }
+    await db
+      .prepare(
+        "INSERT INTO catalog_events(workspace,epoch,actor,replay,command,page,version,home,ingested,snapshot) SELECT workspace,1,'seed',page,'seed',page,1,home,?,payload FROM catalog_listings WHERE workspace=?",
+      )
+      .bind(now, workspace)
+      .run();
+    const c = { workspace, db, epoch: 1 };
+    const config = { START: "2020-01-01", CHAT: "-4" } as Env;
+    const series: Record<string, ReturnType<typeof meter>["usage"]> = {};
+    async function run(label: string, pending: string[] = [], time = now) {
+      const { measured, usage } = meter();
+      const result = await scanWindow({ ...c, db: measured }, config, time);
+      await result.finish?.(pending);
+      series[label] = usage;
+      return result.data;
+    }
+    const keys = (data: Awaited<ReturnType<typeof run>>) =>
+      data.rows
+        .filter(
+          (r) => alertFor(r, now - 7 * 86400000) && !data.evidence.held(r),
+        )
+        .map((r) => r.id);
+    const full = await run("audit");
+    expect(full.rows).toHaveLength(size);
+    expect((await run("idle")).rows).toHaveLength(0);
+    expect(series.idle.written).toBe(0);
+    const burst = source.inventory.slice(0, 8);
+    for (const row of burst) {
+      row.properties.Rent.number = 1000;
+      await persist(
+        c,
+        { expected: 1, actor: "seed", replay: "edit" + row.id, row },
+        false,
+        "d1",
+      );
+    }
+    const pending = burst.map((r) => r.id);
+    const delta = await run("burst", pending);
+    expect(delta.rows).toHaveLength(8);
+    expect(keys(delta)).toEqual(
+      keys(full).filter((id) => pending.includes(id)),
+    );
+    expect(keys(await run("backlog"))).toEqual(keys(delta));
+    await db
+      .prepare("UPDATE catalog_cursor SET detail='invalid' WHERE workspace=?")
+      .bind(workspace)
+      .run();
+    expect(keys(await run("recovery"))).toEqual(keys(full));
+    expect((await run("hourly", [], now + 3600000)).rows).toHaveLength(size);
+    console.info("Delta measurements", JSON.stringify({ size, series }));
+    expect(series.idle.read).toBeLessThan(20);
+    expect(series.burst.read).toBeLessThan(160);
+  },
+  30000,
 );

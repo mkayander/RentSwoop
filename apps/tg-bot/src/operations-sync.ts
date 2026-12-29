@@ -53,7 +53,10 @@ function readSource(e: Env, source: string, fields: string[]) {
     return rows;
   });
 }
-function request({ properties: p, created_time }: Page): Work {
+function request({
+  properties: p,
+  created_time,
+}: Pick<Page, "properties" | "created_time">): Work {
   const key = plain(p.Request.title);
   requireValid(
     key === plain(p.Batch.rich_text) + ":" + plain(p.Apartment.rich_text),
@@ -61,7 +64,7 @@ function request({ properties: p, created_time }: Page): Work {
   return {
     request: key,
     listing: plain(p["Listing ID"].rich_text),
-    attempts: p.Attempts.number ?? 0,
+    attempts: p.Attempts?.number ?? 0,
     requested: new Date(created_time).toISOString(),
     state: p.State.select!.name,
     result: plain(p.Result.rich_text),
@@ -99,6 +102,7 @@ async function parity(db: D1Database, queue: Work[]) {
 // The queue integration is already paired. Only a configured private source
 // can opt in. Never infer a journal by searching the workspace.
 export async function syncOperations(e: Env, now: number) {
+  if (e.catalog && (!e.NOTION || !e.NOTION_SOURCE)) return;
   const source = e.VERIFICATION_SOURCE,
     workspace = compact(e.NOTION_SOURCE);
   if (
@@ -165,7 +169,9 @@ export async function syncOperations(e: Env, now: number) {
   }
   let stage = "queue";
   try {
-    const queue = pages.map(request);
+    const queue = e.catalog
+      ? (await e.catalog.read()).records.map(request)
+      : pages.map(request);
     const claims = await parity(e.DB, queue);
     stage = "journal";
     const previousBackup = access ? await latest(e.DB, workspace) : null;

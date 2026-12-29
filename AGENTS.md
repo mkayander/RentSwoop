@@ -69,3 +69,5 @@ Keep the site in `apps/website`. Edit the three published guides in `docs/` and 
 Compare the [recovery check](docs/product/recovery.md#independent-status-check) to both saved views before verifying the scheduled handoff. Keep regular receipts separate from review summaries.
 
 Use the [natural batch audit](docs/product/acceptance.md) for private read-only checks and the [paired worksheet](docs/product/worksheet.md) for anonymous time comparisons. For isolated D1 work, verify [write ownership](docs/product/catalog-writes.md) and the [handoff and rollback procedure](docs/product/handoff.md). A simulated client cannot establish that an external scheduled actor has access.
+
+Review [Worker selection and incremental scans](docs/product/worker-catalog.md) before testing another source.

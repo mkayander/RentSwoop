@@ -4,103 +4,69 @@ import {
   type Catalog,
   type Mode,
   type SourcePage,
-  identity,
   control,
 } from "./catalog.ts";
 import { catalogVote } from "./catalog-votes.ts";
-import { claimCatalog, enqueueCatalog, settle } from "./catalog-ledger.ts";
-import { collect, rankedInventory } from "./evidence.ts";
+import { enqueueCatalog, settle } from "./catalog-ledger.ts";
+import { rankedInventory } from "./evidence.ts";
 import { newMetrics, type ScanMetrics } from "./metrics.ts";
 import { apartments, scanCutoff } from "./scan-query.ts";
 import { assertGroup, type Env } from "./transport.ts";
-import { enqueue, progress, reconcile, summarize } from "./verification.ts";
-import worker, { deliverClaimedCard, scan } from "./worker.ts";
+import {
+  enqueue,
+  progress,
+  reconcile,
+  scheduleEmail,
+  summarize,
+} from "./verification.ts";
+import { deliverClaimedCard, scan } from "./scan.ts";
+import { vote } from "./votes.ts";
 
-type RecordRow = {
-  page: string;
-  listing: string;
-  version: number;
-  payload: string;
-  state?: string;
-  request?: string;
-};
-
-// Take one transactional snapshot. Carry its revision into the claim so a price
-// change or a new safety result during Telegram group checks invalidates it.
-async function snapshot(c: Catalog, now: number) {
-  const read = (sql: string) => c.db.prepare(sql).bind(c.workspace);
-  const [marker, inventory, reviews] = await c.db.batch([
-    c.db
-      .prepare(
-        "SELECT COALESCE((SELECT MAX(seq) FROM catalog_events WHERE workspace=?),0) AS watermark FROM catalog_control WHERE workspace=? AND mode='d1' AND epoch=?",
-      )
-      .bind(c.workspace, c.workspace, c.epoch),
-    read(
-      "SELECT page,listing,version,payload FROM catalog_listings WHERE workspace=? ORDER BY first_seen DESC,page LIMIT 2001",
-    ),
-    read(
-      "SELECT page,request,state,listing,version,payload FROM catalog_reviews WHERE workspace=? ORDER BY page LIMIT 2001",
-    ),
-  ]);
-  const watermark = (marker.results[0] as { watermark: number } | undefined)
-    ?.watermark;
-  if (
-    typeof watermark !== "number" ||
-    inventory.results.length > 2000 ||
-    reviews.results.length > 2000
-  )
-    throw Error("Incomplete catalog");
-  const decode = (record: RecordRow, queue: boolean) => {
-    const row = JSON.parse(record.payload) as SourcePage;
-    const { page, listing, state, request } = identity(row, queue);
-    if (
-      page !== record.page ||
-      listing !== record.listing ||
-      record.state !== state ||
-      record.request !== request
-    )
-      throw Error("Catalog mismatch");
-    return row;
-  };
-  const listings = inventory.results as RecordRow[];
-  const rows = listings.map((r) => decode(r, false));
-  const evidence = collect(
-    rows,
-    (reviews.results as RecordRow[]).map((r) => decode(r, true)),
-    now,
-  );
-  if (evidence.invalid) throw Error("Invalid catalog evidence");
-  return { rows, listings, watermark, evidence };
-}
-
+import { bind, snapshot, validateChannels } from "./catalog-read.ts";
+import { scanWindow } from "./catalog-delta.ts";
+import { openings } from "./availability.ts";
+import { scanPromising, claimRegular } from "./promising.ts";
 async function catalogScan(c: Catalog, e: Env, m: ScanMetrics) {
   const now = Date.now(),
     since = scanCutoff(e.START, now);
   if (!Number.isFinite(since)) throw Error("Invalid start date");
-  const { rows, listings, watermark, evidence } = await snapshot(c, now);
-  m.inventory = rows.length ? "complete" : "empty";
-  m.queue = evidence.total ? "complete" : "empty";
+  const window = await scanWindow(c, e, now);
+  e = { ...e, catalog: { ...c, read: async () => window.data } };
+  const { rows, listings, evidence } = window.data;
+  const pending: string[] = [];
+  m.inventory = (window.inventory ?? rows.length) ? "complete" : "empty";
+  m.queue = (window.reviews ?? evidence.total) ? "complete" : "empty";
   const channel = m.regular;
+  let checked = false;
   for (const [i, row] of rows.entries()) {
     const a = alertFor(row, since, e.SEARCH_POLICY);
     if (!a) continue;
     channel.eligible++;
-    if (evidence.held(row)) {
+    if (listings[i].delivered) {
+      channel.suppressed++;
+      continue;
+    }
+    if (channel.claimed >= 4 || evidence.held(row)) {
+      pending.push(listings[i].page);
       channel.deferred++;
       continue;
     }
-    if (!channel.claimed) await assertGroup(e);
-    const { page, listing, version } = listings[i];
-    if (!(await claimCatalog(c, page, listing, version, watermark))) {
+    if (!checked) {
+      await assertGroup(e);
+      checked = true;
+    }
+    if (!(await claimRegular(e, row, listings[i].listing))) {
       channel.suppressed++;
       continue;
     }
     await deliverClaimedCard(e, row, a, channel);
     if (channel.claimed >= 4) {
       m.inventory = "limited";
-      break;
     }
   }
+  if (e.AVAILABILITY) await openings(e, Date.now(), m.availability);
+  if (e.PROMISING === "on") await scanPromising(e, m);
+  await window.finish?.(pending);
 }
 
 async function settleBatch(c: Catalog, e: Env, m: ScanMetrics) {
@@ -117,7 +83,7 @@ async function settleBatch(c: Catalog, e: Env, m: ScanMetrics) {
   await summarize(e, m, c);
 }
 
-// Private rehearsal entry point only. Every operation checks the same expected
+// Invocation-scoped adapter. Every operation checks the same expected
 // epoch. A delayed invocation cannot reselect another writer after a switch.
 export function workerStore(
   e: Env,
@@ -136,9 +102,7 @@ export function workerStore(
     )
       throw Error("Fenced");
     if (mode !== "d1") return;
-    // No mixed authority for channels whose full catalog path has not been rehearsed.
-    if (e.PROMISING === "on" || e.AVAILABILITY === "on" || e.EMAIL_REVIEW_UTC)
-      throw Error("Unsupported catalog channel");
+    validateChannels(e, c);
     return c;
   }
   return {
@@ -181,15 +145,30 @@ export function workerStore(
         ? !!(await enqueueCatalog(c, batch, page, listing))
         : !!(await enqueue(e, [{ page, listing }], batch));
     },
-    async reconcile(m = newMetrics()) {
+    async reconcile(m = newMetrics(), scheduled?: number) {
       const c = await resolve();
-      if (c) await settleBatch(c, e, m);
-      else await reconcile(e, undefined, m);
+      if (c) {
+        await settleBatch(c, e, m);
+        if (e.EMAIL_REVIEW_UTC && scheduled !== undefined)
+          await scheduleEmail({ ...e, catalog: bind(c) }, scheduled);
+      } else await reconcile(e, scheduled, m);
       return m;
     },
     async vote(req: Request) {
       const c = await resolve();
-      return c ? catalogVote(c, e, req) : (await worker.fetch(req, e)).ok;
+      if (c) return catalogVote(c, e, req);
+      if (
+        req.method !== "POST" ||
+        new URL(req.url).pathname !== "/telegram" ||
+        ![e.HOOK, e.COMMAND_HOOK].some(
+          (secret) =>
+            !!secret &&
+            req.headers.get("X-Telegram-Bot-Api-Secret-Token") === secret,
+        )
+      )
+        return false;
+      await vote(e, await req.json<Parameters<typeof vote>[1]>());
+      return true;
     },
     async diagnostics() {
       const c = await resolve();

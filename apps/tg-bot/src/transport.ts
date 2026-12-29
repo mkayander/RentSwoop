@@ -1,5 +1,9 @@
 import type { SearchPolicy } from "@rentswoop/housing";
+import type { BoundCatalog } from "./catalog-read.ts";
+import type { Mode } from "./catalog.ts";
 export type Env = {
+  CATALOG_SELECTION?: { workspace: string; epoch: number; mode: Mode };
+  catalog?: BoundCatalog;
   NOTION_SOURCE: string;
   DB: D1Database;
   TOKEN: string;
