@@ -1,3 +1,4 @@
+import type { remoteCatalog } from "./catalog-remote.ts";
 // Rehearsal only. No credentials, scheduler, writes or dashboard transport.
 import type { catalogCall } from "../src/catalog-client.ts";
 import { compact, keyOf, type SourcePage } from "../src/catalog.ts";
@@ -24,18 +25,34 @@ export function housingFields(row: SourcePage) {
     if (!Number.isFinite(Date.parse(d))) throw Error("Malformed date");
     return d;
   };
+  return fromFields(
+    (key) =>
+      key === "Apartment"
+        ? (p.Apartment?.title?.map((v) => v.plain_text).join("") ?? null)
+        : key === "URL"
+          ? (p.URL?.url ?? null)
+          : (p[key]?.select?.name ?? null),
+    number,
+    date,
+  );
+}
+function fromFields(
+  text: (key: string) => string | null,
+  number: (key: string) => number | null,
+  date: (key: string) => string | null,
+) {
   return {
-    stage: p.Stage?.select?.name ?? null,
-    check: p.Check?.select?.name ?? null,
-    title: p.Apartment?.title?.map((v) => v.plain_text).join("") ?? null,
-    link: p.URL?.url ?? null,
+    stage: text("Stage"),
+    check: text("Check"),
+    title: text("Apartment"),
+    link: text("URL"),
     firstSeen: date("First seen"),
     checked: date("Checked"),
     rent: number("Rent"),
     fees: number("Fees"),
     parking: number("Parking"),
-    garage: p.Garage?.select?.name ?? null,
-    pets: p.Pets?.select?.name ?? null,
+    garage: text("Garage"),
+    pets: text("Pets"),
     beds: number("Beds"),
     useful: number("Useful"),
     built: number("Built"),
@@ -170,4 +187,71 @@ export async function housingShadow(
     // Never surface remote errors containing tokens, private IDs or payloads.
   }
   return { state: "stale" as const };
+}
+
+// Compare an authenticated export without exposing a page-shaped source to the Site.
+export async function remoteHousingShadow(
+  client: ReturnType<typeof remoteCatalog>,
+  reference: Feed,
+  guard: () => Promise<Guard>,
+) {
+  try {
+    const start = { ...(await guard()) };
+    if ((await client.capabilities()).role !== "housing")
+      throw Error("Invalid role");
+    const capture = await client.inventory();
+    const rows: RecordRow[] = capture.rows.map((item) => {
+      const { page: id, listing, home, fields } = item;
+      if (
+        item.inactive ||
+        !/^([a-f0-9]{32})$/.test(home) ||
+        fields["Listing ID"] !== listing
+      )
+        throw Error("Invalid identity");
+      const text = (key: string) => {
+        const v = fields[key];
+        if (v == null) return null;
+        if (typeof v !== "string") throw Error("Expected text");
+        return v;
+      };
+      const number = (key: string) => {
+        const v = fields[key];
+        if (v == null) return null;
+        if (typeof v !== "number" || !Number.isFinite(v) || v < 0)
+          throw Error("Invalid number");
+        return v;
+      };
+      const date = (key: string) => {
+        const v = text(key);
+        if (v !== null && !Number.isFinite(Date.parse(v)))
+          throw Error("Invalid date");
+        return v;
+      };
+      return { id, listing, home, fields: fromFields(text, number, date) };
+    });
+    const report = compare(reference.rows, rows);
+    const state = await guard(),
+      age = Date.now() - reference.captured;
+    if (
+      !reference.complete ||
+      !Number.isFinite(age) ||
+      age < 0 ||
+      age > maxAge ||
+      !Number.isSafeInteger(state.revision) ||
+      !Number.isSafeInteger(state.generation) ||
+      state.source !== start.source ||
+      state.generation !== start.generation ||
+      state.revision !== start.revision
+    )
+      throw Error("Stale");
+    return {
+      state: "shadow" as const,
+      report,
+      rows,
+      expected: start,
+      watermark: capture.watermark,
+    };
+  } catch {
+    return { state: "stale" as const };
+  }
 }
