@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.29.0](https://github.com/mkayander/RentSwoop/compare/v1.28.0...v1.29.0) (2026-12-29)
+
+
+### Features
+
+* **atlas:** expand the 3D map from Castelldefels to Badalona and beyond ([#249](https://github.com/mkayander/RentSwoop/issues/249)) ([91924e8](https://github.com/mkayander/RentSwoop/commit/91924e88370e33f4fa141b21f23fbb9e4beb03ac))
+
 ## [1.28.0](https://github.com/mkayander/RentSwoop/compare/v1.27.0...v1.28.0) (2026-12-29)
 
 
