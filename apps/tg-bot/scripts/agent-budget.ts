@@ -72,6 +72,11 @@ export function budget(
         .prepare("SELECT count(*) AS n FROM attempts WHERE started>=?")
         .get(start)?.n,
     );
+    const unresolvedBefore = Number(
+      db
+        .prepare("SELECT count(*) AS n FROM attempts WHERE outcome IS NULL")
+        .get()?.n,
+    );
     const next = last ? last + minutes * 60000 : now;
     const reason = !rows
       ? "incomplete"
@@ -85,7 +90,9 @@ export function budget(
     const hash = (v: unknown) =>
       createHash("sha256").update(JSON.stringify(v)).digest("hex");
     const seen = new Map<string, string>();
+    const deferred: number[] = [];
     let cached = 0,
+      expired = 0,
       waiting = 0;
     const jobs = [];
     const previous = db.prepare(
@@ -100,6 +107,10 @@ export function budget(
       );
       if (seen.has(home)) continue;
       seen.set(home, key);
+      if (deadline <= now) {
+        expired++;
+        continue;
+      }
       const prior = previous.get(home);
       if (
         prior?.outcome === "done" &&
@@ -113,12 +124,10 @@ export function budget(
         waiting++;
         continue;
       }
-      if (
-        reason ||
-        jobs.length >= Math.min(batch, daily - used) ||
-        deadline <= now
-      )
+      if (reason || jobs.length >= Math.min(batch, daily - used)) {
+        deferred.push(deadline);
         continue;
+      }
       const ticket = reserve ? randomUUID() : undefined;
       if (ticket)
         db.prepare("INSERT INTO attempts VALUES(?,?,?,?,?,NULL)").run(
@@ -136,21 +145,54 @@ export function budget(
       ).run(now - day * 2);
     const booked = reserve ? jobs.length : 0;
     const runs = Math.ceil(1440 / minutes);
+    function nextRun(count: number) {
+      if (!rows || !available || !daily) return null;
+      return Math.max(
+        used + count >= daily ? start + day : now,
+        count ? now + minutes * 60000 : next,
+      );
+    }
+    const afterSelection = nextRun(jobs.length);
+    const recovery: string[] = [];
+    if (!rows) recovery.push("refresh_complete_inventory_and_holds");
+    if (!available) recovery.push("restore_original_agent_access");
+    if (!daily) recovery.push("manual_only_until_budget_enabled");
+    if (unresolvedBefore) recovery.push("reconcile_unconfirmed_tickets");
+    if (deferred.length) {
+      if (afterSelection !== null)
+        recovery.push(
+          used + jobs.length >= daily
+            ? "wait_for_quota_and_cadence"
+            : "wait_for_cadence",
+        );
+      if (afterSelection === null || deferred.some((t) => t <= afterSelection))
+        recovery.push("compare_current_evidence_manually");
+    }
+    if (expired) recovery.push("refresh_expired_evidence");
     return {
       reason,
+      recovery,
       runsPerDay: runs,
       maxReviewsPerDay: Math.min(daily, batch * runs),
       usedBefore: used,
+      unresolvedBefore,
       reset: start + day,
-      nextEligibleAt: Math.max(
-        used + booked >= daily ? start + day : now,
-        booked ? now + minutes * 60000 : next,
-      ),
+      nextEligibleAt: nextRun(booked),
+      remainingToday: Math.max(0, daily - used - booked),
+      afterSelection,
+      earliestDeferredDeadline: deferred.length
+        ? deferred.reduce((a, b) => Math.min(a, b))
+        : null,
+      expiringBeforeNext:
+        afterSelection === null
+          ? null
+          : deferred.filter((t) => t <= afterSelection).length,
+      expired: rows ? expired : null,
       asOf: now,
-      eligible: rows ? seen.size : null,
+      eligible: rows ? seen.size - expired : null,
       cached,
       waiting,
-      pending: rows ? seen.size - cached - jobs.length : null,
+      pending: rows ? deferred.length + waiting : null,
       jobs,
       tokens: null,
       providerCost: null,

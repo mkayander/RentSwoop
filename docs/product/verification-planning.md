@@ -65,3 +65,28 @@ Use absolute paths. Preview binds the local ledger to a fingerprint of the insta
 After approval use reserve with the same options and capture stdout privately. Live history is required. Process only returned jobs after refreshing identity, holds and deadline. Keep each ticket next to the private result. Pipe the ticket alone to the helper's done command with the ledger path after confirmed result readback. Use retry only for a known failed attempt. Both consume a daily slot. An uncertain attempt stays blocked across restarts. Capture pending with the ledger path privately to reconcile outstanding tickets and timestamps with the original assignment. Never automatically retry a lost response. Incomplete reads, quota or denial leave inputs upstream. Report asOf, the reset time and pending work. Continue manual comparison of current evidence, preserve explicit stops and rerun after recovery.
 
 Completed attempts suppress identical work until the earlier of the evidence deadline or 24 hours. Changes to page identity, terms, policy or review inputs invalidate reuse. The cache stores fingerprints and outcomes only. Never treat a cached decision or travel estimate as verified evidence. Run the synthetic comparison with pnpm test agent-budget.node. Duplicate input A,A,B,C with a two-home batch yields A and B, then C while A is cached and B unresolved. There are zero network or model calls in this fixture. A changed A competes for the next slot. Unresolved outcomes require manual reconciliation. Pending homes can expire before quota returns, so this is no guarantee against missed rentals.
+
+### Compare a proposed review allowance
+
+Run the following offline from the project root. The command accepts limits only, creates disposable in-memory ledgers and never loads credentials, contacts providers or schedules work.
+
+```bash
+node apps/tg-bot/scripts/agent-budget-comparison.ts --minutes 360 --batch 3 --daily 6
+```
+
+Each independent 48-hour fixture compares a review per available eligible input with the actual reservation and cache logic. Count distinct versions of a home as separate opportunities when terms or page identity change. A missed opportunity is one never reviewed by its deadline across the supplied passes. The cadence limits those passes, it does not invent new ones. A manual readback represents one operator reconciliation of an uncertain outcome. No human effort or paid usage was measured.
+
+| Fixture                                 | Per-input reviews | Budgeted reviews | Manual readbacks with budget | Missed with budget |
+| --------------------------------------- | ----------------: | ---------------: | ---------------------------: | -----------------: |
+| Duplicate digest                        |                 4 |                2 |                            0 |                  0 |
+| Unchanged second pass                   |                 4 |                2 |                            0 |                  0 |
+| Rent changed                            |                 2 |                2 |                            0 |                  0 |
+| New page for same listing               |                 2 |                2 |                            0 |                  0 |
+| Outage until hour six                   |                 1 |                1 |                            0 |                  1 |
+| Lost response, successful readback      |                 2 |                1 |                            1 |                  0 |
+| Fourth candidate expires in three hours |                 4 |                3 |                            0 |                  1 |
+| Deferred across midnight                |                 5 |                4 |                            0 |                  0 |
+
+Both strategies miss the short opportunity during the outage. With four reviews per batch the expiry fixture clears, at a cost of one additional review. These are simulated reviews. Actual hosted requests and model calls are both zero in this comparison. User-account usage, provider prices and tokens per review remain unknown.
+
+For a real preview check remainingToday and afterSelection before reservation. The latter is the earliest possible next batch after accepting the proposal, in UTC milliseconds. A null value means no reliable retry time. If expiringBeforeNext is positive, compare those candidates manually while the available evidence is valid. Respect every access hold. For quota exhaustion wait for both the UTC reset and the cadence limit, then refresh inventory and history. After an outage restore the original account access and reconcile unresolvedBefore against pending tickets, including expired jobs. Expired candidates never authorize a new action. Repeat preview before reserving. Keep original inputs pending upstream throughout.
