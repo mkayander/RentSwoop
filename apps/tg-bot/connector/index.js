@@ -155,6 +155,28 @@ export function outcome(name, result) {
   }
   return name + " " + result.mode;
 }
+// Keep the Site audit independent of the paired journal and provider sampling.
+async function record(env, operation, result) {
+  const label = outcome(operation, result);
+  console.info("RentSwoop " + label);
+  const db = env.DB;
+  if (!db) return;
+  try {
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO connector_outcomes (recorded_ms,label) VALUES (?,?)",
+        )
+        .bind(Date.now(), label),
+      db.prepare(
+        "DELETE FROM connector_outcomes WHERE rowid <= (SELECT rowid FROM connector_outcomes ORDER BY rowid DESC LIMIT 1 OFFSET 256)",
+      ),
+    ]);
+  } catch {
+    // Losing telemetry cannot turn a committed append into a failed tool call.
+    console.warn("RentSwoop outcome storage unavailable");
+  }
+}
 const headers = {
   "cache-control": "no-store",
   "content-security-policy":
@@ -220,7 +242,7 @@ export default {
         msg.params.name,
         msg.params.arguments ?? {},
       );
-      console.info("RentSwoop " + outcome(operation, result));
+      await record(env, operation, result);
       return rpc({
         result: {
           content: [{ type: "text", text: JSON.stringify(result) }],
@@ -228,7 +250,7 @@ export default {
         },
       });
     } catch {
-      if (operation) console.info("RentSwoop " + outcome(operation));
+      if (operation) await record(env, operation);
       return rpc({
         result: {
           isError: true,

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import site, { call, outcome } from "../connector/index.js";
 import {
   accessSchema,
@@ -15,6 +15,7 @@ import {
   prepareOperations,
 } from "../src/operations.ts";
 import type { Env } from "../src/transport.ts";
+import auditSchema from "../connector/drizzle/0000_connector_outcomes.sql?raw";
 import migration from "../migrations/0009_direct.sql?raw";
 const db = (env as { DB: D1Database }).DB;
 const origin = "https://test.example.org";
@@ -301,4 +302,71 @@ test("offline actor audit consumes signed local D1 read and replay receipts with
   expect(result.observations).toHaveLength(2);
   expect((await latest(db, workspace))?.revision).toBe(2);
   await provision(db, workspace, null, Date.now());
+});
+
+test("owner MCP calls leave only bounded labels and a broken audit cannot fail an append", async () => {
+  const { cfg, client } = await setup();
+  await provision(db, workspace, { mode: "direct", client }, Date.now());
+  await db.prepare(auditSchema).run();
+  await db
+    .prepare(
+      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<256) INSERT INTO connector_outcomes SELECT i,'invalid' FROM n",
+    )
+    .run();
+  const send = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation((input, init) => direct(new Request(input, init), e));
+  const invoke = async (name: string, args = {}, owner = cfg.RS_OWNER) =>
+    (
+      await site.fetch(
+        new Request("https://example.org/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "oai-authenticated-user-id": "synthetic",
+            "oai-authenticated-user-email": owner,
+          },
+          body: JSON.stringify({
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          }),
+        }),
+        { ...cfg, DB: db },
+      )
+    ).json();
+  try {
+    await invoke("journal_status", {}, "denied@example.org");
+    await invoke("journal_status");
+    await invoke("journal_read", { revision: 1, subject: row.Subject });
+    await invoke("journal_append", { revision: 1, rows: [mail] });
+    await invoke("journal_append", { revision: 2, rows: [mail] });
+    await invoke("journal_read", { revision: 1 });
+    await invoke("private input");
+    const { results } = await db
+      .prepare("SELECT * FROM connector_outcomes ORDER BY rowid")
+      .all();
+    expect(results).toHaveLength(256);
+    expect(results[0].recorded_ms).toBe(7);
+    expect(results.slice(-6)).toEqual(
+      [
+        "journal_status direct",
+        "journal_read last",
+        "journal_append committed",
+        "journal_append unchanged",
+        "journal_read unconfirmed",
+        "invalid",
+      ].map((label) => ({ label, recorded_ms: expect.any(Number) })),
+    );
+    await db.exec("DROP TABLE connector_outcomes");
+    expect(
+      await invoke("journal_append", {
+        revision: 2,
+        rows: [{ ...row, Subject: "demo:2", Event: "H/demo:2/" + observed }],
+      }),
+    ).toMatchObject({ result: { isError: false } });
+    expect((await latest(db, workspace))?.revision).toBe(3);
+  } finally {
+    send.mockRestore();
+  }
 });

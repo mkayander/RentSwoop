@@ -34,6 +34,25 @@ Use the current D1 backup for restore. Direct mode can advance beyond the old No
 
 Check the owner-private Site logs for fixed RentSwoop operation labels. A status reports the mode. Read pages report more or last. An append reports unchanged for zero additions or committed for new entries. An unconfirmed result requires reconciliation. Never log arguments, identifiers or receipt contents. HTTP 200 alone also covers MCP errors. Match the time window to the actual task history and inspect its own verification result before attributing an operation to a particular task. A terminal page alone cannot establish that all pages were read.
 
+### When Sites logs stop advancing
+
+Console output and platform invocation logs share a delivery path. Both streams went stale while independently verified signed calls still reached the Worker. Neither the Sites API nor a successful request establishes why an individual provider record is missing. Request successful events explicitly (errors_only false, limit 100) and check the returned time range. The API accepts up to seven days. [Cloudflare retention and sampling](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) can further restrict coverage.
+
+For an owner-private Site deploy the connector module as `dist/server/index.js`, set `"d1": "DB"` alongside the existing MCP capability in the Site hosting manifest and copy [the connector migration](../../apps/tg-bot/connector/drizzle/0000_connector_outcomes.sql) into the Site's root `drizzle/` directory. Sites applies it before activation. This is a separate Site database. Never apply this migration to the paired rental database. Keep access owner-only. No new MCP tool or HTTP route exposes logs. Without the binding existing installations continue logging to the console. To roll back, restore the previous Site version and retain the additive table privately. No journal rollback or grant change is needed.
+
+1. In the owner Sites database overview select DB and read `connector_outcomes` through the final page. The connector keeps the latest 256 records by insertion order, each with UTC epoch milliseconds and a fixed label only. Writes are best effort. A storage warning, a missing binding or rotation can leave gaps. Refresh if the window changes during pagination.
+2. Compare with an independent run interval and expected ordered labels. For a single isolated operation, pipe a private JSON object like the synthetic example below to `node apps/tg-bot/scripts/connector-coverage.ts`. Use the same format separately for provider labels after removing the RentSwoop prefix. The offline check prints only coverage. A stale, missing, incomplete or ambiguous window exits 2. Equal timestamps and overlapping operations cannot establish order. Even a match does not identify a caller or prove delivery.
+3. Confirm the original task result, authenticated journal read-back and Worker receipt independently. Wait for the next cron for a lagging receipt. Never repeat an append, filing or catalog edit to produce a log entry.
+
+```json
+{
+  "start": 1000,
+  "end": 2000,
+  "expected": ["journal_status direct"],
+  "rows": [{ "recorded_ms": 1500, "label": "journal_status direct" }]
+}
+```
+
 ## Audit paired actor evidence offline
 
 Keep merge mode. With separate authorization for the two original trigger checks above, an operator can stream their results privately to `node apps/tg-bot/scripts/actor-audit.ts`. This offline command makes no connections or changes. Do not retain or log the input. Supply a JSON object with version 1, expected and captures. The [synthetic test](../../apps/tg-bot/test/actor-audit.node.test.ts) shows the shape.
