@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { expect, test } from "vitest";
-import site, { call } from "../connector/index.js";
+import site, { call, outcome } from "../connector/index.js";
 import {
   accessSchema,
   direct,
@@ -223,4 +223,36 @@ test("semantic retries, collisions and an out of order observation cannot rewrit
   expect(() =>
     mergeRows(all, [{ ...retry, Basis: "Baseline" }], Date.now()),
   ).toThrow(/Invalid/);
+});
+
+test("connector telemetry exposes fixed outcome labels only", () => {
+  const receipt = {
+    revision: 1,
+    mode: "merge",
+    digest: "b".repeat(64),
+    private: mail,
+  };
+  const append = "journal_append";
+  expect(outcome("journal_status", receipt)).toBe("journal_status merge");
+  expect(
+    outcome("journal_read", { ...receipt, rows: [mail], next: null }),
+  ).toBe("journal_read last");
+  expect(outcome("journal_read", { ...receipt, rows: [mail], next: 50 })).toBe(
+    "journal_read more",
+  );
+  expect(outcome(append, { ...receipt, added: 0 })).toBe(
+    "journal_append unchanged",
+  );
+  expect(outcome(append, { ...receipt, added: 1 })).toBe(
+    "journal_append committed",
+  );
+  for (const invalid of [
+    undefined,
+    { error: 409 },
+    { ...receipt, added: -1 },
+    { ...receipt, added: 0, mode: mail.Subject },
+    { paired: false },
+  ])
+    expect(outcome(append, invalid)).toBe("journal_append unconfirmed");
+  expect(outcome(mail.Subject, receipt)).toBe("invalid");
 });
