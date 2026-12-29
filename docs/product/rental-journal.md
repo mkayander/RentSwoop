@@ -2,6 +2,10 @@
 
 The existing importer records each mail decision. The existing reviewer records discoveries, new evidence and the daily quality report. Both use a private append-only journal separate from Apartments, Verification Queue and the delivery ledger. The importer can record Home observations for its new listings. The reviewer owns subsequent changes and any explicitly authorized recovery. Keep one writer for each event. No new schedule, Gmail reader, bot delivery or catalog cutover is required.
 
+## Select the journal
+
+The existing mail task owns incoming alerts and the existing reviewer owns review observations. Keep both task IDs, schedules, event filters and permissions. For a paired installation use the [direct journal runbook](direct-journal.md). When a client is explicitly configured for direct operation, replace only the storage steps below with journal_status, journal_read and journal_append. Require direct mode, matching revision and complete read-back. Stop on lost access. Never fall back to writing the old journal on a client failure. All decision, privacy and filing rules remain in force.
+
 ## Bind an installation
 
 Create a private database available to both scheduled actors with an unfiltered view. Use this Notion schema.

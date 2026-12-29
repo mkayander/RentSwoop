@@ -138,6 +138,36 @@ test("missing receipts, incomplete reads, partial digests and empty cohorts do n
     planJournal({ rows: [], journalComplete: false, observations: [] }),
   ).toThrow(/Invalid/);
 });
+test("direct roles retain ownership and fail closed before filing", () => {
+  const p = {
+    ...example,
+    rentalChecks: true,
+    directJournal: true,
+    archiveProcessedMail: true,
+  };
+  const [mail, review] = templates(checkProfile(p), {});
+  expect(mail).toMatchObject({ event: p.mailFilter });
+  expect(review).toMatchObject({ time: p.schedule });
+  expect(mail.prompt).toContain("batch_modify_email");
+  expect(review.prompt).toContain("journal:quality");
+  expect(review.prompt).not.toContain("batch_modify_email");
+  for (const { prompt } of [mail, review]) {
+    expect(prompt).not.toContain("collection://");
+    expect(prompt).toContain("journal_status mode direct");
+    expect(prompt).toContain("journal_append with the expected revision");
+    expect(prompt).toContain("journal_read matching all six fields");
+    expect(prompt).toContain("keep mail in Inbox");
+  }
+  expect(() => checkProfile({ ...p, journal: "b".repeat(32) })).toThrow(
+    /source/,
+  );
+  expect(() => checkProfile({ ...p, rentalChecks: false })).toThrow(/source/);
+  expect(() => checkProfile({ ...p, mode: "base" })).toThrow(/source/);
+  expect(() =>
+    checkProfile({ ...p, directJournal: "true" as unknown as boolean }),
+  ).toThrow(/profile/);
+  expect(templates(example, {})[0].prompt).not.toContain("journal_status");
+});
 test("enabled journal retains the existing event filter, writer and reviewer", () => {
   const p = { ...example, rentalChecks: true, journal: "b".repeat(32) };
   const [mail, review] = templates(checkProfile(p), {});
