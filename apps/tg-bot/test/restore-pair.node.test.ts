@@ -43,6 +43,7 @@ test("verified segmented restore rejects crossed epochs, original as copy, stale
         seq: 0,
         audited: now,
         pending: [],
+        ranking: [],
         inventory: 0,
         reviews: 0,
         policy,

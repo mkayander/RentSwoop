@@ -66,6 +66,8 @@ export async function restorePair(
       natural(j.revision) &&
       j.revision > 0 &&
       [c.watermark, c.listings, c.reviews].every(natural) &&
+      c.listings <= 2000 &&
+      c.reviews <= 2000 &&
       (cursor === null || sha(cursor)),
   );
   const a = statSync(original, { bigint: true }),
@@ -131,6 +133,13 @@ export async function restorePair(
           natural(data.audited) &&
           data.audited <= frozenAt &&
           frozenAt - data.audited < 3600000 &&
+          Array.isArray(data.ranking) &&
+          data.ranking.length <= 256 &&
+          new Set(data.ranking).size === data.ranking.length &&
+          data.ranking.every(
+            (id: unknown) =>
+              typeof id === "string" && /^[a-f0-9]{32}$/.test(id),
+          ) &&
           Array.isArray(data.pending) &&
           data.pending.length === 0,
       );
