@@ -1,5 +1,49 @@
 # Changelog
 
+## [1.28.0](https://github.com/mkayander/RentSwoop/compare/v1.27.0...v1.28.0) (2026-12-29)
+
+
+### Features
+
+* **assistant:** forecast expiring review work and compare synthetic workloads ([#241](https://github.com/mkayander/RentSwoop/issues/241)) ([19cad73](https://github.com/mkayander/RentSwoop/commit/19cad736795c5b45cfa4eb860ed1218e4872ed6f))
+* **assistant:** reserve household review budgets before costly checks ([6093c00](https://github.com/mkayander/RentSwoop/commit/6093c0075e3bcb49dbcedd75f51af18d9dcf5232))
+* **atlas:** authorize versioned D1 enrichment with private readback ([#238](https://github.com/mkayander/RentSwoop/issues/238)) ([215daed](https://github.com/mkayander/RentSwoop/commit/215daed12567a862ae9bf4e0f722e5fcdd856610))
+* **atlas:** link driving estimates to the nearest listed gym and beach ([#248](https://github.com/mkayander/RentSwoop/issues/248)) ([0bd3a66](https://github.com/mkayander/RentSwoop/commit/0bd3a662fcb5ccb7a1512119c7ce62b821afbbae))
+* **atlas:** read private catalog snapshots for local reports and enrichment plans ([8fb0d9a](https://github.com/mkayander/RentSwoop/commit/8fb0d9a6880b79858ff7d5546567a988a68c5e8d))
+* **catalog:** host scoped private trials and confirm operator and agent receipts ([89238ab](https://github.com/mkayander/RentSwoop/commit/89238ab8512fd3cdeadbba47030ef96abb954d54))
+* **catalog:** preview and confirm scoped private operator changes ([2b6937a](https://github.com/mkayander/RentSwoop/commit/2b6937a596762784fadca11be2b55c767211370a))
+* **catalog:** preview and confirm scoped private operator changes ([32e1b42](https://github.com/mkayander/RentSwoop/commit/32e1b42edffa6e5bdccd4ebc3ca015515d8f8292))
+* **enrichment:** resolve more metropolitan addresses and report coverage gaps ([#246](https://github.com/mkayander/RentSwoop/issues/246)) ([d2f01ca](https://github.com/mkayander/RentSwoop/commit/d2f01caea451e2da35585a0d8f9edbc447b01a48))
+* **housing:** rehearse guarded Site imports and rollback comparison ([#243](https://github.com/mkayander/RentSwoop/issues/243)) ([c8db4f8](https://github.com/mkayander/RentSwoop/commit/c8db4f8b34309568ef02125371fdb718712f5cd4))
+* **journal:** reconcile independent actor evidence offline ([#242](https://github.com/mkayander/RentSwoop/issues/242)) ([bcecd13](https://github.com/mkayander/RentSwoop/commit/bcecd136b381545ba2090bd025d3321292780780))
+* **recovery:** store and restore deduplicated journal segments on opt-in ([887a435](https://github.com/mkayander/RentSwoop/commit/887a435f935ff08f1de9407322b5c1d9c43d3b87))
+* **recovery:** store and restore deduplicated journal segments on opt-in ([4e6efa1](https://github.com/mkayander/RentSwoop/commit/4e6efa1dc7328bc0ad00e81403047ca2a2a46eaf))
+* **recovery:** verify frozen journal archives and rehearse bounded retention ([ec8462e](https://github.com/mkayander/RentSwoop/commit/ec8462ede6b72f3039df2cad8c13346b13136c2f))
+* **setup:** guide private search previews and verify scheduler handoffs ([37fef84](https://github.com/mkayander/RentSwoop/commit/37fef848ddd0376cdfc771762e018973edd637b8))
+* **setup:** stage scoped scheduler changes and recover confirmed outcomes ([#237](https://github.com/mkayander/RentSwoop/issues/237)) ([f5c37e7](https://github.com/mkayander/RentSwoop/commit/f5c37e7792d3b8601c4050c321ed3e26267f5ddd))
+* **website:** package the reviewed setup preview as an optional skill ([b7dd5ab](https://github.com/mkayander/RentSwoop/commit/b7dd5abe075d3ca467e8cb6ec887522715f4d13d))
+* **website:** package the reviewed setup preview as an optional skill ([0dd6363](https://github.com/mkayander/RentSwoop/commit/0dd636362a75e872370dbc6c74131fc1029a4a9f))
+* **worker:** route isolated D1 operations and checkpoint regular scans ([c935497](https://github.com/mkayander/RentSwoop/commit/c9354977ee9073c44f3f7c704e7eadfe667c18c3))
+
+
+### Bug Fixes
+
+* **assistant:** bind review reservations to the previewed household ([dd5bc84](https://github.com/mkayander/RentSwoop/commit/dd5bc84908b0e95a01029fb44e1081503815ba83))
+* **assistant:** bind review reservations to the previewed household ([2e165b8](https://github.com/mkayander/RentSwoop/commit/2e165b8cf54a556f4cdca6ea8f4cb53d8e0cd3cf))
+* **atlas:** eliminate z-fighting on shared building walls and roofs ([#247](https://github.com/mkayander/RentSwoop/issues/247)) ([ef77e8a](https://github.com/mkayander/RentSwoop/commit/ef77e8a6e2cc5692f20c2b037f4f73474ac339e5))
+* **atlas:** reject inconsistent rating and home mappings before analysis ([be13804](https://github.com/mkayander/RentSwoop/commit/be13804106c6f6ea2d1d276b265739005ddecfac))
+* **atlas:** reject inconsistent rating and home mappings before analysis ([24d075d](https://github.com/mkayander/RentSwoop/commit/24d075d4bfe80acc7fa727e3131db5b1e44016d6))
+* **catalog:** hold on conflicting schema and storage evidence ([37f6fc3](https://github.com/mkayander/RentSwoop/commit/37f6fc33683d54f85ad9dc0038b0e454e68d3b7e))
+* **catalog:** hold on conflicting schema and storage evidence ([993a092](https://github.com/mkayander/RentSwoop/commit/993a092cd53f2d750e051eebdc28310cd3060e81))
+* **catalog:** recheck external drain and fence stale handoffs ([dffda17](https://github.com/mkayander/RentSwoop/commit/dffda17bad9109a3414ff20503cc9176c63b2c7e))
+* **handoff:** pin journal receipts through catalog transitions ([#240](https://github.com/mkayander/RentSwoop/issues/240)) ([32bc8cd](https://github.com/mkayander/RentSwoop/commit/32bc8cd269c6a4f0f0ee82a9fac7143fa0cec879))
+* **recovery:** verify retained revisions and preserve ledger row order ([693d5c0](https://github.com/mkayander/RentSwoop/commit/693d5c08f4727ea6d646f4f0dccf9a8fa80953e5))
+
+
+### Performance Improvements
+
+* **worker:** bound Promising and Availability catalog reads ([#239](https://github.com/mkayander/RentSwoop/issues/239)) ([74aacf2](https://github.com/mkayander/RentSwoop/commit/74aacf29757fe175f7bc407e2c5dad6e7b6642d1))
+
 ## [1.27.0](https://github.com/mkayander/RentSwoop/compare/v1.26.0...v1.27.0) (2026-12-29)
 
 
