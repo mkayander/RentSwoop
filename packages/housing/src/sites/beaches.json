@@ -1,0 +1,310 @@
+[
+  {
+    "name": "Platja de les Salines · Cubelles",
+    "longitude": 1.656161,
+    "latitude": 41.195206,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-001"
+  },
+  {
+    "name": "Platja de la Mota de Sant Pere · Cubelles",
+    "longitude": 1.662505,
+    "latitude": 41.19695,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-002"
+  },
+  {
+    "name": "Platja Llarga de Cubelles",
+    "longitude": 1.680115,
+    "latitude": 41.200948,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-003"
+  },
+  {
+    "name": "Platja de Sant Gervasi · Vilanova i la Geltrú",
+    "longitude": 1.711045,
+    "latitude": 41.209848,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-004"
+  },
+  {
+    "name": "Platja d'Adarró · Vilanova i la Geltrú",
+    "longitude": 1.717892,
+    "latitude": 41.211082,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-005"
+  },
+  {
+    "name": "Platja de Ribes Roges · Vilanova i la Geltrú",
+    "longitude": 1.723172,
+    "latitude": 41.211752,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-006"
+  },
+  {
+    "name": "Platja de Terramar · Sitges",
+    "longitude": 1.789277,
+    "latitude": 41.22615,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-007"
+  },
+  {
+    "name": "Platja de la Barra · Sitges",
+    "longitude": 1.792445,
+    "latitude": 41.228281,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-008"
+  },
+  {
+    "name": "Platja de l'Estanyol · Sitges",
+    "longitude": 1.799879,
+    "latitude": 41.231851,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-009"
+  },
+  {
+    "name": "Platja de la Ribera · Sitges",
+    "longitude": 1.806889,
+    "latitude": 41.234154,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-010"
+  },
+  {
+    "name": "Platja de Sant Sebastià · Sitges",
+    "longitude": 1.81444,
+    "latitude": 41.235895,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-011"
+  },
+  {
+    "name": "Platja d'Aiguadolç · Sitges",
+    "longitude": 1.827747,
+    "latitude": 41.236492,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-012"
+  },
+  {
+    "name": "Platja de Garraf · Sitges",
+    "longitude": 1.904425,
+    "latitude": 41.254312,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-013"
+  },
+  {
+    "name": "Platja de Castelldefels",
+    "longitude": 1.975763,
+    "latitude": 41.264273,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-014"
+  },
+  {
+    "name": "Platja de Gavà",
+    "longitude": 2.029919,
+    "latitude": 41.267561,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-015"
+  },
+  {
+    "name": "Platja de la Murtra · Viladecans",
+    "longitude": 2.049138,
+    "latitude": 41.271212,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-016"
+  },
+  {
+    "name": "Platja de Can Camins · El Prat de Llobregat",
+    "longitude": 2.101048,
+    "latitude": 41.285515,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-017"
+  },
+  {
+    "name": "Platja de Sant Sebastià · Barcelona",
+    "longitude": 2.189262,
+    "latitude": 41.371346,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-018"
+  },
+  {
+    "name": "Platja de Sant Miquel · Barcelona",
+    "longitude": 2.190769,
+    "latitude": 41.375525,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-019"
+  },
+  {
+    "name": "Platja de la Barceloneta · Barcelona",
+    "longitude": 2.192971,
+    "latitude": 41.379329,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-020"
+  },
+  {
+    "name": "Platja del Somorrostro · Barcelona",
+    "longitude": 2.195664,
+    "latitude": 41.383432,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-021"
+  },
+  {
+    "name": "Platja de la Nova Icària · Barcelona",
+    "longitude": 2.201733,
+    "latitude": 41.390215,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-022"
+  },
+  {
+    "name": "Platja del Bogatell · Barcelona",
+    "longitude": 2.206673,
+    "latitude": 41.393954,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-023"
+  },
+  {
+    "name": "Platja de la Mar Bella · Barcelona",
+    "longitude": 2.211793,
+    "latitude": 41.397959,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-024"
+  },
+  {
+    "name": "Platja de la Nova Mar Bella · Barcelona",
+    "longitude": 2.215114,
+    "latitude": 41.401745,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-025"
+  },
+  {
+    "name": "Platja de Llevant · Barcelona",
+    "longitude": 2.217949,
+    "latitude": 41.404399,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-026"
+  },
+  {
+    "name": "Platja de La Marina · Badalona",
+    "longitude": 2.240334,
+    "latitude": 41.431781,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-027"
+  },
+  {
+    "name": "Platja del Coco · Badalona",
+    "longitude": 2.245019,
+    "latitude": 41.438888,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-028"
+  },
+  {
+    "name": "Platja dels Pescadors · Badalona",
+    "longitude": 2.252449,
+    "latitude": 41.447975,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-029"
+  },
+  {
+    "name": "Platja del Cristall · Badalona",
+    "longitude": 2.260312,
+    "latitude": 41.45479,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-030"
+  },
+  {
+    "name": "Platja del Masnou · El Masnou",
+    "longitude": 2.301784,
+    "latitude": 41.474123,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-031"
+  },
+  {
+    "name": "Platja d'Ocata · El Masnou",
+    "longitude": 2.322211,
+    "latitude": 41.479,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-032"
+  },
+  {
+    "name": "Platja de Llevant · Premià de Mar",
+    "longitude": 2.372196,
+    "latitude": 41.491943,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-033"
+  },
+  {
+    "name": "Platja de Ponent · Vilassar de Mar",
+    "longitude": 2.382112,
+    "latitude": 41.49646,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-034"
+  },
+  {
+    "name": "Platja de Ponent · Mataró",
+    "longitude": 2.441077,
+    "latitude": 41.528989,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-035"
+  },
+  {
+    "name": "Platja del Varador · Mataró",
+    "longitude": 2.449931,
+    "latitude": 41.535142,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-036"
+  },
+  {
+    "name": "Platja del Callao · Mataró",
+    "longitude": 2.455555,
+    "latitude": 41.539001,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-037"
+  },
+  {
+    "name": "Platja de Sant Simó · Mataró",
+    "longitude": 2.460982,
+    "latitude": 41.542376,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-038"
+  },
+  {
+    "name": "Platja dels Tres Micos · Caldes d'Estrac",
+    "longitude": 2.524324,
+    "latitude": 41.566518,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-039"
+  },
+  {
+    "name": "Platja de la Musclera · Arenys de Mar",
+    "longitude": 2.533551,
+    "latitude": 41.570778,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-040"
+  },
+  {
+    "name": "Platja de la Picòrdia · Arenys de Mar",
+    "longitude": 2.539768,
+    "latitude": 41.573399,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-041"
+  },
+  {
+    "name": "Platja de les Roques Blanques · Sant Pol de Mar",
+    "longitude": 2.597156,
+    "latitude": 41.591353,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-042"
+  },
+  {
+    "name": "Platja de la Murtra · Sant Pol de Mar",
+    "longitude": 2.608585,
+    "latitude": 41.59518,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-043"
+  },
+  {
+    "name": "Platja de les Barques · Sant Pol de Mar",
+    "longitude": 2.624369,
+    "latitude": 41.600739,
+    "source": "ACA 2026 Excel·lent · © OpenStreetMap contributors 2026-12-28",
+    "id": "beach-044"
+  }
+]

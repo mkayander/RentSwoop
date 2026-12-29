@@ -212,14 +212,18 @@ def estimates(request, graph):
     points, local, matrix = graph
     origins = request["origins"]
     beaches = request["beaches"]
-    if not isinstance(origins, list) or not isinstance(beaches, list) or max(len(origins), len(beaches)) > 2000:
+    gyms = request.get("gyms", [])
+    if any(not isinstance(items, list) or len(items) > 2000 for items in (origins, beaches, gyms)):
         raise ValueError("Invalid batch")
     indices = np.flatnonzero(local)
     tree = cKDTree(points[indices] * SCALE)
 
+    def valid_point(point):
+        return (isinstance(point, list) and len(point) == 2 and all(map(valid_number, point))
+                and in_bounds(*point))
+
     def snap(point):
-        if (not isinstance(point, list) or len(point) != 2 or not all(map(valid_number, point))
-                or not in_bounds(*point)):
+        if not valid_point(point):
             return None
         dist, index = tree.query(np.array(point) * SCALE, distance_upper_bound=MAX_SNAP)
         if not math.isfinite(dist):
@@ -229,22 +233,31 @@ def estimates(request, graph):
     starts = [snap([origin.get("lon"), origin.get("lat")]) for origin in origins]
     results = [{} for _ in origins]
     reverse = matrix.transpose().tocsr()
-    groups = {}
-    if request.get("nearest"):
-        if not beaches or any(len(b) != 2 or not all(map(valid_number,b)) or not in_bounds(*b) for b in beaches):
-            raise ValueError("Invalid beaches")
-        # Haversine to the listed bathing point, before road snapping.
-        lon, lat = np.radians(beaches).T
+
+    def nearest_groups(sites, field, precision):
+        if not sites or not all(map(valid_point, sites)):
+            raise ValueError("Invalid destinations")
+        # Choose the public point before snapping. If it cannot be routed,
+        # retain its identity without substituting a farther facility's time.
+        groups = {}
+        lon, lat = np.radians(sites).T
         for i, origin in enumerate(origins):
             x, y = np.radians([origin["lon"], origin["lat"]])
             h = np.sin((lat-y)/2)**2 + np.cos(y)*np.cos(lat)*np.sin((lon-x)/2)**2
             j = int(h.argmin())
-            results[i]["nearest"] = dict(index=j, km=round(12742*math.asin(math.sqrt(h[j])), 1))
+            km = 12742 * math.asin(math.sqrt(h[j]))
+            results[i][field] = dict(index=j, km=round(km, precision))
             groups.setdefault(j, []).append(i)
+        return groups
+
+    groups = nearest_groups(beaches, "nearest", 1) if request.get("nearest") else {}
     jobs = [("office", [request["office"]], range(len(starts)))]
     if not groups or request.get("compare"):
         jobs.append(("fastest" if groups else "beach", beaches, range(len(starts))))
     jobs.extend(("beach", [beaches[j]], members) for j, members in groups.items())
+    if gyms:
+        for j, members in nearest_groups(gyms, "nearestGym", 2).items():
+            jobs.append(("gym", [gyms[j]], members))
     for name, candidates, members in jobs:
         destinations = {}
         for candidate in candidates:

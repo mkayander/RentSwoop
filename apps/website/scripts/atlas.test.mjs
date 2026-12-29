@@ -10,12 +10,14 @@ import {
   projectHome,
   reach,
   scenario,
+  trip,
+  preferenceScore,
 } from "../atlas/model.mjs";
 const relaxed = places.map((d) => ({ ...d, time: 20 }));
 await test("15 to 20 minutes, additions, undo, relocation and other binding restrictions", () => {
-  assert.equal(scenario(homes, places, places).within.length, 1);
+  assert.equal(scenario(homes, places, places).within.length, 3);
   const result = scenario(homes, places, relaxed);
-  assert.equal(result.within.length, 5);
+  assert.equal(result.within.length, 7);
   assert.deepEqual(
     result.gained.map((h) => h.name),
     [
@@ -30,7 +32,7 @@ await test("15 to 20 minutes, additions, undo, relocation and other binding rest
     scenario(
       homes,
       places,
-      relaxed.map((d) => ({ ...d, x: 8000 })),
+      relaxed.map((d) => ({ ...d, x: 8000, z: 0 })),
     ).within.length,
     0,
   );
@@ -354,6 +356,69 @@ await test("each demo home selects a real named beach until its destination is m
     z: 321,
   };
   assert.equal(destination(homes[1], custom), custom);
+});
+
+await test("demo gyms follow the selected home, including relocation and reset", () => {
+  const gym = places[2];
+  assert.equal(
+    destination(homes[0], gym).detail,
+    "Eurofitness Estació del Nord",
+  );
+  assert.equal(destination(homes[1], gym).detail, "énergie Fitness Poblenou");
+  const fixed = {
+    ...gym,
+    nearest: false,
+    detail: "Custom point",
+    x: 8000,
+    z: 1000,
+  };
+  assert.equal(destination(homes[1], fixed), fixed);
+  assert.equal(reach(homes[1], [fixed]).status, "outside");
+  assert.equal(
+    destination(homes[1], baseline(true)[2]).detail,
+    "énergie Fitness Poblenou",
+  );
+  assert.equal(reach(homes[1], [gym]).status, "within");
+});
+
+await test("private destinations use only bound places and never expose work coordinates", () => {
+  const [work, beach, gym] = baseline(false);
+  const legacy = { ...homes[0], trips: { gym: null, beach: null, work: null } };
+  for (const d of [work, beach, gym, ...places]) {
+    assert.equal(destination(legacy, d).x, undefined);
+    assert.equal(destination(legacy, d).detail, undefined);
+    assert.equal(trip(legacy, d), null);
+  }
+  const t = {
+    kind: "estimate",
+    low: 5,
+    high: 11,
+    place: { name: "Imported site", latitude: 41.395, longitude: 2.19 },
+  };
+  const h = { ...legacy, trips: { work: t, beach: t, gym: t } };
+  assert.equal(destination(h, work).detail, t.place.name);
+  assert.equal(destination(h, work).x, undefined);
+  for (const d of [gym, beach]) {
+    const target = destination(h, d);
+    assert.equal(target.detail, t.place.name);
+    assert.equal(target.x, 0);
+    assert.equal(target.z, 0);
+    assert.equal(trip(h, { ...d, mode: 2 }), t);
+    assert.equal(trip(h, { ...d, mode: 1 }), null);
+  }
+  const drive = { ...gym, mode: 2 };
+  assert.equal(
+    trip({ trips: { gym: { ...t, place: undefined } } }, drive),
+    null,
+  );
+  assert.equal(trip({ trips: { gym: { ...t, kind: "stored" } } }, drive), null);
+  assert.equal(preferenceScore(h, [gym]), 1);
+  assert.equal(preferenceScore(legacy, [gym]), 0);
+  assert.equal(reach(legacy, [gym]).status, "within");
+  assert.equal(
+    reach(legacy, [{ ...gym, priority: "required" }]).status,
+    "unknown",
+  );
 });
 
 import { buildingFaces } from "./atlas-buildings.mjs";

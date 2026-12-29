@@ -48,7 +48,6 @@ import {
   filterHomes,
   initial,
   km,
-  minutes,
   money,
   trip,
   reach,
@@ -272,6 +271,20 @@ function App({ catalog, controls }) {
         );
   const targets = dest.map((d) => destination(current, d));
   const lines = demo ? [] : projections(current, dest);
+  const mapped = (d) =>
+    demo ||
+    (current?.placed &&
+      Number.isFinite(d.x) &&
+      Number.isFinite(d.z) &&
+      Math.max(Math.abs(d.x), Math.abs(d.z)) < 4600);
+  const regionSites = targets.filter(
+    (d) =>
+      d.enabled &&
+      !d.personal &&
+      Number.isFinite(d.x) &&
+      Number.isFinite(d.z) &&
+      d.key !== "work",
+  );
   snapshot.current = {
     rail,
     subway,
@@ -279,7 +292,7 @@ function App({ catalog, controls }) {
     areas,
     night,
     chosen,
-    dest: demo && current ? targets : [],
+    dest: current ? targets.map((d) => (mapped(d) ? d : null)) : [],
     moving,
     zone: demo && zone,
     homes,
@@ -457,25 +470,23 @@ function App({ catalog, controls }) {
               <span className="symbol">
                 <Icon />
               </span>
-              <b
-                title={
-                  d.key === "beach"
+              <span className="journey-place">
+                <b title={targets[i].detail}>
+                  {targets[i].detail && (d.key === "gym" || d.key === "beach")
+                    ? targets[i].detail
+                    : d.name}
+                </b>
+                <span className="distance">
+                  {d.enabled
                     ? demo
-                      ? targets[i].detail
-                      : h.beachName
-                    : undefined
-                }
-              >
-                {d.name}
-              </b>
-              <span className="distance">
-                {d.enabled
-                  ? demo
-                    ? km(h, destination(h, d))
-                    : lines.some((line) => line.key === d.key)
-                      ? "Car path"
-                      : trip(h, d)?.kind
-                  : "Off"}
+                      ? km(h, destination(h, d))
+                      : trip(h, d)?.place?.km != null
+                        ? trip(h, d).place.km + " km · drive"
+                        : lines.some((line) => line.key === d.key)
+                          ? "Car path"
+                          : trip(h, d)?.kind
+                    : "Off"}
+                </span>
               </span>
               <strong>{duration(trip(h, d))}</strong>
             </button>
@@ -583,6 +594,7 @@ function App({ catalog, controls }) {
               current={current}
               homes={filtered}
               lines={lines}
+              sites={regionSites}
               choose={select}
               details={() => open("Home details")}
               cluster={(members) => {
@@ -726,14 +738,14 @@ function App({ catalog, controls }) {
               </button>
             );
           })}
-          {demo &&
-            current &&
-            dest.map((d, i) => {
+          {current &&
+            targets.map((d, i) => {
               const Icon = icons[i] ?? MapPin;
-              return hidden.includes(i) ? null : (
+              return hidden.includes(i) || !mapped(d) ? null : (
                 <button
                   key={i}
                   style={{ "--tone": d.color }}
+                  title={d.detail}
                   className={"label poi poi" + i}
                   onClick={() => open("Your places")}
                 >
@@ -741,8 +753,8 @@ function App({ catalog, controls }) {
                     <Icon />
                   </span>
                   <div>
-                    {d.name}
-                    <b>~{minutes(current, targets[i], d.mode)} min</b>
+                    {d.key === "gym" || d.key === "beach" ? d.detail : d.name}
+                    <b>{duration(trip(current, d))}</b>
                   </div>
                 </button>
               );
@@ -1119,8 +1131,8 @@ function App({ catalog, controls }) {
             <>
               <p>
                 {demo
-                  ? "Each home uses its nearest listed beach. The circle follows the selected home. Move the beach marker for a shared destination. Arcs and radii are illustrative."
-                  : "Work, beach and gym use imported trips only. Turn these off to explore personal places alone."}{" "}
+                  ? "Each home uses its nearest listed beach and gym. Circles follow the selected home. Move a marker to use one destination for all homes. Arcs and radii are illustrative."
+                  : "Private trips use imported evidence. Gym is preferred by default. Switch to Required to filter by the upper travel estimate."}{" "}
                 A disabled place does not constrain results. Changes stay in
                 this tab.
               </p>
@@ -1135,7 +1147,7 @@ function App({ catalog, controls }) {
                     <div>
                       <b>{d.name}</b>
                       <small>
-                        {demo ? targets[i].detail : "From catalog"} ·{" "}
+                        {targets[i].detail ?? "From catalog"} ·{" "}
                         {d.enabled ? "On" : "Off"}
                       </small>
                       <select
@@ -1338,14 +1350,16 @@ function App({ catalog, controls }) {
               {trips(current)}
               {demo ? (
                 <p>
-                  {targets[1].detail} · {km(current, targets[1])} straight line.
+                  {targets[1].detail} · {km(current, targets[1])} straight line.{" "}
+                  {targets[2].detail} · {km(current, targets[2])} straight line.{" "}
                   Fictional home. Times are rough estimates. Availability is
                   unknown.
                 </p>
               ) : (
-                dest.map((d) => (
+                dest.map((d, i) => (
                   <p key={d.key}>
                     {d.name}
+                    {targets[i]?.detail ? " · " + targets[i].detail : ""}
                     {d.personal ? " · " + d.mode : ""} ·{" "}
                     {d.enabled ? (d.priority ?? "required") : "off"} ·{" "}
                     {trip(current, d)?.kind ?? "unknown"} ·{" "}
@@ -1419,6 +1433,9 @@ function App({ catalog, controls }) {
                             <Icon aria-label={d.name} />
                             <em>{d.name}</em> {duration(t)}
                             {best ? " ✓" : ""}
+                            {destination(h, d).detail && (
+                              <small>{destination(h, d).detail}</small>
+                            )}
                           </span>
                         );
                       })}
@@ -1470,8 +1487,10 @@ function App({ catalog, controls }) {
                 simplified and landmarks exaggerated.
               </p>
               <p>
-                Regional boundaries and Metro data © OpenStreetMap contributors.
-                Track depth is illustrative. Lines show geography only.
+                Gyms, beaches, regional boundaries and Metro data ©
+                OpenStreetMap contributors. Club membership or fees may apply.
+                Check current access. Track depth is illustrative. Lines show
+                geography only.
               </p>
               {!demo && (
                 <p>

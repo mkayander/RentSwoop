@@ -10,6 +10,7 @@
     "./evidence": "./src/evidence.ts",
     "./daily": "./src/daily.ts",
     "./ranking": "./src/ranking.ts",
+    "./sites": "./src/sites.ts",
     "./atlas": "./src/atlas.ts",
     "./location": "./src/location.ts",
     "./scenario": "./src/scenario.ts",

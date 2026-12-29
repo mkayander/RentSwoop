@@ -54,9 +54,9 @@ The [policy](lighthouserc.cjs) requires full accessibility, SEO and best practic
 
 The home page uses a CSS preview. Choose **Try Barcelona demo** on the built site to open `/atlas/`. The public build contains nine fictional homes and ignores private launch parameters. The catalog renders before the optional 3D module and city geometry. Astro development mode does not build this standalone page. Use the build and preview commands above.
 
-1. Open **Travel zones**. At 15 minutes by bike, Marina loft fits all three limits. Choose **Try 20 min by bike**, then open the five matching homes. Balcony on Girona, Mercat studio, Seafront flat and Provença penthouse have joined the list.
+1. Open **Travel zones**. Each demo home uses its nearest listed [gym and bathing beach](../../docs/product/sites.md) by great-circle distance. At 15 minutes by bike, Marina loft, Rambla apartment and Garden duplex fit all three limits. Choose **Try 20 min by bike**, then open the seven matching homes. Balcony on Girona, Mercat studio, Seafront flat and Provença penthouse have joined the list.
 2. Choose **Compare two** to see Marina loft against a new option. A trailing + marks a cost floor. Check the limiting journey and missing fees before choosing a home. Select a different comparison from the dropdown or open the setup guide.
-3. **Edit places** changes each journey independently. Disable a destination to drop that constraint, or move a demo destination on the map. **Undo** restores the baseline. The arrows switch homes, the homes count opens a keyboard-accessible list, and Escape closes a sheet. The Barcelona menu jumps to the landmarks. The compass faces north, 2D flattens the view, and the brand resets the camera.
+3. **Edit places** changes each journey independently. Disable a destination to drop that constraint, or move a demo destination on the map to set one shared point for every home. **Undo** restores the baseline. The arrows switch homes, the homes count opens a keyboard-accessible list, and Escape closes a sheet. The Barcelona menu jumps to the landmarks. The compass faces north, 2D flattens the view, and the brand resets the camera.
 
 ### Static, private viewer
 
@@ -70,7 +70,7 @@ python3 -m http.server 4181 --bind 127.0.0.1 --directory apps/website/dist-priva
 
 Open [the viewer](http://127.0.0.1:4181/atlas/) in a modern browser. Choose **Open local snapshot** and select a validated [Atlas export](../../docs/product/atlas.md) up to 4 MiB. Keep exports outside the web root and out of version control. They can identify your homes. The file stays in browser memory. A replacement keeps the selection and favorites by stable key. **Catalog → Clear private catalog** discards the session. A reload also clears local state. Use the separate authenticated server for connected use. Never publish its data or mount it on the public demo origin.
 
-The viewer never geocodes or requests routes. A stored journey is evaluated at its measured duration. An estimate qualifies only if the upper bound fits. Spanning the limit is borderline. Unsupported modes and missing evidence remain unknown. Gym starts disabled for imports. A travel match cannot clear a hold or change alert rules. Area halos use recognized neighborhood names only. Unknown and out-of-bounds locations remain in the list. Dense markers open a list of nearby homes.
+The viewer never geocodes or requests routes. A stored journey is evaluated at its measured duration. An estimate qualifies only if the upper bound fits. Spanning the limit is borderline. Unsupported modes and missing evidence remain unknown. Gym starts as a preference. A qualifying trip helps rank the home without excluding homes with an unknown or longer trip. Choose **Required** to enforce the time limit. A private destination appears only when the trip supplies it. Only a destination-linked driving estimate supports switching from **Imported** to **Drive**. A travel match cannot clear a hold or change alert rules. Area halos use recognized neighborhood names only. Unknown and out-of-bounds locations remain in the list. Dense markers open a list of nearby homes.
 
 ### Geography and diagnostics
 

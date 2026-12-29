@@ -1,0 +1,602 @@
+[
+  {
+    "name": "Anytime Fitness Badalona",
+    "longitude": 2.241426,
+    "latitude": 41.448517,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13291538401",
+    "category": "club",
+    "id": "gym-001"
+  },
+  {
+    "name": "Anytime Fitness Rocafort",
+    "longitude": 2.153791,
+    "latitude": 41.378169,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/5540079455",
+    "category": "club",
+    "id": "gym-002"
+  },
+  {
+    "name": "Anytime Fitness Montnegre",
+    "longitude": 2.138124,
+    "latitude": 41.386567,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/12798485901",
+    "category": "club",
+    "id": "gym-003"
+  },
+  {
+    "name": "Anytime Fitness Poblenou",
+    "longitude": 2.197935,
+    "latitude": 41.401659,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/7556742596",
+    "category": "club",
+    "id": "gym-004"
+  },
+  {
+    "name": "Anytime Fitness Rubí",
+    "longitude": 2.036574,
+    "latitude": 41.495188,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/14334200808",
+    "category": "club",
+    "id": "gym-005"
+  },
+  {
+    "name": "Anytime Fitness Sarrià",
+    "longitude": 2.120133,
+    "latitude": 41.395889,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/11028063359",
+    "category": "club",
+    "id": "gym-006"
+  },
+  {
+    "name": "Anytime Fitness Vilanova",
+    "longitude": 1.71461,
+    "latitude": 41.222016,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/10992828651",
+    "category": "club",
+    "id": "gym-007"
+  },
+  {
+    "name": "BDiR Granados",
+    "longitude": 2.157923,
+    "latitude": 41.390484,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/11420433569",
+    "category": "club",
+    "id": "gym-008"
+  },
+  {
+    "name": "BDiR Lesseps",
+    "longitude": 2.151668,
+    "latitude": 41.407945,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/11420471869",
+    "category": "club",
+    "id": "gym-009"
+  },
+  {
+    "name": "Basic-Fit Badalona",
+    "longitude": 2.243767,
+    "latitude": 41.459186,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13685417502",
+    "category": "club",
+    "id": "gym-010"
+  },
+  {
+    "name": "Basic-Fit Santa Coloma",
+    "longitude": 2.205118,
+    "latitude": 41.454219,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13986868901",
+    "category": "club",
+    "id": "gym-011"
+  },
+  {
+    "name": "CEM Besòs",
+    "longitude": 2.215694,
+    "latitude": 41.421966,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/208376483",
+    "category": "municipal",
+    "id": "gym-012"
+  },
+  {
+    "name": "CEM Can Ricart",
+    "longitude": 2.17039,
+    "latitude": 41.377012,
+    "source": "© OpenStreetMap contributors 2026-12-28 · relation/10809119",
+    "category": "municipal",
+    "id": "gym-013"
+  },
+  {
+    "name": "CEM Colom",
+    "longitude": 2.176293,
+    "latitude": 41.377973,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/11390081669",
+    "category": "municipal",
+    "id": "gym-014"
+  },
+  {
+    "name": "CEM Horta",
+    "longitude": 2.160745,
+    "latitude": 41.433942,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/264970175",
+    "category": "municipal",
+    "id": "gym-015"
+  },
+  {
+    "name": "CEM Júpiter",
+    "longitude": 2.202532,
+    "latitude": 41.417504,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/296733320",
+    "category": "municipal",
+    "id": "gym-016"
+  },
+  {
+    "name": "CEM La Verneda",
+    "longitude": 2.204727,
+    "latitude": 41.424996,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/277050351",
+    "category": "municipal",
+    "id": "gym-017"
+  },
+  {
+    "name": "CEM Les Corts",
+    "longitude": 2.134652,
+    "latitude": 41.385396,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/550006777",
+    "category": "municipal",
+    "id": "gym-018"
+  },
+  {
+    "name": "CEM Nova Icària",
+    "longitude": 2.197697,
+    "latitude": 41.392194,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/2084830359",
+    "category": "municipal",
+    "id": "gym-019"
+  },
+  {
+    "name": "CEM Parc de la Ciutadella",
+    "longitude": 2.186576,
+    "latitude": 41.385613,
+    "source": "© OpenStreetMap contributors 2026-12-28 · relation/21823276",
+    "category": "municipal",
+    "id": "gym-020"
+  },
+  {
+    "name": "CEM Putxet",
+    "longitude": 2.141488,
+    "latitude": 41.409541,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/449189701",
+    "category": "municipal",
+    "id": "gym-021"
+  },
+  {
+    "name": "Claror Can Caralleu",
+    "longitude": 2.11035,
+    "latitude": 41.401207,
+    "source": "© OpenStreetMap contributors 2026-12-28 · relation/22783354",
+    "category": "club",
+    "id": "gym-022"
+  },
+  {
+    "name": "Claror Marítim",
+    "longitude": 2.195279,
+    "latitude": 41.384663,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/11350821952",
+    "category": "club",
+    "id": "gym-023"
+  },
+  {
+    "name": "Claror Sagrada Família",
+    "longitude": 2.171074,
+    "latitude": 41.404508,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/11298093443",
+    "category": "club",
+    "id": "gym-024"
+  },
+  {
+    "name": "DiR Avinguda Madrid",
+    "longitude": 2.131584,
+    "latitude": 41.380362,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/11429184970",
+    "category": "club",
+    "id": "gym-025"
+  },
+  {
+    "name": "DiR Castillejos",
+    "longitude": 2.170818,
+    "latitude": 41.412422,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/7566602600",
+    "category": "club",
+    "id": "gym-026"
+  },
+  {
+    "name": "DiR Claret",
+    "longitude": 2.168032,
+    "latitude": 41.406323,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/4727186396",
+    "category": "club",
+    "id": "gym-027"
+  },
+  {
+    "name": "DiR Club Hispà",
+    "longitude": 2.148692,
+    "latitude": 41.430799,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/6938917585",
+    "category": "club",
+    "id": "gym-028"
+  },
+  {
+    "name": "DiR Diagonal",
+    "longitude": 2.136652,
+    "latitude": 41.393556,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/685129062",
+    "category": "club",
+    "id": "gym-029"
+  },
+  {
+    "name": "DiR Gràcia",
+    "longitude": 2.156395,
+    "latitude": 41.398941,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/6254615286",
+    "category": "club",
+    "id": "gym-030"
+  },
+  {
+    "name": "DiR Maragall",
+    "longitude": 2.181802,
+    "latitude": 41.416637,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/3913299575",
+    "category": "club",
+    "id": "gym-031"
+  },
+  {
+    "name": "DiR Paradise Mataró",
+    "longitude": 2.432216,
+    "latitude": 41.528266,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/202868185",
+    "category": "club",
+    "id": "gym-032"
+  },
+  {
+    "name": "DiR Tarragona",
+    "longitude": 2.144078,
+    "latitude": 41.380261,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/3151370240",
+    "category": "club",
+    "id": "gym-033"
+  },
+  {
+    "name": "DiR Tres Torres",
+    "longitude": 2.130968,
+    "latitude": 41.399916,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/169824970",
+    "category": "club",
+    "id": "gym-034"
+  },
+  {
+    "name": "DiR Tuset",
+    "longitude": 2.1502,
+    "latitude": 41.395542,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/8685951184",
+    "category": "club",
+    "id": "gym-035"
+  },
+  {
+    "name": "Eurofitness Can Dragó",
+    "longitude": 2.183,
+    "latitude": 41.435953,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/430845794",
+    "category": "club",
+    "id": "gym-036"
+  },
+  {
+    "name": "Eurofitness Estació del Nord",
+    "longitude": 2.182879,
+    "latitude": 41.393991,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/1590483669",
+    "category": "club",
+    "id": "gym-037"
+  },
+  {
+    "name": "Eurofitness Sant Cugat",
+    "longitude": 2.084254,
+    "latitude": 41.470249,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/125249111",
+    "category": "club",
+    "id": "gym-038"
+  },
+  {
+    "name": "Eurofitness Sant Miquel",
+    "longitude": 2.153703,
+    "latitude": 41.391259,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/9487541917",
+    "category": "club",
+    "id": "gym-039"
+  },
+  {
+    "name": "Fitness Park Balmes",
+    "longitude": 2.153443,
+    "latitude": 41.396456,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/6973799527",
+    "category": "club",
+    "id": "gym-040"
+  },
+  {
+    "name": "Fitness Park Berlín",
+    "longitude": 2.140183,
+    "latitude": 41.383643,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/1694665464",
+    "category": "club",
+    "id": "gym-041"
+  },
+  {
+    "name": "Fitness Park Casanova",
+    "longitude": 2.150637,
+    "latitude": 41.391369,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/9801974817",
+    "category": "club",
+    "id": "gym-042"
+  },
+  {
+    "name": "Fitness Park Diagonal Mar",
+    "longitude": 2.217421,
+    "latitude": 41.410448,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/14041971501",
+    "category": "club",
+    "id": "gym-043"
+  },
+  {
+    "name": "Fitness Park Independència",
+    "longitude": 2.18196,
+    "latitude": 41.409114,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/14041953601",
+    "category": "club",
+    "id": "gym-044"
+  },
+  {
+    "name": "Fitness Park La Maquinista",
+    "longitude": 2.197567,
+    "latitude": 41.441868,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13821083102",
+    "category": "club",
+    "id": "gym-045"
+  },
+  {
+    "name": "Fitness Park L’Illa Diagonal",
+    "longitude": 2.136592,
+    "latitude": 41.389841,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13295533665",
+    "category": "club",
+    "id": "gym-046"
+  },
+  {
+    "name": "Fitness Park Rosselló",
+    "longitude": 2.165954,
+    "latitude": 41.399651,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/14042019201",
+    "category": "club",
+    "id": "gym-047"
+  },
+  {
+    "name": "Fitness Park Sant Boi",
+    "longitude": 2.047111,
+    "latitude": 41.327798,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/124215558",
+    "category": "club",
+    "id": "gym-048"
+  },
+  {
+    "name": "Fitness Park Vilanova Parc",
+    "longitude": 1.726987,
+    "latitude": 41.237893,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/1119475359",
+    "category": "club",
+    "id": "gym-049"
+  },
+  {
+    "name": "Fitness19 Castelldefels",
+    "longitude": 1.986203,
+    "latitude": 41.285277,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13994264735",
+    "category": "club",
+    "id": "gym-050"
+  },
+  {
+    "name": "Green Fit Sant Boi",
+    "longitude": 2.036717,
+    "latitude": 41.345561,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13968801436",
+    "category": "club",
+    "id": "gym-051"
+  },
+  {
+    "name": "Holmes Place Urquinaona",
+    "longitude": 2.173965,
+    "latitude": 41.390244,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/6335944788",
+    "category": "club",
+    "id": "gym-052"
+  },
+  {
+    "name": "Metropolitan Badalona",
+    "longitude": 2.248461,
+    "latitude": 41.450143,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/4818510474",
+    "category": "club",
+    "id": "gym-053"
+  },
+  {
+    "name": "Metropolitan Balmes",
+    "longitude": 2.150987,
+    "latitude": 41.398432,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/8642913542",
+    "category": "club",
+    "id": "gym-054"
+  },
+  {
+    "name": "Metropolitan Galileu",
+    "longitude": 2.133445,
+    "latitude": 41.3816,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/5610556596",
+    "category": "club",
+    "id": "gym-055"
+  },
+  {
+    "name": "Metropolitan Gran Via",
+    "longitude": 2.109263,
+    "latitude": 41.346344,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/5860873511",
+    "category": "club",
+    "id": "gym-056"
+  },
+  {
+    "name": "Metropolitan Sagrada Familia",
+    "longitude": 2.171188,
+    "latitude": 41.401808,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/5073033321",
+    "category": "club",
+    "id": "gym-057"
+  },
+  {
+    "name": "Parc Esportiu Garraf",
+    "longitude": 1.732386,
+    "latitude": 41.231073,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/4264650701",
+    "category": "club",
+    "id": "gym-058"
+  },
+  {
+    "name": "Planet Fitness Via Sabadell",
+    "longitude": 2.107486,
+    "latitude": 41.512415,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/14166622619",
+    "category": "club",
+    "id": "gym-059"
+  },
+  {
+    "name": "VivaGym Arc de Triomf",
+    "longitude": 2.175958,
+    "latitude": 41.390998,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13801117102",
+    "category": "club",
+    "id": "gym-060"
+  },
+  {
+    "name": "VivaGym Av. Roma",
+    "longitude": 2.145625,
+    "latitude": 41.381113,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/2091604715",
+    "category": "club",
+    "id": "gym-061"
+  },
+  {
+    "name": "VivaGym Berlín",
+    "longitude": 2.141308,
+    "latitude": 41.384389,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/9853715317",
+    "category": "club",
+    "id": "gym-062"
+  },
+  {
+    "name": "VivaGym Diagonal",
+    "longitude": 2.168134,
+    "latitude": 41.397906,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13242897995",
+    "category": "club",
+    "id": "gym-063"
+  },
+  {
+    "name": "VivaGym Entença",
+    "longitude": 2.147329,
+    "latitude": 41.381989,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/1374636401",
+    "category": "club",
+    "id": "gym-064"
+  },
+  {
+    "name": "VivaGym Finestrelles",
+    "longitude": 2.097201,
+    "latitude": 41.377059,
+    "source": "© OpenStreetMap contributors 2026-12-28 · way/1262015823",
+    "category": "club",
+    "id": "gym-065"
+  },
+  {
+    "name": "VivaGym Glòries",
+    "longitude": 2.191343,
+    "latitude": 41.404675,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/11013858009",
+    "category": "club",
+    "id": "gym-066"
+  },
+  {
+    "name": "VivaGym Gran Via",
+    "longitude": 2.124046,
+    "latitude": 41.358356,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/6381500831",
+    "category": "club",
+    "id": "gym-067"
+  },
+  {
+    "name": "VivaGym Londres",
+    "longitude": 2.14886,
+    "latitude": 41.392177,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/9801815120",
+    "category": "club",
+    "id": "gym-068"
+  },
+  {
+    "name": "VivaGym Magoria",
+    "longitude": 2.136482,
+    "latitude": 41.36705,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/7023927929",
+    "category": "club",
+    "id": "gym-069"
+  },
+  {
+    "name": "VivaGym Sagrada Familia",
+    "longitude": 2.180944,
+    "latitude": 41.407413,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/2194567285",
+    "category": "club",
+    "id": "gym-070"
+  },
+  {
+    "name": "VivaGym Sant Antoni",
+    "longitude": 2.162042,
+    "latitude": 41.378631,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/10572779209",
+    "category": "club",
+    "id": "gym-071"
+  },
+  {
+    "name": "VivaGym Sant Feliu",
+    "longitude": 2.040095,
+    "latitude": 41.387675,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/6135302099",
+    "category": "club",
+    "id": "gym-072"
+  },
+  {
+    "name": "VivaGym Universitat",
+    "longitude": 2.162696,
+    "latitude": 41.384882,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/13160199901",
+    "category": "club",
+    "id": "gym-073"
+  },
+  {
+    "name": "VivaGym Vía Augusta",
+    "longitude": 2.154537,
+    "latitude": 41.396952,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/9731878177",
+    "category": "club",
+    "id": "gym-074"
+  },
+  {
+    "name": "énergie Fitness Poblenou",
+    "longitude": 2.208112,
+    "latitude": 41.401602,
+    "source": "© OpenStreetMap contributors 2026-12-28 · node/14030467957",
+    "category": "club",
+    "id": "gym-075"
+  }
+]

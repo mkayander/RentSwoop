@@ -15,10 +15,6 @@ trap 'report failed' ERR
 report running
 
 bash apps/tg-bot/scripts/refresh-roads.sh >/dev/null 2>&1
-geo="$dir/geo"
-if [[ ! -s "$geo/bathing.json" || "$geo/catalonia.osm.pbf" -nt "$geo/bathing.json" ]]; then
-  "$geo/road-env/bin/python" -B apps/tg-bot/scripts/bathing.py "$geo" >/dev/null 2>&1
-fi
 cd apps/tg-bot
 result=$(node scripts/enrich.ts --live --apply)
 report "current $result"

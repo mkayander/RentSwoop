@@ -4,6 +4,8 @@ RentSwoop pairs the [Catalan Water Agency (ACA) annual bathing report for 2026](
 
 The 28 December 2026 extract produced 44 destinations from Cubelles to Sant Pol de Mar. This is a conservative subset of the coast. Annual classification cannot confirm today's water quality, closures, beach flags, public access or wheelchair accessibility. Check [PlatgesCat](https://platgescat.aca.gencat.cat/platgescat/) and local notices before visiting.
 
+The [shared catalog](sites.md) ships in Git. The steps below produce a candidate for a reviewed update. They are optional for ordinary enrichment.
+
 ## Rebuild
 
 Prepare the [local road environment and graph](roads.md) first. After refreshing the road data, run these commands from the repository root.

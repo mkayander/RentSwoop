@@ -1,9 +1,10 @@
-import { rental } from "./enrichment.ts";
+import { rental, type Site } from "./enrichment.ts";
 import { monthlyCost } from "./index.ts";
 import { listingOrigin } from "./location.ts";
 import { shortlist, decisionAction, type Ranked } from "./ranking.ts";
 
 export type Trip = {
+  place?: Site | { name: string; source: string };
   low: number;
   high: number;
   kind: "stored" | "estimate";
@@ -141,9 +142,36 @@ export function parseAtlas(value: unknown, now = Date.now()): AtlasSnapshot {
       );
     else check(item.lat === null && item.lon === null);
     fields(item.trips, "work beach gym");
-    for (const trip of Object.values(item.trips)) {
+    for (const [key, trip] of Object.entries(item.trips)) {
       if (trip === null) continue;
-      fields(trip, "low high kind at");
+      const hasPlace = typeof trip === "object" && Object.hasOwn(trip, "place");
+      fields(trip, hasPlace ? "low high kind at place" : "low high kind at");
+      if (hasPlace) {
+        const site = trip.place;
+        fields(
+          site,
+          key === "work"
+            ? "name source"
+            : "id name source latitude longitude km",
+        );
+        check(
+          trip.kind === "estimate" && clean(site.name) && clean(site.source),
+        );
+        if (key !== "work")
+          check(
+            typeof site.id === "string" &&
+              new RegExp("^" + key + "-[0-9]+$").test(site.id) &&
+              typeof site.latitude === "number" &&
+              site.latitude >= 41.15 &&
+              site.latitude <= 41.78 &&
+              typeof site.longitude === "number" &&
+              site.longitude >= 1.65 &&
+              site.longitude <= 2.65 &&
+              typeof site.km === "number" &&
+              site.km >= 0 &&
+              site.km <= 200,
+          );
+      }
       check(
         typeof trip.low === "number" &&
           typeof trip.high === "number" &&
@@ -201,7 +229,8 @@ export function projectAtlas(
   )
     throw Error("Ambiguous Atlas inventory");
   const homes = shortlist(ranked).map((x): AtlasHome => {
-    const inferred = rental(x.row, now)?.place;
+    const model = rental(x.row, now);
+    const inferred = model?.place;
     const origin = inferred
       ? {
           name: inferred.precision === "building" ? undefined : inferred.name,
@@ -212,9 +241,16 @@ export function projectAtlas(
     const trip = (dest: "office" | "beach"): Trip | null => {
       const est = x.estimates[dest],
         high = x[dest];
+      const place =
+        dest === "office" && model?.office
+          ? { name: model.office.name, source: model.office.source }
+          : dest === "beach" && model?.beach && "id" in model.beach
+            ? model.beach
+            : undefined;
       return high === null || high <= 0
         ? null
         : {
+            ...(place && x.modelAt[dest] === model?.at ? { place } : {}),
             low: est?.[0] ?? high,
             high,
             kind: est ? "estimate" : "stored",
@@ -262,7 +298,20 @@ export function projectAtlas(
           : "unknown",
       lat: origin.point?.latitude ?? null,
       lon: origin.point?.longitude ?? null,
-      trips: { work: trip("office"), beach: trip("beach"), gym: null },
+      trips: {
+        work: trip("office"),
+        beach: trip("beach"),
+        gym:
+          model?.gym && model.rides.gym
+            ? {
+                place: model.gym,
+                low: model.rides.gym.low,
+                high: model.rides.gym.high,
+                kind: "estimate",
+                at: new Date(model.at).toISOString(),
+              }
+            : null,
+      },
     };
   });
   return parseAtlas(

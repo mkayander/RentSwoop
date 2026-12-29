@@ -70,7 +70,7 @@ export class AtlasExtras {
         origin.precision === "neighborhood" || origin.precision === "building"
           ? insight(home, records.get(home.key), now)
           : undefined;
-      const enrichment = enrichedExtras(row, now, range);
+      const enrichment = enrichedExtras(row, now, range, home?.trips);
       if (photo || insights || enrichment)
         index.set(home.key, { photo, insights, enrichment });
     }

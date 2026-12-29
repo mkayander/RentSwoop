@@ -23,7 +23,7 @@ Create a table with the properties below. Match property names and types exactly
 | Score                      | Number      | External suitability score out of 100                                                           |
 | Rating                     | Number      | Owner vote from 1 to 5. Rename via `RATING_PROPERTY` if needed. Keep this separate from Score.  |
 
-The optional [catalog enrichment job](product/enrichment.md) adds **Rental evidence** (Text). It stores versioned, time-limited location and journey estimates, including route segments. Keep it private and separate from the rating field. Personalized rankings and Atlas request this column with Notes, Location evidence and Housing facts. Existing installations without the optional column retain their ordinary queries. Regular scans do not use the generated routes.
+The optional [catalog enrichment job](product/enrichment.md) adds **Rental evidence** (Text). It stores versioned, time-limited location and journey estimates, including route segments and references to the [public gym and beach lists](https://github.com/mkayander/RentSwoop/blob/main/docs/product/sites.md). Keep it private and separate from the rating field. Personalized rankings and Atlas request this column with Notes, Location evidence and Housing facts. Existing installations without the optional column retain their ordinary queries. Regular scans do not use the generated routes.
 
 ## Check the schema
 

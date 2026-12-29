@@ -9,7 +9,7 @@ Use **Region** for homes outside the city model. **Metro** lets you select a lin
 ## Interpreting estimates
 
 - An address match means the supplied street and number matched a building in the [local geocoder](geocoder.md). Confirm the location with the advertiser. A dashed halo marks an approximate origin. Its center is only a reference for estimates.
-- The nearest listed bathing beach is selected by straight-line distance. The distance may be measured from an approximate origin. Check current access, water quality and swimming conditions before visiting.
+- The nearest [listed gym and bathing beach](sites.md) are selected separately by straight-line distance. The model routes to those exact sites. Gym starts as a preference. Confirm membership and access with the club. The distance may be measured from an approximate origin. Check current access, water quality and swimming conditions before visiting.
 - [Driving estimates](roads.md) use the supplied road paths. Private ends are clipped. Gaps do not imply a walkable connection. The moving dots trace only the available segments and stop when reduced motion is enabled. Missing routes stay absent.
 - [Sample parking charges](cost-evidence.md) shows a separate range and sample count. It does not confirm availability or replace a missing cost with zero.
 

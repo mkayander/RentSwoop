@@ -1,4 +1,4 @@
-import coast from "./assets/coast.json" with { type: "json" };
+import { beaches, gyms, kmBetween } from "@rentswoop/housing/sites";
 import { matchingArea } from "./areas.mjs";
 // Synthetic catalog. Local axes are east and south in metres from 2.19 E, 41.395 N.
 export const homes = [
@@ -146,7 +146,12 @@ export const places = [
     nearest: true,
     color: "#008cab",
   },
-  { name: "Gym", detail: "City center", x: -1790, z: 810, color: "#e66429" },
+  {
+    name: "Gym",
+    detail: "Nearest listed gym",
+    nearest: true,
+    color: "#e66429",
+  },
 ].map((d, i) => ({
   ...d,
   key: ["work", "beach", "gym"][i],
@@ -178,22 +183,62 @@ export const filterHomes = (list, f) =>
 export const baseline = (demo) =>
   demo
     ? places
-    : places.map((d) => ({ ...d, mode: -1, enabled: d.key !== "gym" }));
-const sites = coast.map(([detail, lon, lat]) => ({
-  detail,
-  x: (lon - 2.19) * 83500,
-  z: (41.395 - lat) * 111200,
-}));
+    : places.map(({ key, name, color, time }) => ({
+        key,
+        name,
+        color,
+        time,
+        mode: -1,
+        enabled: true,
+        priority: key === "gym" ? "preferred" : "required",
+      }));
+
+function sitePoint({ longitude, latitude }) {
+  return { x: (longitude - 2.19) * 83500, z: (41.395 - latitude) * 111200 };
+}
+
 export function destination(h, d) {
-  if (!h || !d.nearest || h.trips || d.x != null) return d;
+  if (!h || d.personal) return d;
+  if (h.trips) {
+    // A private trip can refer to a different location or omit its endpoint.
+    const place = h.trips[d.key]?.place;
+    const target = { ...d, detail: place?.name, x: undefined, z: undefined };
+    if (!place) return target;
+    const showPoint =
+      (d.key === "gym" || d.key === "beach") &&
+      Number.isFinite(place.longitude) &&
+      Number.isFinite(place.latitude);
+    return showPoint ? { ...target, ...sitePoint(place) } : target;
+  }
+  if (!d.nearest || d.x != null) return d;
+  const sites = d.key === "gym" ? gyms : beaches;
+  const origin = {
+    longitude: 2.19 + h.x / 83500,
+    latitude: 41.395 - h.z / 111200,
+  };
+  let nearest,
+    best = Infinity;
+  for (const candidate of sites) {
+    const distance = kmBetween(origin, candidate);
+    if (distance < best) {
+      nearest = candidate;
+      best = distance;
+    }
+  }
   return {
     ...d,
-    ...sites.reduce((a, b) => (distance(a, h) <= distance(b, h) ? a : b)),
+    ...sitePoint(nearest),
+    detail: nearest.name.replace(/ · Barcelona$/, ""),
   };
 }
 export function trip(h, d) {
   if (d.personal) return matchingArea(d)?.evidence(h) ?? null;
-  if (h.trips) return d.mode === -1 ? h.trips[d.key] : null;
+  if (h.trips) {
+    const t = h.trips[d.key];
+    return d.mode === -1 || (d.mode === 2 && t?.kind === "estimate" && t.place)
+      ? (t ?? null)
+      : null;
+  }
   const high = minutes(h, destination(h, d), d.mode);
   return { low: high, high, kind: "illustrative" };
 }

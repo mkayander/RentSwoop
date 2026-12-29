@@ -340,6 +340,7 @@ export async function makeView(host, notify) {
         dot.style.transform =
           "translate3d(" + pos[0] + "px," + pos[1] + "px,0)";
       state.dest.forEach((place, i) => {
+        if (!place) return;
         const pt = project(place, 23),
           dx = pt[0] - pos[0],
           dy = pt[1] - pos[1];

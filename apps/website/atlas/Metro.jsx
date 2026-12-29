@@ -75,6 +75,7 @@ export function Metro({
   homes,
   current,
   lines,
+  sites = [],
   choose,
   details,
   cluster,
@@ -105,7 +106,7 @@ export function Metro({
     ? line
       ? line.stations
       : stations
-    : [...visible, ...lines.flatMap((d) => d.points)];
+    : [...visible, ...sites, ...lines.flatMap((d) => d.points)];
   const fit = frame(extent.length ? extent : stations, w, h, network);
   const { x, z, k } = custom ?? fit;
   const tx = w / 2 - x * k,
@@ -289,6 +290,20 @@ export function Metro({
               </g>
             ))}
         {stopLabels}
+        {!network &&
+          sites.map((site) => (
+            <circle
+              key={site.key}
+              cx={screen(site)[0]}
+              cy={screen(site)[1]}
+              r="6"
+              stroke="white"
+              strokeWidth="2"
+              fill={site.color}
+            >
+              <title>{site.detail}</title>
+            </circle>
+          ))}
         {network && highlight && (
           <circle
             cx={screen(highlight)[0]}

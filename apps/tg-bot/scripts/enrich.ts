@@ -15,9 +15,10 @@ import {
   rental,
   rentalColumn as column,
   type Place,
-  type Rental,
+  type StoredRental,
   type Rides,
 } from "@rentswoop/housing/enrichment";
+import { gyms, beaches as bundledBeaches } from "@rentswoop/housing/sites";
 import { listingOrigin } from "@rentswoop/housing/location";
 import { costEvidence, garageRange } from "@rentswoop/housing/cost-evidence";
 import { apartments } from "../src/scan-query.ts";
@@ -101,7 +102,18 @@ export function resolvePlace(
     };
   }
 }
-function drive(places: Place[], g: Geocoder) {
+export function officeDestination(
+  key: Buffer,
+  point: { longitude: number; latitude: number },
+  name = "Configured office",
+) {
+  const ref = createHmac("sha256", key)
+    .update(JSON.stringify(["office", point.longitude, point.latitude]))
+    .digest("hex")
+    .slice(0, 32);
+  return { name, source: "Private office profile", ref };
+}
+function drive(places: Place[], g: Geocoder, key: Buffer) {
   const brief = join(root, "brief.md");
   const match =
     existsSync(brief) &&
@@ -120,14 +132,14 @@ function drive(places: Place[], g: Geocoder) {
     longitude: number;
     latitude: number;
   }) => [longitude, latitude];
-  const sites: {
-    name: string;
-    source: string;
-    longitude: number;
-    latitude: number;
-  }[] = JSON.parse(readFileSync(join(geo, "bathing.json"), "utf8"));
-  if (!Array.isArray(sites) || sites.length < 5) throw Error("beaches");
-  const beaches = sites.map(coordinates);
+  const beaches = bundledBeaches.map(coordinates);
+  const work = office
+    ? officeDestination(
+        key,
+        office,
+        process.env.RENTSWOOP_OFFICE_LABEL?.trim() || undefined,
+      )
+    : undefined;
   const origins = places.map((p) => ({
     lat: p.latitude,
     lon: p.longitude,
@@ -140,6 +152,7 @@ function drive(places: Place[], g: Geocoder) {
       input: JSON.stringify({
         office: office ? coordinates(office) : null,
         beaches,
+        gyms: gyms.map(coordinates),
         nearest: true,
         compare: true,
         origins,
@@ -157,19 +170,27 @@ function drive(places: Place[], g: Geocoder) {
   return rides.map(
     ({
       nearest,
+      nearestGym,
       different,
       ...pair
     }: Rides & {
       nearest: { index: number; km: number };
+      nearestGym: { index: number; km: number };
+
       different?: boolean;
     }) => {
-      const { name, source } = sites[nearest.index];
-      return { pair, beach: { name, source, km: nearest.km }, different };
+      return {
+        pair,
+        office: work,
+        beach: { id: bundledBeaches[nearest.index].id, km: nearest.km },
+        gym: { id: gyms[nearestGym.index].id, km: nearestGym.km },
+        different,
+      };
     },
   );
 }
 
-function seal(key: Buffer, data: Rental) {
+function seal(key: Buffer, data: StoredRental) {
   const tag = createHmac("sha256", key)
     .update(JSON.stringify(data))
     .digest("hex");
@@ -181,10 +202,12 @@ export function update(
   place: Place,
   rides: Rides,
   key: Buffer,
-  beach?: Rental["beach"],
+  beach?: StoredRental["beach"],
+  gym?: StoredRental["gym"],
+  office?: StoredRental["office"],
 ) {
   const old = field(row, column);
-  const data: Rental = {
+  const data: StoredRental = {
     version: 1,
     page: compact(row.id),
     listing: listing(row),
@@ -195,6 +218,8 @@ export function update(
     place,
     rides,
     beach,
+    gym,
+    office,
   };
   if (old) {
     try {
@@ -469,6 +494,8 @@ async function plan(
     beach: 0,
     workPaths: 0,
     beachPaths: 0,
+    gym: 0,
+    gymPaths: 0,
     fees: 0,
     parking: 0,
     unknownFees: 0,
@@ -538,15 +565,17 @@ async function plan(
       changes.set(row, { row, costs });
     }
   }
-  const rides = located.size ? drive([...located.values()], g) : [];
+  const rides = located.size ? drive([...located.values()], g, key) : [];
   let i = 0;
   for (const [row, place] of located) {
-    const { pair, beach } = rides[i++];
+    const { pair, beach, gym, office } = rides[i++];
+    if (pair.gym) metrics.gym++;
+    if (pair.gym?.path.length) metrics.gymPaths++;
     if (pair.office) metrics.office++;
     if (pair.beach) metrics.beach++;
     if (pair.office?.path.length) metrics.workPaths++;
     if (pair.beach?.path.length) metrics.beachPaths++;
-    const text = update(row, now, place, pair, key, beach);
+    const text = update(row, now, place, pair, key, beach, gym, office);
     if (text)
       changes.set(row, { row, text, costs: changes.get(row)?.costs ?? {} });
   }
@@ -562,7 +591,8 @@ async function plan(
     mode: writer ? "apply" : "preview",
     installed: !!installed,
     ...metrics,
-    beachNames: new Set(rides.map((r) => r.beach.name)).size,
+    gymNames: new Set(rides.map((r) => r.gym.id)).size,
+    beachNames: new Set(rides.map((r) => r.beach.id)).size,
     quickerAlternative: rides.filter((r) => r.different && r.pair.beach).length,
     planned: changes.size,
     garage: garageRange(rows, now),

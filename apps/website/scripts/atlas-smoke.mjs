@@ -26,6 +26,10 @@ export async function atlas(page, origin, mobile, desktop) {
   assert.equal(await page.$("input[type=file]"), null);
   await page.waitForSelector(".loader", { hidden: true, timeout: 30000 });
   await screenshot("day");
+  await click(".homecard .trips-head .link");
+  await expect("Eurofitness Estació del Nord");
+  await close();
+  await page.waitForSelector("dialog", { hidden: true });
   await click('[aria-label="Underground metro"]');
   assert.equal(
     await page.$eval(".tunnel-toggle", (el) => el.getAttribute("aria-pressed")),
@@ -42,6 +46,10 @@ export async function atlas(page, origin, mobile, desktop) {
   await click(".jump");
   await page.keyboard.press("ArrowRight");
   await expect("Rambla apartment");
+  await click(".homecard .trips-head .link");
+  await expect("énergie Fitness Poblenou");
+  await close();
+  await page.waitForSelector("dialog", { hidden: true });
   await click('[aria-label="Filters"]');
   const bedrooms = await page.$("dialog input:last-of-type");
   await bedrooms.press("Home");
@@ -67,9 +75,9 @@ export async function atlas(page, origin, mobile, desktop) {
   await page.waitForSelector(".loader", { hidden: true, timeout: 30000 });
   await screenshot("mobile");
   await click(".zonetoggle");
-  await expect("1 of 9 homes in reach");
+  await expect("3 of 9 homes in reach");
   await click(".zonepane .link");
-  await expect("5 of 9 homes in reach");
+  await expect("7 of 9 homes in reach");
   await click(".zonecount");
   await expect("4 gained");
   for (const name of [
@@ -171,6 +179,11 @@ export async function atlas(page, origin, mobile, desktop) {
   await click(".zonepane div button.zonecount");
   await click('[aria-label="Toggle Work"]');
   await click('[aria-label="Toggle Beach"]');
+  assert.equal(
+    await page.$eval('[aria-label="Gym priority"]', (el) => el.value),
+    "preferred",
+  );
+  await click('[aria-label="Toggle Gym"]');
   const area = (east, mode) => ({
     type: "FeatureCollection",
     features: [
@@ -220,10 +233,11 @@ export async function atlas(page, origin, mobile, desktop) {
   );
   await screenshot("personal-areas");
   await click(".zonepane div button.zonecount");
+  await click('[aria-label="Toggle Gym"]');
   await page.select('[aria-label="Place 2 priority"]', "preferred");
   await expect("2 in reach");
   await click("dialog .actions .cta");
-  await expect("1/1 preferred");
+  await expect("1/2 preferred");
   assert.equal((await page.$$(".listitem")).length, 2);
   assert.equal(await storage(), before);
 }

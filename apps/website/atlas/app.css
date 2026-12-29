@@ -1486,9 +1486,19 @@ dialog {
   line-height: 1.4;
   margin-top: 6px;
 }
+.trips .journey-place {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.trips .symbol {
+  flex-shrink: 0;
+}
+.poi div {
+  max-width: clamp(9em, 13vw, 17em);
+}
 .trips b,
 .poi div {
-  max-width: 9em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

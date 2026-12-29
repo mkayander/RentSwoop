@@ -2,7 +2,7 @@
 
 Turn a Notion rental shortlist into photo alerts in a private Telegram group. Rate a listing from Telegram and see the rating on the original Notion page.
 Use [private Atlas](docs/product/atlas.md#private-atlas-on-cloudflare) in a browser or with /atlas in a paired private chat. Explore personal travel areas, compare approved photos and [save local decision history](docs/product/atlas-history.md).
-Explore metro lines, compare road routes and find the nearest listed bathing beach. [Automatic catalog enrichment](docs/product/enrichment.md) can locate homes, estimate driving times and fill documented monthly charges.
+Explore metro lines, compare road routes and find the nearest [listed gym and bathing beach](docs/product/sites.md). [Automatic catalog enrichment](docs/product/enrichment.md) can locate homes, estimate driving times and fill documented monthly charges.
 Open [Today](docs/product/owner-decisions.md) to compare three picks, record Pursue or Pass, and undo a choice. Explore the [Barcelona demo](https://rentswoop.online/atlas/) or [run Atlas privately](docs/product/atlas.md) to see which homes fit your journeys.
 See the [rental assistant](docs/product/assistant.md) for private chat searches, read-only scoring and Telegram recommendations.
 Check [daily recovery](docs/product/recovery.md#independent-status-check) with `pnpm assistant status --live` and [trace a regular alert](docs/product/acceptance.md) separately from a verification summary.
