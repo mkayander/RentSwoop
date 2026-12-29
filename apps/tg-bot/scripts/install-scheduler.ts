@@ -22,7 +22,7 @@ type Observation = Omit<Task, "observed"> & {
     success: boolean;
   };
 };
-type Audit = {
+export type Audit = {
   version: 2;
   target: string;
   inspectedAt: number;
