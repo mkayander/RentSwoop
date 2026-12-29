@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.27.0](https://github.com/mkayander/RentSwoop/compare/v1.26.0...v1.27.0) (2026-12-29)
+
+
+### Features
+
+* **atlas:** enrich listings with local routes, bathing beaches and metro maps ([#209](https://github.com/mkayander/RentSwoop/issues/209)) ([299ff30](https://github.com/mkayander/RentSwoop/commit/299ff30aaffed30d279c965c9462a66029deed66))
+
+
+### Bug Fixes
+
+* **setup:** keep direct journal ownership consistent across scheduled clients ([#208](https://github.com/mkayander/RentSwoop/issues/208)) ([7deb220](https://github.com/mkayander/RentSwoop/commit/7deb220d418bcfc61abf106fda3d9a3637ea796b)), refs [#203](https://github.com/mkayander/RentSwoop/issues/203) [#204](https://github.com/mkayander/RentSwoop/issues/204) [#205](https://github.com/mkayander/RentSwoop/issues/205)
+
 ## [1.26.0](https://github.com/mkayander/RentSwoop/compare/v1.25.1...v1.26.0) (2026-12-29)
 
 
