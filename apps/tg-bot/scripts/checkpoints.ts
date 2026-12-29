@@ -1,3 +1,9 @@
+import {
+  manifest,
+  combine,
+  selectParts,
+  maxBytes,
+} from "../src/checkpoint-parts.ts";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -10,10 +16,14 @@ import {
   unlinkSync,
 } from "node:fs";
 import { requireValid, sameEntry, type Entry } from "../lib/journal.ts";
-import { unpack, extendsSnapshot, type Snapshot } from "../src/operations.ts";
+import {
+  backup,
+  unpack,
+  extendsSnapshot,
+  type Snapshot,
+} from "../src/operations.ts";
 
 const day = 86400000,
-  cap = 1750000,
   free = 500000000;
 async function checksum(path: string) {
   const hash = createHash("sha256");
@@ -43,7 +53,7 @@ function inspect(db: DatabaseSync) {
   );
   const snapshots = db
     .prepare(
-      "SELECT revision,created,length(CAST(payload AS BLOB)) AS size FROM rental_backups ORDER BY revision",
+      "SELECT revision,created,length(CAST(payload AS BLOB)) AS stored, json_extract(payload,'$.version') AS version, coalesce(json_extract(payload,'$.bytes'),length(CAST(payload AS BLOB))) AS size FROM rental_backups ORDER BY revision",
     )
     .all();
   requireValid(snapshots.length > 0);
@@ -60,7 +70,12 @@ function inspect(db: DatabaseSync) {
     );
   const latest = Number(last.size),
     payload = snapshots.reduce((n, s) => n + Number(s.size), 0);
-  const daily = continuous ? (payload - Number(first.size)) / days : null;
+  const cap = last.version === 2 ? maxBytes : 1750000;
+  const partsBytes = bytes(/^rental_backup_parts$/);
+  const stored = snapshots.reduce((n, s) => n + Number(s.stored), 0);
+  const daily = continuous
+    ? (stored - Number(first.stored) + partsBytes) / days
+    : null;
   const increase = continuous ? (latest - Number(first.size)) / days : null;
   const horizon = (left: number, rate: number | null) =>
     left <= 0 ? 0 : rate && rate > 0 ? left / rate : null;
@@ -90,9 +105,11 @@ function inspect(db: DatabaseSync) {
         .get()?.n,
     ),
     otherBytes: bytes(
-      /^(?!catalog_|rental_journal$|rental_backups$|alerts$|votes$|verification_|availability_|promising_alerts$)/,
+      /^(?!catalog_|rental_journal$|rental_backups$|rental_backup_parts$|alerts$|votes$|verification_|availability_|promising_alerts$)/,
     ),
     payload,
+    partsBytes,
+    stored,
     latest,
     count: snapshots.length,
     perDay: continuous ? (snapshots.length - 1) / days : null,
@@ -117,7 +134,7 @@ async function verify(db: DatabaseSync, previous = 0) {
   requireValid(
     !db
       .prepare(
-        "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND lower(tbl_name)='rental_backups'",
+        "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND lower(tbl_name) IN ('rental_backups','rental_backup_parts')",
       )
       .get(),
   );
@@ -126,9 +143,21 @@ async function verify(db: DatabaseSync, previous = 0) {
   for (const row of db
     .prepare("SELECT * FROM rental_backups ORDER BY revision")
     .iterate()) {
+    const m = manifest(String(row.payload));
     const current = await unpack(String(row.workspace), {
+      chunked: m ? true : undefined,
       digest: String(row.digest),
-      payload: String(row.payload),
+      payload: m
+        ? await combine(
+            m,
+            db
+              .prepare(selectParts)
+              .all(String(row.workspace), JSON.stringify(m.parts)) as {
+              digest: string;
+              part: Uint8Array;
+            }[],
+          )
+        : String(row.payload),
     });
     requireValid(Number(row.revision) === ++revision);
     if (prior) {
@@ -152,7 +181,26 @@ async function verify(db: DatabaseSync, previous = 0) {
     events.delete(String(r.Event));
   }
   requireValid(events.size === 0);
-  return revision;
+  return { revision, prior };
+}
+export async function portable(path: string, receipt: string) {
+  standalone(path);
+  requireValid((await checksum(path)) === receipt);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const { prior, revision } = await verify(db);
+    const row = db
+      .prepare("SELECT digest,payload FROM rental_backups WHERE revision=?")
+      .get(revision);
+    const head = await backup(prior, !!manifest(String(row?.payload)));
+    requireValid(
+      head.digest === row?.digest && (await checksum(path)) === receipt,
+    );
+    standalone(path);
+    return head;
+  } finally {
+    db.close();
+  }
 }
 // The archived file is never opened writable. Publish only a new disposable copy.
 export async function checkpoints(
@@ -186,13 +234,13 @@ export async function checkpoints(
     requireValid((await checksum(tmp)) === receipt);
     const copy = new DatabaseSync(tmp);
     try {
-      const head = await verify(copy);
+      const { revision: head } = await verify(copy);
       if (keep !== undefined && head > keep) {
         // Only the backup table can change. Reject foreign keys that could cascade.
         requireValid(
           !copy
             .prepare(
-              "SELECT 1 FROM sqlite_schema s JOIN pragma_foreign_key_list(s.name) f WHERE s.type='table' AND lower(f.[table])='rental_backups'",
+              "SELECT 1 FROM sqlite_schema s JOIN pragma_foreign_key_list(s.name) f WHERE s.type='table' AND lower(f.[table]) IN ('rental_backups','rental_backup_parts')",
             )
             .get(),
         );
@@ -204,7 +252,11 @@ export async function checkpoints(
           copy.prepare("SELECT count(*) AS n FROM rental_backups").get()?.n ===
             keep,
         );
-        requireValid((await verify(copy, head - keep)) === head);
+        if (inventory.partsBytes)
+          copy.exec(
+            "DELETE FROM rental_backup_parts WHERE digest NOT IN (SELECT p.value FROM rental_backups b,json_each(b.payload,'$.parts') p WHERE json_extract(b.payload,'$.version')=2) AND workspace=(SELECT workspace FROM rental_backups LIMIT 1)",
+          );
+        requireValid((await verify(copy, head - keep)).revision === head);
         copy.exec("COMMIT");
       }
       requireValid(
@@ -230,7 +282,11 @@ if (import.meta.main) {
     requireValid(path && !extra.length);
     if (mode === "inventory" && !target && !count)
       console.log(JSON.stringify(await checkpoints(path)));
-    else {
+    else if (mode === "portable" && target && !count) {
+      const { readFileSync, writeFileSync } = await import("node:fs");
+      const head = await portable(path, readFileSync(0, "utf8").trim());
+      writeFileSync(target, JSON.stringify(head), { flag: "wx", mode: 0o600 });
+    } else {
       requireValid(
         target &&
           ((mode === "restore" && !count) || (mode === "rehearse" && count)),

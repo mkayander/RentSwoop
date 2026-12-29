@@ -191,7 +191,10 @@ export async function syncOperations(e: Env, now: number) {
     const rows = committed ? ordered([...committed.rows, ...handoff]) : handoff;
     requireValid(rows.length > 0);
     stage = "validation";
-    const snapshot = await backup({ workspace, rows, queue });
+    const snapshot = await backup(
+      { workspace, rows, queue },
+      e.JOURNAL_CHECKPOINTS === "parts-v2",
+    );
     stage = "storage";
     await prepareOperations(e.DB);
     const r = await commitOperations(

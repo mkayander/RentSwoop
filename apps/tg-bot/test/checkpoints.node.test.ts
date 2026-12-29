@@ -1,10 +1,12 @@
+import { URL } from "node:url";
+import { split } from "../src/checkpoint-parts.ts";
 import { test, expect } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkpoints } from "../scripts/checkpoints.ts";
+import { checkpoints, portable } from "../scripts/checkpoints.ts";
 import { backup, schema } from "../src/operations.ts";
 test("frozen receipt, bounded rehearsal and independent full restores", async () => {
   const dir = mkdtempSync(join(tmpdir(), "checkpoint-"));
@@ -40,6 +42,12 @@ test("frozen receipt, bounded rehearsal and independent full restores", async ()
       row.Basis,
       row.Detail,
     );
+    db.exec(
+      readFileSync(
+        new URL("../migrations/0011_checkpoint_parts.sql", import.meta.url),
+        "utf8",
+      ),
+    );
     for (let i = 1; i <= 4; i++) {
       const b = await backup({
         workspace,
@@ -55,6 +63,16 @@ test("frozen receipt, bounded rehearsal and independent full restores", async ()
           },
         ],
       });
+      if (i >= 3) {
+        const blocks = await split(b.payload);
+        for (const [key, part] of blocks.unique)
+          db.prepare("INSERT INTO rental_backup_parts VALUES(?,?,?)").run(
+            workspace,
+            key,
+            part,
+          );
+        b.payload = blocks.payload;
+      }
       db.prepare("INSERT INTO rental_backups VALUES(?,?,?,?,?)").run(
         workspace,
         i,
@@ -65,6 +83,7 @@ test("frozen receipt, bounded rehearsal and independent full restores", async ()
     }
     db.close();
     const receipt = hash();
+    expect(await portable(path, receipt)).toMatchObject({ chunked: true });
     expect(await checkpoints(path)).toMatchObject({
       perDay: 1,
       count: 4,

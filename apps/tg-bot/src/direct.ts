@@ -148,6 +148,7 @@ async function run(
   access: Access,
   cmd: Command,
   now: number,
+  chunked: boolean,
 ) {
   const prior = await latest(db, workspace);
   requireValid(prior);
@@ -187,7 +188,7 @@ async function run(
   const result = await commitOperations(
     db,
     workspace,
-    await backup({ ...snapshot, rows }),
+    await backup({ ...snapshot, rows }, chunked),
     false,
     prior.revision,
   );
@@ -254,7 +255,14 @@ export async function direct(req: Request, e: Env, now = Date.now()) {
     return fail(error instanceof TooLarge ? 413 : 401);
   }
   try {
-    return await run(e.DB, workspace, access, JSON.parse(raw), now);
+    return await run(
+      e.DB,
+      workspace,
+      access,
+      JSON.parse(raw),
+      now,
+      e.JOURNAL_CHECKPOINTS === "parts-v2",
+    );
   } catch {
     return fail(409);
   }

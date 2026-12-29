@@ -88,3 +88,50 @@ test("D1 migration, immutable restore, drift and replay", async () => {
     /Invalid/,
   );
 });
+import parts from "../migrations/0011_checkpoint_parts.sql?raw";
+test("opt-in segmented checkpoints retain v1 receipts and deduplicate oversized queue history", async () => {
+  const workspace = "b".repeat(32);
+  await prepareOperations(db);
+  const first = await backup({ ...initial, workspace, queue: [] });
+  await commitOperations(db, workspace, first);
+  const queue = Array.from({ length: 115 }, (_, i) => ({
+    ...pending,
+    request: "b" + i + ":" + "a".repeat(32),
+    state: "Done",
+    result: "€".repeat(5400),
+  }));
+  const data = { ...initial, workspace, queue };
+  await expect(backup(data)).rejects.toThrow("Invalid");
+  const next = await backup(data, true);
+  await db.prepare(parts).run();
+  await db.prepare(parts).run();
+  expect(await commitOperations(db, workspace, next, false, 1)).toMatchObject({
+    revision: 2,
+    added: 0,
+  });
+  expect(await latest(db, workspace)).toEqual({ ...next, revision: 2 });
+  expect(await commitOperations(db, workspace, next, true)).toMatchObject({
+    revision: 2,
+    added: 0,
+  });
+  const count = () =>
+    db
+      .prepare(
+        "SELECT count(*) AS n FROM rental_backup_parts WHERE workspace=?",
+      )
+      .bind(workspace)
+      .first<number>("n");
+  const n = await count();
+  expect(n).toBeGreaterThan(10);
+  const changed = await backup({ ...data, queue: [...queue, pending] }, true);
+  await commitOperations(db, workspace, changed, false, 2);
+  expect((await count())! - n!).toBeLessThanOrEqual(2);
+  await db
+    .prepare("DELETE FROM rental_backup_parts WHERE workspace=?")
+    .bind(workspace)
+    .run();
+  await expect(latest(db, workspace)).rejects.toThrow("Invalid");
+  await expect(commitOperations(db, workspace, first)).rejects.toThrow(
+    "Invalid",
+  );
+});
