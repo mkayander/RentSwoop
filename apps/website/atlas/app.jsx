@@ -1,3 +1,4 @@
+import { cities, inCity } from "./extent.mjs";
 import { ModeSwitch, Metro, rail } from "./Metro.jsx";
 import { JourneyDetails, JourneyLayers } from "./Journeys.jsx";
 import { projections } from "./enrichment.mjs";
@@ -136,6 +137,11 @@ const districts = [
   ["FORT PIENC", -565, -470],
   ["SANT MARTÍ", 1700, -1800],
 ];
+const labels = [
+  ["BARCELONA", -1079, 1381, "overview"],
+  ...cities.map(([name, x, z]) => [name.toUpperCase(), x, z, "city"]),
+  ...districts.map((point) => [...point, "district"]),
+];
 const landmarks = [
   ["Sagrada Família", -1280, -943, 2.1],
   ["Torre Glòries", 30, -932, 2.3],
@@ -271,12 +277,7 @@ function App({ catalog, controls }) {
         );
   const targets = dest.map((d) => destination(current, d));
   const lines = demo ? [] : projections(current, dest);
-  const mapped = (d) =>
-    demo ||
-    (current?.placed &&
-      Number.isFinite(d.x) &&
-      Number.isFinite(d.z) &&
-      Math.max(Math.abs(d.x), Math.abs(d.z)) < 4600);
+  const mapped = (d) => demo || (current?.placed && inCity(d.x, d.z));
   const regionSites = targets.filter(
     (d) =>
       d.enabled &&
@@ -286,6 +287,7 @@ function App({ catalog, controls }) {
       d.key !== "work",
   );
   snapshot.current = {
+    demo,
     rail,
     subway,
     lines,
@@ -303,10 +305,20 @@ function App({ catalog, controls }) {
     show(launched && !launched.placed && !launched.regional ? "All homes" : "");
     move(null);
   }, [catalog]);
+  const autoRegion = useRef(false);
   useEffect(() => {
-    if (current?.regional && !current.placed)
-      setStyle((s) => (s === "City" ? "Region" : s));
+    if (current?.regional && !current.placed && style === "City") {
+      autoRegion.current = true;
+      setStyle("Region");
+    } else if (current?.placed && autoRegion.current) {
+      autoRegion.current = false;
+      setStyle("City");
+    }
   }, [current]);
+  function changeStyle(mode) {
+    autoRegion.current = false;
+    setStyle(mode);
+  }
   const regional = style !== "City";
   // One anonymous history entry lets the system Back button dismiss the sheet.
   useEffect(() => {
@@ -347,10 +359,55 @@ function App({ catalog, controls }) {
     if (homes[id].placed)
       view.current?.go({ x: homes[id].x, z: homes[id].z, zoom: 1.26 });
   }
+  function focusHome() {
+    if (current?.regional && !current.placed) {
+      autoRegion.current = true;
+      setStyle("Region");
+      return;
+    }
+    changeStyle("City");
+    view.current?.reset(current);
+    flatten(ready === false);
+  }
   function reset() {
-    setStyle("City");
+    if (!demo) return focusHome();
+    changeStyle("City");
     view.current?.reset();
     flatten(ready === false);
+  }
+  function fitHomes() {
+    show("");
+    if (filtered.some((h) => h.regional && !h.placed)) {
+      changeStyle("Region");
+      return;
+    }
+    changeStyle("City");
+    view.current?.fit(filtered);
+    flatten(true);
+  }
+  function visit([name, x, z, zoom]) {
+    return (
+      <button
+        className="jump"
+        key={name}
+        onClick={() => {
+          show("");
+          changeStyle("City");
+          view.current?.go({
+            x,
+            z: zoom > 1 ? z - 210 : z,
+            zoom: zoom ?? 1.5,
+            tilt: ready ? 49 : 0,
+            bearing: 18,
+          });
+          flatten(!ready);
+        }}
+      >
+        <MapPin />
+        {name}
+        <ArrowUpRight />
+      </button>
+    );
   }
   function like(id) {
     save((old) =>
@@ -586,7 +643,16 @@ function App({ catalog, controls }) {
       </header>
       <main ref={host} className={moving !== null ? "moving" : ""}>
         <div className={"map" + (regional ? " has-regional" : "")}>
-          <ModeSwitch mode={style} setMode={setStyle} />
+          <ModeSwitch
+            mode={style}
+            setMode={(mode) => {
+              changeStyle(mode);
+              if (mode === "City" && current?.placed) {
+                view.current?.reset(current);
+                flatten(ready === false);
+              }
+            }}
+          />
           {regional && (
             <Metro
               key={style}
@@ -603,11 +669,11 @@ function App({ catalog, controls }) {
               }}
             />
           )}
-          <canvas aria-label="Barcelona city model. Drag to pan, scroll or pinch to zoom, shift-drag to rotate." />
+          <canvas aria-label="Greater Barcelona city model. Drag to pan, scroll or pinch to zoom, shift-drag to rotate." />
           <div className="haze" />
           {ready == null && (
             <div className="loader" role="status">
-              {fault || "Building Barcelona…"}
+              {fault || "Building Greater Barcelona…"}
             </div>
           )}
           <svg className="arcs" width="100%" height="100%" aria-hidden="true">
@@ -692,8 +758,13 @@ function App({ catalog, controls }) {
                 ),
               )}
           </svg>
-          {districts.map(([name, x, z]) => (
-            <div key={name} data-loc={x + "," + z} className="label district">
+          {labels.map(([name, x, z, level]) => (
+            <div
+              key={name}
+              data-level={level}
+              data-loc={x + "," + z}
+              className="label district"
+            >
               {name}
             </div>
           ))}
@@ -908,7 +979,7 @@ function App({ catalog, controls }) {
                 {flat ? "3D" : "2D"}
               </Btn>
             )}
-            <Btn label="Fit Barcelona" onClick={reset}>
+            <Btn label="Center selected home" onClick={focusHome}>
               <LocateFixed />
             </Btn>
             <div className="zoom">
@@ -1052,37 +1123,16 @@ function App({ catalog, controls }) {
             })}
           {modal === "Barcelona" && (
             <>
-              <p>Jump to a landmark</p>
-              {landmarks.map(([name, x, z, zoom]) => (
-                <button
-                  className="jump"
-                  key={name}
-                  onClick={() => {
-                    show("");
-                    view.current?.go({
-                      x,
-                      z: z - 210,
-                      zoom,
-                      tilt: ready ? 49 : 0,
-                      bearing: 18,
-                    });
-                    flatten(!ready);
-                  }}
-                >
-                  <MapPin />
-                  {name}
-                  <ArrowUpRight />
+              {filtered.some((h) => h.placed || h.regional) && (
+                <button className="cta" onClick={fitHomes}>
+                  <Maximize /> Fit visible homes
                 </button>
-              ))}
-              <button
-                className="cta"
-                onClick={() => {
-                  reset();
-                  show("");
-                }}
-              >
-                See the whole city
-              </button>
+              )}
+              <h3>Greater Barcelona</h3>
+              {visit(["Barcelona center", -190, 360, 1])}
+              {cities.map(visit)}
+              <h3>Landmarks</h3>
+              {landmarks.map(visit)}
             </>
           )}
           {modal === "Filters" && (
@@ -1483,8 +1533,10 @@ function App({ catalog, controls }) {
               )}
               <p>
                 Drag or pinch to explore. Shift-drag or right-drag to turn the
-                city. Select Barcelona to visit landmarks. Buildings are
-                simplified and landmarks exaggerated.
+                city. Open Barcelona to jump to a town or landmark, or to fit
+                the homes matching your filters. The target button returns to
+                your selected home. Buildings are simplified and landmarks
+                exaggerated.
               </p>
               <p>
                 Gyms, beaches, regional boundaries and Metro data ©
@@ -1506,23 +1558,15 @@ function App({ catalog, controls }) {
                 </p>
               )}
               <p>
-                Map by{" "}
+                Map data via{" "}
                 <a
-                  href="https://openfreemap.org/"
+                  href="https://download.geofabrik.de/europe/spain/cataluna.html"
                   target="_blank"
                   rel="noreferrer"
                 >
-                  OpenFreeMap
+                  Geofabrik
                 </a>
-                , ©{" "}
-                <a
-                  href="https://openmaptiles.org/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  OpenMapTiles
-                </a>
-                . Data ©{" "}
+                . ©{" "}
                 <a
                   href="https://www.openstreetmap.org/copyright"
                   target="_blank"

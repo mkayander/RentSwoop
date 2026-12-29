@@ -1,6 +1,7 @@
 import { underground } from "./underground.mjs";
 import * as T from "three";
-import { createScene, basemap, unpack } from "./city.js";
+import { constrain, framing } from "./extent.mjs";
+import { createScene, drawFlat, unpack } from "./city.js";
 import { radius } from "./model.mjs";
 const clamp = (v, l, h) => Math.max(l, Math.min(v, h));
 const radians = Math.PI / 180;
@@ -57,7 +58,7 @@ export async function makeView(host, notify) {
   const mapArea = host.querySelector(".map");
   const canvas = host.querySelector("canvas"),
     city = await unpack();
-  let renderer, world, paper, ctx, tunnels;
+  let renderer, world, ctx, tunnels;
   const small = host.clientWidth < 760;
   if (
     canvas.getContext("webgl2", {
@@ -73,7 +74,7 @@ export async function makeView(host, notify) {
       stencil: true,
     });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    world = createScene(renderer, city, small);
+    world = createScene(renderer, city, small, redraw);
   } else ctx = canvas.getContext("2d");
   if (!renderer && !ctx) throw Error("No canvas available");
   const camera = new T.PerspectiveCamera(30, 1, 1, 30000);
@@ -83,6 +84,7 @@ export async function makeView(host, notify) {
     cx,
     cy,
     scale,
+    bounds,
     safeL,
     mobile,
     night,
@@ -114,6 +116,7 @@ export async function makeView(host, notify) {
       t = view.tilt * radians,
       d = scale / view.zoom;
     camera.near = cityNear(d);
+    camera.far = Math.max(30000, d * 2.5);
     camera.position.set(
       view.x + Math.sin(b) * d * Math.sin(t),
       d * Math.cos(t),
@@ -125,22 +128,7 @@ export async function makeView(host, notify) {
     camera.updateMatrixWorld();
   }
   function fallback() {
-    const [x, y] = project({ x: -4900, z: -4900 });
-    const [u, v] = project({ x: 4900, z: -4900 });
-    const [a, b] = project({ x: -4900, z: 4900 });
-    ctx.fillStyle = night ? "#12223e" : "#f1dfca";
-    ctx.fillRect(0, 0, W, H);
-    ctx.save();
-    ctx.transform(
-      (u - x) / paper.width,
-      (v - y) / paper.width,
-      (a - x) / paper.width,
-      (b - y) / paper.width,
-      x,
-      y,
-    );
-    ctx.drawImage(paper, 0, 0);
-    ctx.restore();
+    drawFlat(ctx, city, night, project, view, scale / view.zoom, redraw);
     if (state.subway && state.rail) {
       ctx.save();
       ctx.globalAlpha = 0.35;
@@ -162,6 +150,7 @@ export async function makeView(host, notify) {
     if (renderer) {
       world.landmarks.visible = !isFlat;
       world.scene.children[1].scale.y = Math.max(0.005, view.tilt / 49);
+      world.update(view, camera, scale / view.zoom);
       if (state.rail) {
         tunnels ??= underground(T, state.rail, world);
         tunnels.visible = state.subway;
@@ -187,6 +176,9 @@ export async function makeView(host, notify) {
         mobile ? 3300 : 3180,
         mobile ? 6640 : 5500,
       ) / 0.5359;
+    bounds = framing(W - safeL, H, scale);
+    constrain(view, bounds.minZoom);
+    if (frame) constrain(want, bounds.minZoom);
     if (renderer) renderer.setSize(W, H, false);
     else {
       canvas.width = W;
@@ -262,12 +254,23 @@ export async function makeView(host, notify) {
         }
         for (const el of elements) el.setAttribute("d", path);
       }
+    // A distant suburb can lie behind a tilted camera. Suppress its
+    // projected markers and arcs instead of mirroring them into view.
+    function marker(point, height) {
+      const xy = project(point, height);
+      return cursor.z < -1 || cursor.z > 1 ? null : xy;
+    }
     const occupied = [
+      [safeL, 0, safeL + (mobile ? 208 : 318), 64],
       [W - 230, 0, W, (host.querySelector(".zones")?.offsetHeight ?? 50) + 28],
       [W - (mobile ? 47 : 66), H - (mobile ? 274 : 296), W, H - 20],
     ];
     function label(el, xy, offset, important = false, landmark = false) {
       if (!el) return;
+      if (!xy) {
+        el.style.visibility = "hidden";
+        return;
+      }
       const [x, y] = xy,
         bw = el.offsetWidth,
         bh = el.offsetHeight,
@@ -333,16 +336,33 @@ export async function makeView(host, notify) {
       el.style.visibility = "visible";
     }
     if (chosen?.placed) {
-      const pos = project(chosen, 25);
+      const pos = marker(chosen, 25);
       label(host.querySelector(".marker.active"), pos, 13, true);
       const dot = host.querySelector(".origin");
-      if (dot)
-        dot.style.transform =
-          "translate3d(" + pos[0] + "px," + pos[1] + "px,0)";
+      if (dot) {
+        dot.style.visibility = pos ? "visible" : "hidden";
+        if (pos)
+          dot.style.transform =
+            "translate3d(" + pos[0] + "px," + pos[1] + "px,0)";
+      }
       state.dest.forEach((place, i) => {
         if (!place) return;
-        const pt = project(place, 23),
-          dx = pt[0] - pos[0],
+        const pt = marker(place, 23);
+        label(host.querySelector(".poi" + i), pt, 9, true);
+        const end = host.querySelector(".endpoint" + i);
+        if (end) {
+          end.style.visibility = pt ? "visible" : "hidden";
+          if (pt) {
+            end.setAttribute("cx", pt[0]);
+            end.setAttribute("cy", pt[1]);
+          }
+        }
+        const paths = host.querySelectorAll(".route" + i);
+        if (!pos || !pt) {
+          for (const el of paths) el.removeAttribute("d");
+          return;
+        }
+        const dx = pt[0] - pos[0],
           dy = pt[1] - pos[1];
         const length = Math.hypot(dx, dy),
           bend = Math.min(100, length * 0.23) * (isFlat ? 0.32 : 1);
@@ -357,65 +377,61 @@ export async function makeView(host, notify) {
           (y - bend * 1.65) +
           " " +
           pt.join(" ");
-        for (const el of host.querySelectorAll(".route" + i))
-          el.setAttribute("d", pts);
-        const end = host.querySelector(".endpoint" + i);
-        if (end) {
-          end.setAttribute("cx", pt[0]);
-          end.setAttribute("cy", pt[1]);
-        }
-        const el = host.querySelector(".poi" + i);
-        if (el) label(el, pt, 9, true);
+        for (const el of paths) el.setAttribute("d", pts);
       });
     }
     for (const area of state.areas) {
       if (area.contour)
         label(
           host.querySelector(".network" + area.index),
-          project(meters(area.network.destination)),
+          marker(meters(area.network.destination)),
           9,
           true,
         );
     }
     for (const el of host.querySelectorAll(".marker:not(.active)")) {
-      label(el, project(state.homes[Number(el.dataset.id)], 26), 7);
+      label(el, marker(state.homes[Number(el.dataset.id)], 26), 7);
     }
     for (const el of host.querySelectorAll(".district")) {
       const [x, z] = el.dataset.loc.split(",").map(Number);
-      label(el, project({ x, z }), 3);
+      const overview = scale / view.zoom > 17500;
+      const hidden = el.dataset.level === (overview ? "district" : "overview");
+      const centered =
+        el.dataset.level === "city" && Math.hypot(x - view.x, z - view.z) < 280;
+      label(el, hidden ? null : marker({ x, z }), 3, centered, true);
     }
   }
   function update(s) {
     const changed = night !== s.night;
     const toggle = state.subway !== s.subway;
-    const hasMoved = state.chosen !== s.chosen && state.chosen !== undefined;
+    const previous = state.homes?.[state.chosen];
+    const current = s.homes[s.chosen];
+    const first = state.chosen === undefined;
+    if (first && !s.demo && current?.placed) {
+      view.x = current.x;
+      view.z = current.z;
+    }
     const hadNoPanel = state.chosen < 0;
     state = s;
     if (changed) {
       night = s.night;
       if (world) world.lighting(night);
-      else paper = basemap(city, night, true, true);
     }
     if (changed || hadNoPanel !== s.chosen < 0) resize();
     else if (toggle) redraw();
     else overlay();
-    if (hasMoved && s.homes[s.chosen]?.placed) {
-      const h = state.homes[s.chosen];
-      const [x, y] = project(h, 20);
-      if (
-        mobile ||
-        x < safeL + 90 ||
-        x > W - 100 ||
-        y < 100 ||
-        y > H - 120 ||
-        view.zoom > 1.3
-      )
-        go({ x: h.x, z: h.z });
-      else
-        go({
-          x: start().x * 0.69 + h.x * 0.31,
-          z: start().z * 0.69 + h.z * 0.31,
-        });
+    if (
+      !first &&
+      current?.placed &&
+      (current.key !== previous?.key ||
+        current.x !== previous?.x ||
+        current.z !== previous?.z)
+    ) {
+      go({
+        x: current.x,
+        z: current.z,
+        zoom: Math.max(1, (frame ? want : view).zoom),
+      });
     }
   }
   function tick(t) {
@@ -440,9 +456,15 @@ export async function makeView(host, notify) {
   }
   function go(next) {
     want = { ...(frame ? want : view), ...next };
-    want.x = clamp(want.x, -2650, 2100);
-    want.z = clamp(want.z, -1900, 1900);
-    want.zoom = clamp(want.zoom, 0.83, 4.8);
+    constrain(want, bounds.minZoom);
+    // Skip the intervening tiles during long jumps between towns.
+    if (Math.hypot(want.x - view.x, want.z - view.z) > 5000) {
+      cancelAnimationFrame(frame);
+      view = { ...want };
+      frame = 0;
+      redraw();
+      return;
+    }
     if (!frame) {
       prevTime = performance.now();
       frame = requestAnimationFrame(tick);
@@ -485,10 +507,17 @@ export async function makeView(host, notify) {
     } else {
       const a = inverse(last.x, last.y),
         b = inverse(p.x, p.y);
-      view.x = clamp(view.x + a.x - b.x, -2650, 2100);
-      view.z = clamp(view.z + a.z - b.z, -1900, 1900);
+      const before = view.zoom;
       if (p.dist && last.dist)
-        view.zoom = clamp((view.zoom * p.dist) / last.dist, 0.83, 4.8);
+        view.zoom = clamp(
+          (view.zoom * p.dist) / last.dist,
+          bounds.minZoom,
+          4.8,
+        );
+      // Keep the ground point between both fingers under their new midpoint.
+      view.x = a.x - ((b.x - view.x) * before) / view.zoom;
+      view.z = a.z - ((b.z - view.z) * before) / view.zoom;
+      constrain(view, bounds.minZoom);
     }
     last = p;
     redraw();
@@ -512,7 +541,7 @@ export async function makeView(host, notify) {
       q = inverse(p.x, p.y),
       k = clamp(
         (frame ? want.zoom : view.zoom) * Math.exp(-e.deltaY * 0.0017),
-        0.83,
+        bounds.minZoom,
         4.8,
       );
     const f = 1 - view.zoom / k;
@@ -531,7 +560,9 @@ export async function makeView(host, notify) {
     go,
     zoom: (factor) => go({ zoom: (frame ? want : view).zoom * factor }),
     north: () => go({ bearing: 0 }),
-    reset: () => go(start()),
+    reset: (home) =>
+      go(home?.placed ? { ...start(), x: home.x, z: home.z } : start()),
+    fit: (homes) => go(bounds.fit(homes) ?? start()),
     cleanup: () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
@@ -539,6 +570,8 @@ export async function makeView(host, notify) {
         o.geometry.dispose();
         o.material.dispose();
       });
+      world?.dispose();
+      city.dispose?.();
       renderer?.dispose();
     },
   };

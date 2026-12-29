@@ -127,7 +127,7 @@ export function atlasServer(
     }
     if (
       req.method === "GET" &&
-      /^\/atlas\/(?:assets\/city\.json\.gz|[\w-]+\.(?:js|css|woff2)|index\.html|credits\.txt)?$/.test(
+      /^\/atlas\/(?:assets\/(?:city|-?\d_-?\d)\.json\.gz|[\w-]+\.(?:js|css|woff2)|index\.html|credits\.txt)?$/.test(
         path,
       )
     ) {

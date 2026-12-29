@@ -1,5 +1,4 @@
-import { buildingFaces } from "./atlas-buildings.mjs";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { buildCity } from "./atlas-tiles.mjs";
 import { build } from "esbuild";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
@@ -29,14 +28,7 @@ if (publicDemo)
     bundle,
     /api\/atlas|atlas-launch|tgWebAppData|Invalid Atlas snapshot/,
   );
-const city = JSON.parse(
-  gunzipSync(await readFile("atlas/assets/city.json.gz")),
-);
-city.push(buildingFaces(city[0]));
-await writeFile(
-  outdir + "/assets/city.json.gz",
-  gzipSync(JSON.stringify(city)),
-);
+await buildCity(outdir + "/assets");
 if (publicDemo)
   for (let i = 0; i < 9; i++) {
     const file = "home" + i + ".jpg";

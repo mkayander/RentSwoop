@@ -1,3 +1,4 @@
+import { inCity } from "./extent.mjs";
 // A route contains only supplied segments, never a link from an approximate
 // center to a destination. The server removes the private end of each journey.
 function local([lon, lat]) {
@@ -43,7 +44,7 @@ export function enrich(home, data) {
       x,
       z,
       precision: "area",
-      placed: Math.max(Math.abs(x), Math.abs(z)) < 4600,
+      placed: inCity(x, z),
       uncertainty: center.radius,
     });
   }

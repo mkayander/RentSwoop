@@ -43,7 +43,20 @@ export async function atlas(page, origin, mobile, desktop) {
   await click('[aria-label="Night mode"]');
   await screenshot("night");
   await click('[aria-label="Barcelona landmarks"]');
-  await click(".jump");
+  const detail = page.waitForResponse(
+    (r) => r.url().endsWith("/assets/1_-2.json.gz") && r.ok(),
+  );
+  await click("dialog ::-p-text(Badalona)");
+  await detail;
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll(".district")).some(
+      (el) =>
+        el.textContent === "BADALONA" && el.style.visibility === "visible",
+    ),
+  );
+  await screenshot("badalona");
+  await click('[aria-label="Barcelona landmarks"]');
+  await click("dialog .cta");
   await page.keyboard.press("ArrowRight");
   await expect("Rambla apartment");
   await click(".homecard .trips-head .link");
