@@ -74,6 +74,11 @@ test("no cross-city fallback, ambiguous doors, or ambiguous neighborhoods", () =
     "OpenStreetMap",
   );
   expect(g.area("Vilaciutat", "municipality")?.precision).toBe("area");
+  expect(g.area("Port", "neighborhood", "Badalona")).toMatchObject({
+    precision: "area",
+    radius: 1200,
+  });
+  expect(g.area("Port", "neighborhood", "Vilaciutat")).toBeNull();
 });
 test("reject malformed metro data and impossible coordinates", () => {
   for (const metro of [
@@ -83,4 +88,35 @@ test("reject malformed metro data and impossible coordinates", () => {
   ]) {
     expect(() => buildGeocoder({ ...fixture(), metro })).toThrow(/Invalid/);
   }
+});
+
+test("CartoCiudad adds unique scoped doors without overriding ambiguous or known matches", () => {
+  const points = [
+    ["Vilaciutat", "CALLE PROVA", "7", 2.3, 41.5, "08001"],
+    ["Vilaciutat", "CALLE PROVA", "8", 2.3, 41.5, "08001"],
+    ["Vilaciutat", "CALLE FUITA", "3", 2.3, 41.5, "08001"],
+    ["Vilaciutat", "CALLE NOU", "9", 2.32, 41.51, "08001"],
+    ["Vilaciutat", "CALLE NOU", "9", 2.34, 41.52, "08001"],
+    ["Barcelona", "CALLE PROVA", "7", 2.3, 41.5, "08001"],
+    ["Barcelona", "AVENIDA EXEMPLE", "46", 2.31, 41.51, "08001"],
+  ];
+  const cnig = points.map((p) => JSON.stringify(p)).join("\n");
+  const g = buildGeocoder({ ...fixture(), cnig });
+  expect(g.exact("Carrer Prova", "7", "Vilaciutat")?.longitude).toBe(2.22);
+  expect(g.exact("Carrer Prova", "8", "Vilaciutat")).toMatchObject({
+    longitude: 2.3,
+    latitude: 41.5,
+    radius: 0,
+    source: expect.stringContaining("CartoCiudad"),
+  });
+  expect(g.exact("Carrer Prova", "8", "Barcelona")).toBeNull();
+  expect(g.exact("Carrer Fuita", "3", "Vilaciutat")).toBeNull();
+  expect(g.exact("Carrer Nou", "9", "Vilaciutat")).toBeNull();
+  expect(g.street("Carrer Nou", "Vilaciutat")?.precision).toBe("street");
+  expect(g.exact("Prova", "7", "Barcelona")).toBeNull();
+  expect(g.exact("Exemple", "46", "Barcelona")).toBeNull();
+  expect(g.exact("Avinguda Exemple", "46", "Barcelona")?.longitude).toBe(2.31);
+  expect(() => buildGeocoder({ ...fixture(), cnig: "[]" })).toThrow(
+    /Invalid CartoCiudad/,
+  );
 });

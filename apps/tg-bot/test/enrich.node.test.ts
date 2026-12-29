@@ -179,3 +179,21 @@ test("the selected beach name follows the modeled journey, with stored measureme
   put(row, raw.replace("Platja de Prova", "<bad>"));
   expect(rental(row, now)).toBeUndefined();
 });
+test("an exact match outside the declared area does not override location uncertainty", () => {
+  const g = {
+    exact: () => ({ ...place, observed: "today" }),
+    street: () => null,
+    area: (_name: string, kind?: string) =>
+      kind === "neighborhood"
+        ? {
+            ...place,
+            name: "El Clot",
+            precision: "area" as const,
+            longitude: 2.48,
+            radius: 600,
+            observed: "today",
+          }
+        : null,
+  };
+  expect(resolvePlace(home(), g, now)).toBeUndefined();
+});

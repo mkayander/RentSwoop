@@ -1,3 +1,4 @@
+import type { Geocoder, GeoMatch } from "../scripts/geocoder.ts";
 import { test, expect } from "vitest";
 import type { Apartment } from "@rentswoop/housing";
 import { placeInput, placeInputs } from "../scripts/place-input.ts";
@@ -125,4 +126,109 @@ test("no marketing phrases, guessed cities, conflicting claims or amenity slugs"
       ),
     ),
   ).toEqual([]);
+});
+
+function index(towns = ["Barcelona", "Badalona"]): Geocoder {
+  const hit = (
+    name: string,
+    precision: GeoMatch["precision"],
+    longitude = 2.2,
+  ) => ({
+    precision,
+    name,
+    longitude,
+    latitude: 41.39,
+    radius: 420,
+    source: "synthetic",
+    observed: "2026-03-08",
+  });
+  return {
+    municipalities: towns,
+    exact: () => null,
+    street: (s, c) =>
+      s === "Carrer Demo" && c && towns.includes(c) ? hit(s, "street") : null,
+    area: (s, p, c) => {
+      if (p === "municipality") return null;
+      if (s === "Remote") return hit(s, "area", 2.5);
+      if (
+        s === "Prova" ||
+        s === "El Clot" ||
+        s === "Port" ||
+        s === "Centre" ||
+        s === "El Camp d’en Grassot i Gràcia Nova"
+      )
+        return hit(s, "area");
+      if (s === "Example" && c === "Badalona") return hit(s, "area");
+      return null;
+    },
+  };
+}
+test("a full indexed locality can lead an imported card or use a verified city URL slot", () => {
+  const g = index();
+  const match = (s: string) => placeInputs(home(s), undefined, g);
+  expect(match("Example · Badalona · 84 m²")[0]).toMatchObject({
+    kind: "area",
+    name: "Example",
+    city: "Badalona",
+  });
+  expect(match("Gràcia Nova · Barcelona")[0]).toMatchObject({
+    kind: "area",
+    name: "El Camp d’en Grassot i Gràcia Nova",
+  });
+  expect(match("Carrer Demo 3 · L'Hospitalet")[0]).toMatchObject({
+    kind: "address",
+    city: "L’Hospitalet de Llobregat",
+  });
+  expect(match("Carrer Demo 5 · Sant Boi")[0]).toMatchObject({
+    kind: "address",
+    city: "Sant Boi de Llobregat",
+  });
+  expect(match("Port · Badalona")[0]).toMatchObject({
+    kind: "area",
+    city: "Badalona",
+  });
+  const url =
+    "https://www.fotocasa.es/es/alquiler/vivienda/barcelona-capital/poblenou/222/d";
+  const fromCard = (title: string) =>
+    placeInputs(home(title, "", url, "fotocasa:222"), undefined, g);
+  expect(fromCard("El Clot · 84 m²")[0]).toMatchObject({
+    kind: "area",
+    city: "Barcelona",
+    name: "El Clot",
+  });
+  expect(fromCard("Example · Badalona")).toEqual([]);
+  expect(fromCard("Barcelona · 84 m²")).toEqual([]);
+  expect(fromCard("Carrer Demo 3 · Outsideville")).toEqual([]);
+  expect(fromCard("Bright apartment near El Clot · 84 m²")).toEqual([]);
+  expect(
+    placeInputs(home("Example · Badalona", "Address conflict"), undefined, g),
+  ).toEqual([]);
+  expect(
+    placeInputs(
+      home("Example · Badalona", "", url, "fotocasa:333"),
+      undefined,
+      g,
+    ),
+  ).toEqual([]);
+});
+test("an omitted municipality needs one overlapping street and area pair and never supplies a door", () => {
+  const match = (s: string) => placeInputs(home(s), undefined, index());
+  expect(match("Carrer Demo 17 · Example")).toEqual([
+    {
+      kind: "street",
+      city: "Badalona",
+      street: "Carrer Demo",
+      source: "provider_display",
+    },
+  ]);
+  for (const s of [
+    "Carrer Demo 17 · Prova",
+    "Carrer Demo 17 · Remote",
+    "Carrer Demo · Centre",
+    "Carrer Demo · Unknown",
+    "Example · Prova",
+    "Carrer Demo 17 · Example · Unlisted city",
+    "Carrer Demo 17 · Badalona, Barcelona",
+  ])
+    expect(match(s)).toEqual([]);
 });

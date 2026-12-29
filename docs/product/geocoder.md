@@ -46,9 +46,21 @@ geo="$HOME/.config/rentswoop/geo"
 
 The [extractor](../../apps/tg-bot/scripts/geo-metro.py) assigns each tagged address or road sample to exactly one administrative municipality using point-in-polygon tests. It skips missing and overlapping municipality matches. Barcelona city uses the municipal sources above. Elsewhere, exact street and number matches can come from an OSM address node or a point inside an addressed building. Coverage varies by municipality. Named beach points represent mapped beach polygons. They do not establish a public entrance, parking, swimming conditions or accessibility.
 
+## Additional address coverage
+
+Install the optional [CartoCiudad supplement](cartociudad.md) for missing streets and doors. The enrichment process reads this index locally. It never submits listing addresses to a public service. The address match identifies a mapped door. Check the advertised location with the owner before relying on it.
+
 ## Resolution rules
 
-- Supply the declared municipality, an explicit street and house number. A single address string defaults to Barcelona. Optional Barcelona postal codes must match the record. A listing outside the municipality must pass its own city to every lookup.
+- Prefer the declared municipality, an explicit street and house number. A single address string defaults to Barcelona. Optional Barcelona postal codes must match the record. A listing outside the municipality must pass its own city to every lookup.
 - Accents, common Catalan and Spanish road types, abbreviations and articles are normalized. Distinct street records sharing an alias make that alias ambiguous. Conflicting door positions are rejected. No nearest-number search, range interpolation or free-text guessing occurs.
 - A missed door can still have an approximate street extent. Neighborhoods, districts and municipalities are separate approximate lookups. The extent uses the midpoint of the available samples or bounds. The planning radius extends to a corner, with a 100 m minimum. Isolated OSM locality labels receive a 1,200 m minimum. These radii are heuristics and may miss parts of a street or neighborhood. A zero radius identifies a unique mapped address, without confirming that a listing describes that property.
 - Each result includes a source edition and lookup timestamp. The lookup date cannot refresh the underlying dataset. An approximate result must retain its precision and uncertainty in any display or estimate. Preserve existing operator evidence and reject conflicts. Keep listing details, home and office coordinates and private audit rows out of logs.
+
+## How the importer resolves incomplete cards
+
+A structured locality can be the first part of the title, as in `El Clot · Barcelona`. A matching provider URL can supply the city from its municipality slot. Other URL segments such as amenities cannot supply an address. The lookup also handles short city names such as L’Hospitalet and Sant Boi, and the Barcelona neighborhood abbreviation Gràcia Nova. The named [Port de Badalona](https://www.openstreetmap.org/way/349432696) area uses a 1,200 m buffer around the midpoint of the marina bounds from the December 2026 OpenStreetMap extract. It is an approximate area reference.
+
+When a city is absent the resolver requires a unique combination of street and named locality in the local municipality index, with overlapping uncertainty radii. Even a supplied number only yields street precision in this case. A city name alone is insufficient. A mapped street or door outside a separately mapped locality by more than the combined radii and a 200 m tolerance is withheld.
+
+The lookup rejects conflicting notes and provider identities. To improve unresolved cards, retain the original explicit municipality, neighborhood, street type and number in the structured importer fields or a source-supported [location line](atlas-enrichment.md#supplying-a-location). Never substitute a guessed number or city center.

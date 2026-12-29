@@ -1,3 +1,4 @@
+import type { Geocoder } from "./geocoder.ts";
 import type { Apartment } from "@rentswoop/housing";
 import { primaryIdentity, words } from "./primary-page.ts";
 
@@ -17,12 +18,15 @@ const cities = names(
 );
 cities.set("barcelona capital", "Barcelona");
 cities.set("hospitalet de llobregat", "L’Hospitalet de Llobregat");
+cities.set("l hospitalet", "L’Hospitalet de Llobregat");
+cities.set("sant boi", "Sant Boi de Llobregat");
 const districts = names(
   "Ciutat Vella|Eixample|Sants-Montjuïc|Les Corts|Sarrià-Sant Gervasi|Gràcia|Horta-Guinardó|Nou Barris|Sant Andreu|Sant Martí",
 );
 const neighborhoods = names(
   "El Born|Poblenou|El Poblenou|El Clot|Barceloneta|La Barceloneta|Gòtic|El Gòtic|Sant Antoni|Fort Pienc|El Fort Pienc|Dreta de l’Eixample|La Dreta de l’Eixample|La Nova Esquerra de l’Eixample|L’Antiga Esquerra de l’Eixample|Vila de Gràcia|La Vila de Gràcia|Sagrada Família|La Sagrada Família|El Raval|Sants|La Sagrera|Diagonal Mar|La Vila Olímpica del Poblenou|El Camp de l’Arpa del Clot|El Parc i la Llacuna del Poblenou|El Besòs i el Maresme|La Verneda i la Pau|Sant Martí de Provençals|Provençals del Poblenou|El Poble-sec|El Baix Guinardó|El Guinardó|El Carmel|El Coll|La Salut|Horta|El Putxet i el Farró|Sant Gervasi - Galvany|Sant Gervasi - la Bonanova|La Bordeta|La Marina de Port|Sants-Badal|Hostafrancs|Sarrià|Pedralbes|Vallcarca i els Penitents|El Camp d’en Grassot i Gràcia Nova|La Satalia|Sant Pere, Santa Caterina i la Ribera",
 );
+neighborhoods.set("gracia nova", "El Camp d’en Grassot i Gràcia Nova");
 const plain = (s: string) => s.length <= 100 && /^[\p{L} .’'()-]+$/u.test(s);
 function municipality(s: string) {
   const name = s.trim().replace(/^08\d{3} +/, "");
@@ -195,6 +199,124 @@ function display(raw: string): PlaceInput[] {
   }
   return point ? [point, ...areas] : areas;
 }
+// Indexed lookup for importer slots. Never search arbitrary notes or ad copy.
+// City-less records need a unique street and locality pair in the local index.
+function localDisplay(
+  raw: string,
+  g: Geocoder,
+  portalCity?: string,
+): PlaceInput[] {
+  if (raw.length > 300) return [];
+  const parts = raw.split(" · ");
+  if (parts.length < 2 || parts.length > 4) return [];
+  const fields = parts.flatMap((s) => s.split(",").map((t) => t.trim()));
+  const source = "provider_display";
+  const locality = parts[1].trim();
+  const harbor = /^(?:badalona port|port de badalona)$/.test(words(locality));
+  if (harbor) fields.push("Badalona", "Port");
+  // A neighborhood can share its name with another municipality. Respect
+  // the city slot in "area, city" while rejecting contradictory town names.
+  const tail = municipality(locality.split(",").at(-1) ?? "");
+  const town = (s: string) => {
+    const known = municipality(s);
+    if (known || !plain(s)) return known;
+    if (tail && g.area(s, "neighborhood", tail)) return;
+    return g.area(s, "municipality")?.name;
+  };
+  const declared = new Set(
+    fields
+      .map(town)
+      .filter((x) => x !== undefined)
+      .map((s) => municipality(s) ?? s),
+  );
+  // A verified URL can supply a missing city. An unrecognized locality
+  // after an address could instead be a different town.
+  if (
+    !declared.size &&
+    portalCity &&
+    address(parts[0], portalCity, source) &&
+    !/^\d/.test(locality) &&
+    !g.area(locality, undefined, portalCity)
+  )
+    return [];
+  if (portalCity) declared.add(portalCity);
+  if (declared.size > 1) return [];
+  const city = [...declared][0];
+  if (!city) {
+    if (
+      !g.municipalities?.length ||
+      parts[1].includes(",") ||
+      !plain(parts[1]) ||
+      parts.slice(2).some((t) => !/^\d/.test(t))
+    )
+      return [];
+    const label = parts[1].trim();
+    if (
+      /^(centre|centro|port|unknown|district|zona)$/i.test(label) ||
+      marketing.test(words(label))
+    )
+      return [];
+    const matches: PlaceInput[] = [];
+    for (const town of g.municipalities) {
+      const road = address(parts[0], town, source, true);
+      if (!road || road.kind === "area") continue;
+      const street = g.street(road.street, town);
+      const zone = g.area(label, undefined, town);
+      if (!street || !zone) continue;
+      if (
+        Math.hypot(
+          (zone.latitude - street.latitude) * 111400,
+          (zone.longitude - street.longitude) * 84500,
+        ) >
+        street.radius + zone.radius
+      )
+        continue;
+      // Do not infer a building or narrow a long street to an invented point.
+      matches.push({ kind: "street", city: town, street: road.street, source });
+    }
+    return matches.length === 1 ? matches : [];
+  }
+  const candidates: PlaceInput[] = [];
+  if (!town(parts[0])) {
+    const point = address(parts[0], city, source);
+    if (point) candidates.push(point);
+  }
+  if (
+    parts.length >= 3 &&
+    streetKind.test(locality) &&
+    !parts[1].includes(",") &&
+    parts[2].split(",").some((token) => town(token.trim()) === city)
+  ) {
+    const road = address(locality, city, source);
+    if (road) candidates.push(road);
+  }
+  for (const field of fields) {
+    if (town(field) || streetKind.test(field)) continue;
+    const label = field
+      .replace(/[–—]/g, "-")
+      .replace(/^(?:barri|barrio|distrito|districte|district) (?:de )?/iu, "");
+    const local = area(label, city, source, "neighborhood");
+    if (!local || local.kind !== "area") continue;
+    const hit = g.area(local.name, local.precision, city);
+    if (hit && words(hit.name) !== words(city)) candidates.push(local);
+  }
+  // Bare street names are eligible only in the importer’s street · area, city
+  // form. Do not read a metadata field as a street or infer a number.
+  const pair = locality.split(",").map((x) => x.trim());
+  if (
+    !candidates.length &&
+    pair.length === 2 &&
+    town(pair[1]) === city &&
+    plain(pair[0]) &&
+    !town(parts[0]) &&
+    !marketing.test(words(pair[0]))
+  ) {
+    const road = address(parts[0], city, source, true);
+    if (road?.kind === "street" && g.street(road.street, city))
+      candidates.push(road);
+  }
+  return candidates;
+}
 function streetKey(s: string) {
   return words(s.replace(streetKind, "")).replace(
     /^(?:de la |de l |de |del |dels |d )/,
@@ -204,7 +326,11 @@ function streetKey(s: string) {
 
 /** Private candidate inputs, never coordinates. Always require a unique exact
  * local dataset match in the declared municipality before using one. */
-export function placeInputs(row: Apartment, supplied?: unknown): PlaceInput[] {
+export function placeInputs(
+  row: Apartment,
+  supplied?: unknown,
+  index?: Geocoder,
+): PlaceInput[] {
   const p = row.properties;
   const text = (k: string) =>
     p[k]?.rich_text
@@ -244,16 +370,15 @@ export function placeInputs(row: Apartment, supplied?: unknown): PlaceInput[] {
     if (!point) return [];
     candidates.push(point);
   }
-  candidates.push(
-    ...display(p.Apartment?.title?.map((t) => t.plain_text).join("") ?? ""),
-  );
+  const raw = p.Apartment?.title?.map((t) => t.plain_text).join("") ?? "";
   const path = new URL(url).pathname.split("/").filter(Boolean);
   const slug = listing.startsWith("habitaclia:")
     ? path.at(-3)
     : listing.startsWith("fotocasa:")
       ? path[3]
       : undefined;
-  const city = slug ? municipality(slug) : undefined;
+  const city = slug ? municipality(slug.replaceAll("-", " ")) : undefined;
+  candidates.push(...(index ? localDisplay(raw, index, city) : display(raw)));
   if (city && candidates.some((x) => x.city !== city)) return [];
   if (listing.startsWith("habitaclia:") && city === "Barcelona") {
     const candidate = area(path.at(-4) ?? "", city, "portal_url");

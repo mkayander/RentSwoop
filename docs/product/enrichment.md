@@ -18,6 +18,19 @@ pnpm enrich --live
 
 Upgrade backs up the source definition and selected active fields, then adds a single optional text column. Apply backs up affected rows, re-reads each page, checks its parent, identity and input fields, writes and verifies the result. A concurrent change skips the write. Notion has no atomic compare-and-set, so schedule outside bulk imports. If interrupted, preview again to reconcile changes. An immediate repeat on unchanged inputs should plan zero writes.
 
+## Inspect location coverage
+
+Run `pnpm enrich --live` to preview without writes. The four precision counts show how many eligible homes the current data can locate. Compare them with `current`, the count of valid saved model records. The preview reports potential additions in `addedLocations` and refinements in `upgradedToBuilding`. A saved record protected against edits may reduce the actual write count. Check `verified` after applying and run another preview.
+
+| Result            | Meaning                                                                 |
+| ----------------- | ----------------------------------------------------------------------- |
+| protectedLocation | Separate location evidence already exists or needs review               |
+| noSafeInput       | No usable structured location survived validation                       |
+| unmatched         | A candidate was available but the map could not resolve it consistently |
+| held              | Identity, review, age or eligibility checks prevented enrichment        |
+
+See [address matching](geocoder.md) and the [optional CartoCiudad index](cartociudad.md). The supplement improves numbered address coverage in the wider Barcelona area and requires no schema migration.
+
 ## Run automatically
 
 Schedule `bash apps/tg-bot/scripts/enrich-cycle.sh` every 30 minutes from a pinned, private installation with the pinned Node on PATH. Use a user timer on Linux or Windows Task Scheduler with WSL and the signed-in user. Pin the path to trusted release code and update it when deploying changes. After a new road extract arrives, the cycle rebuilds the bathing list against the pinned ACA edition. Review new annual classifications each season. The host must be awake. Runs do not overlap. On resumption the next cycle reads the entire active inventory, so a missed interval needs no replay.

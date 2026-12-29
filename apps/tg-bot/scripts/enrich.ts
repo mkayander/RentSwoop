@@ -54,7 +54,8 @@ export function resolvePlace(
     )
   )
     return;
-  for (const x of placeInputs(row)) {
+  const inputs = placeInputs(row, undefined, g);
+  for (const x of inputs) {
     const point =
       x.kind === "area"
         ? g.area(x.name, x.precision, x.city)
@@ -63,6 +64,27 @@ export function resolvePlace(
             : null) ?? g.street(x.street, x.city));
     if (!point) continue;
     const { latitude, longitude, radius, source, name } = point;
+    // Reject a street or door that is clearly outside a separately mapped locality.
+    if (
+      x.kind !== "area" &&
+      inputs.some((candidate) => {
+        if (candidate.kind !== "area") return false;
+        const zone = g.area(
+          candidate.name,
+          candidate.precision,
+          candidate.city,
+        );
+        return (
+          zone &&
+          Math.hypot(
+            (zone.latitude - latitude) * 111400,
+            (zone.longitude - longitude) * 84500,
+          ) >
+            zone.radius + radius + 200
+        );
+      })
+    )
+      return;
     return {
       latitude,
       longitude,
@@ -434,6 +456,11 @@ async function plan(
   const metrics = {
     active: rows.length,
     held: 0,
+    protectedLocation: 0,
+    noSafeInput: 0,
+    unmatched: 0,
+    addedLocations: 0,
+    upgradedToBuilding: 0,
     building: 0,
     street: 0,
     neighborhood: 0,
@@ -464,7 +491,8 @@ async function plan(
     }
     if (p.Fees?.number == null) metrics.unknownFees++;
     if (p.Parking?.number == null) metrics.unknownParking++;
-    if (rental(row, now)) metrics.current++;
+    const previous = rental(row, now);
+    if (previous) metrics.current++;
     const age = now - Date.parse(first(row));
     if (
       !/^[a-f0-9]{32}$/.test(compact(row.id)) ||
@@ -484,7 +512,20 @@ async function plan(
     if (place) {
       located.set(row, place);
       metrics[place.precision]++;
-    }
+      if (!previous) metrics.addedLocations++;
+      else if (
+        place.precision === "building" &&
+        previous.place.precision !== "building"
+      )
+        metrics.upgradedToBuilding++;
+    } else if (
+      !["missing_schema", "missing_evidence"].includes(
+        listingOrigin(row, now).reason,
+      )
+    )
+      metrics.protectedLocation++;
+    else if (placeInputs(row, undefined, g).length) metrics.unmatched++;
+    else metrics.noSafeInput++;
     if (p.Check?.select?.name === "Blocked") continue;
     const { patch: costs, state } = costEvidence(
       row,
