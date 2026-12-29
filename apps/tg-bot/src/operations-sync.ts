@@ -1,5 +1,6 @@
+import { provision, type Access } from "./direct.ts";
 import { type Apartment } from "@rentswoop/housing";
-import { requireValid, type Entry } from "../lib/journal.ts";
+import { ordered, requireValid, type Entry } from "../lib/journal.ts";
 import {
   backup,
   commitOperations,
@@ -130,11 +131,18 @@ export async function syncOperations(e: Env, now: number) {
     receipt,
   ]);
   const config = pages.filter((p) => plain(p.properties[marker].rich_text));
-  if (!config.length) return;
+  if (!config.length) return provision(e.DB, workspace, null, now);
   requireValid(config.length === 1);
   const anchor = config[0],
     setting = plain(anchor.properties[marker].rich_text);
-  const id = /^v1:([a-f0-9]{32})$/.exec(setting)?.[1];
+  const pairing =
+    /^v2:([a-f0-9]{32}):(probe|merge|direct):([a-zA-Z0-9_-]{87})$/.exec(
+      setting,
+    );
+  const access: Access | null = pairing
+    ? { mode: pairing[2] as Access["mode"], client: pairing[3] }
+    : null;
+  const id = pairing?.[1] ?? /^v1:([a-f0-9]{32})$/.exec(setting)?.[1];
   requireValid(id && id !== workspace && id !== compact(source));
   const previous = plain(anchor.properties[receipt].rich_text);
   async function acknowledge(status: string) {
@@ -160,26 +168,53 @@ export async function syncOperations(e: Env, now: number) {
     const queue = pages.map(request);
     const claims = await parity(e.DB, queue);
     stage = "journal";
-    const rows = (
-      await readSource(e, id, [
-        "Event",
-        "Kind",
-        "Subject",
-        "Basis",
-        "Observed",
-        "Detail",
-      ])
-    ).map(event);
+    const previousBackup = access ? await latest(e.DB, workspace) : null;
+    const committed = previousBackup
+      ? await unpack(workspace, previousBackup)
+      : null;
+    requireValid(!access || committed);
+    const handoff =
+      access?.mode === "direct"
+        ? []
+        : (
+            await readSource(e, id, [
+              "Event",
+              "Kind",
+              "Subject",
+              "Basis",
+              "Observed",
+              "Detail",
+            ])
+          ).map(event);
+    requireValid(access?.mode === "direct" || handoff.length > 0);
+    requireValid(new Set(handoff.map((r) => r.Event)).size === handoff.length);
+    const rows = committed ? ordered([...committed.rows, ...handoff]) : handoff;
     requireValid(rows.length > 0);
     stage = "validation";
     const snapshot = await backup({ workspace, rows, queue });
     stage = "storage";
     await prepareOperations(e.DB);
-    const r = await commitOperations(e.DB, workspace, snapshot);
+    const r = await commitOperations(
+      e.DB,
+      workspace,
+      snapshot,
+      false,
+      previousBackup?.revision,
+    );
+    await provision(e.DB, workspace, access, now);
+    const channel = access
+      ? " mode=" +
+        access.mode +
+        (access.mode === "probe" &&
+        e.ATLAS_ORIGIN &&
+        /^https:\/\/[a-z0-9.-]+$/.test(e.ATLAS_ORIGIN)
+          ? " api=" + e.ATLAS_ORIGIN
+          : "")
+      : "";
     stage = "receipt";
     const date = new Date(now).toISOString().slice(0, 13);
     await acknowledge(
-      `ok ${date}Z rev=${r.revision} events=${r.events} requests=${r.requests} claims=${claims} added=${r.added} sha256=${r.digest}`,
+      `ok ${date}Z rev=${r.revision} events=${r.events} requests=${r.requests} claims=${claims} added=${r.added} sha256=${r.digest}${channel}`,
     );
     return r;
   } catch (error) {
