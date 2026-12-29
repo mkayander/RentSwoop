@@ -424,8 +424,7 @@ await test("private destinations use only bound places and never expose work coo
 import { buildingFaces } from "./atlas-buildings.mjs";
 import { miniature } from "../atlas/city.js";
 import { cityNear } from "../atlas/viewport.js";
-import { gunzipSync } from "node:zlib";
-import { readFileSync } from "node:fs";
+import { readTile } from "./atlas-tiles.mjs";
 
 const rect = (x, z, u, v) => [x, z, u, z, u, v, x, v];
 await test("repeated footprints keep the taller roof, preserve holes and separate overlapping roof levels", () => {
@@ -471,12 +470,13 @@ await test("party walls retain only the exposed step, partial overlaps and court
   ]);
 });
 
-await test("Barcelona mesh has no overlapping vertical facade spans across the full zoom range", () => {
-  const [houses] = JSON.parse(
-    gunzipSync(
-      readFileSync(new URL("../atlas/assets/city.json.gz", import.meta.url)),
-    ),
-  );
+await test("Barcelona mesh has no overlapping vertical facade spans across the full zoom range", async () => {
+  // Densest Barcelona tile and both sides of the Badalona boundary.
+  const houses = [];
+  for (const file of ["-1_-1.json.gz", "0_-2.json.gz", "1_-2.json.gz"]) {
+    const [more] = await readTile({ file });
+    for (const house of more) houses.push(house);
+  }
   const faces = JSON.parse(JSON.stringify(buildingFaces(houses)));
   const mesh = miniature([houses, [], [], [], [], faces]);
   const { array: positions } = mesh.geometry.attributes.position;

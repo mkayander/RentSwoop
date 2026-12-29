@@ -1,3 +1,4 @@
+import { inCity } from "./extent.mjs";
 import { beaches, gyms, kmBetween } from "@rentswoop/housing/sites";
 import { matchingArea } from "./areas.mjs";
 // Synthetic catalog. Local axes are east and south in metres from 2.19 E, 41.395 N.
@@ -315,9 +316,7 @@ export function projectHome(h, id, districts) {
     id,
     x,
     z,
-    placed:
-      Boolean(district) ||
-      (h.precision === "building" && Math.max(Math.abs(x), Math.abs(z)) < 4600),
+    placed: Boolean(district) || (h.precision === "building" && inCity(x, z)),
   };
 }
 export function clusters(list, chosen) {

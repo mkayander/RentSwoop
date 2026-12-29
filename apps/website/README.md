@@ -56,7 +56,7 @@ The home page uses a CSS preview. Choose **Try Barcelona demo** on the built sit
 
 1. Open **Travel zones**. Each demo home uses its nearest listed [gym and bathing beach](../../docs/product/sites.md) by great-circle distance. At 15 minutes by bike, Marina loft, Rambla apartment and Garden duplex fit all three limits. Choose **Try 20 min by bike**, then open the seven matching homes. Balcony on Girona, Mercat studio, Seafront flat and Provença penthouse have joined the list.
 2. Choose **Compare two** to see Marina loft against a new option. A trailing + marks a cost floor. Check the limiting journey and missing fees before choosing a home. Select a different comparison from the dropdown or open the setup guide.
-3. **Edit places** changes each journey independently. Disable a destination to drop that constraint, or move a demo destination on the map to set one shared point for every home. **Undo** restores the baseline. The arrows switch homes, the homes count opens a keyboard-accessible list, and Escape closes a sheet. The Barcelona menu jumps to the landmarks. The compass faces north, 2D flattens the view, and the brand resets the camera.
+3. **Edit places** changes each journey independently. Disable a destination to drop that constraint, or move a demo destination on the map to set one shared point for every home. **Undo** restores the baseline. The arrows switch homes, the homes count opens a keyboard-accessible list, and Escape closes a sheet. The Barcelona menu jumps to towns and landmarks. Choose **Fit visible homes** to frame the filtered locations together. The compass faces north, 2D flattens the view, and the target returns to the selected home and the brand resets the camera.
 
 ### Static, private viewer
 
@@ -74,9 +74,22 @@ The viewer never geocodes or requests routes. A stored journey is evaluated at i
 
 ### Geography and diagnostics
 
-Three.js supports the stylized monuments and a pitched scene from one fixed Barcelona extract. This avoids an online tile provider. The same geometry drives a flat Canvas fallback without WebGL. Without either renderer, use the list, filters and comparison. Camera transitions respect reduced motion. The example arcs and circles are illustrative. Private network areas come only from explicit local imports. The public demo never reads those files.
+Three.js supports the stylized monuments and a pitched scene across Greater Barcelona. Both builds serve the map from the same origin as the app. The same geometry drives a flat Canvas fallback without WebGL. Without either renderer, use the list, filters and comparison. Camera transitions respect reduced motion. The example arcs and circles are illustrative. Private network areas come only from explicit local imports. The public demo never reads those files.
 
-The local map source is `atlas/assets/city.json.gz`. The public and private builds append a table of visible building faces to the bundled copy. This removes repeated footprints and trims shared walls at neighboring rooflines. Serve the generated file with its matching viewer. The original source stays unchanged. No tile server or key is required. This derivative of OpenFreeMap/OpenMapTiles data is shared under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors. The downloadable database is available at `/atlas/assets/city.json.gz`. [Source credits](atlas/assets/credits.txt) include the original tile URL and illustrative interiors under the [Unsplash License](https://unsplash.com/license). Each build includes `credits.txt` with library and font licenses.
+The [72 source tiles](atlas/assets/metro-city) span 45 × 40 km and contain only public geometry. The build compiles visible building faces across tile boundaries, then writes a coarse overview at `/atlas/assets/city.json.gz` and 5 km tiles at `/atlas/assets/{column}_{row}.json.gz`. Deploy the complete assets directory together with the new viewer. The camera loads at most four detailed tiles at once and releases them on departure. At wide zoom, or when detail is unavailable, the overview keeps the coastline, streets and parks visible. No external tile server, database, or API key is required.
+
+The tiles are derived from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). [Source credits](atlas/assets/credits.txt) include the extract edition and illustrative interiors under the [Unsplash License](https://unsplash.com/license). Each build includes `credits.txt` with library and font licenses.
+
+To refresh, prepare the [road environment and Catalonia PBF](../../docs/product/roads.md) and run from `apps/website`.
+
+```bash
+geo="$HOME/.config/rentswoop/geo"
+"$geo/road-env/bin/python" scripts/atlas-city.py "$geo/catalonia.osm.pbf"
+pnpm build
+pnpm smoke
+```
+
+Review coastal geometry, municipal jump points and source credits before committing the generated tiles. Keep the PBF, location caches and private listings outside the repository.
 
 The browser smoke command builds the private viewer separately, checks the public scenario and undo, exercises 150 synthetic homes, simulates failed graphics and verifies authenticated launches locally. It writes synthetic desktop day, night and mobile JPEGs to `lighthouse-reports/atlas/` for the Website artifact. These tests use desktop Chrome viewport emulation. Real-device checks are in the [Atlas operations guide](../../docs/product/atlas.md).
 
@@ -87,7 +100,7 @@ In the private viewer choose **Travel zones → Edit places → Add destination*
 - **Required** places must all match. Solid outlines show imported limits. Green marks the intersection of at least two active required polygons when all are available. Enabled catalog trips still constrain the result independently. Disable those trips to evaluate personal places alone.
 - **Preferred** places use dashed outlines. Each match adds one point to the ordering under **homes in reach**. Ties keep catalog order. Neither setting changes the bot policy.
 - Choose one of the imported mode and time buttons. An unsupported combination remains unknown. Only confirmed building coordinates qualify for polygon membership. Boundary points count, interiors of holes do not. This checks membership in a supplied area and cannot establish an exact journey time. Check the source, generation date and transit arrival time before acting.
-- The **homes in reach** list works without graphics. The city model covers central Barcelona. Filtering uses the original geographic coordinates even beyond the displayed map.
+- The **homes in reach** list works without graphics. The city model covers Greater Barcelona with a margin around the edges for panning. Filtering uses the original geographic coordinates even beyond the displayed map.
 
 #### Prepare a local router export
 

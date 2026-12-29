@@ -123,45 +123,63 @@ function expose(edges, walls) {
 export function buildingFaces(houses) {
   const tops = roofHeights(houses),
     walls = [],
-    lines = new Map();
-  for (const [i, f] of houses.entries()) {
-    if (!tops[i]) continue;
-    for (let j = 1; j < f.length; j++) {
-      const ring = f[j];
-      for (let a = 0; a < ring.length; a += 2) {
-        const x = ring.at(a - 2),
-          z = ring.at(a - 1),
-          u = ring[a],
-          v = ring[a + 1];
-        const dx = u - x,
-          dz = v - z;
-        if (!dx && !dz) continue;
-        // Canonical integer line equation. Use x along non-vertical lines.
-        const forward = dx > 0 || (!dx && dz > 0);
-        const divisor = gcd(Math.abs(dx), Math.abs(dz)) * (forward ? 1 : -1);
-        const key = [
-          dx / divisor,
-          dz / divisor,
-          (dx * z - dz * x) / divisor,
-        ].join(",");
-        const start = forward ? [x, z] : [u, v],
-          end = forward ? [u, v] : [x, z];
-        const edges = lines.get(key) ?? [];
-        edges.push({
-          i,
-          j,
-          a,
-          h: tops[i],
-          forward,
-          start,
-          end,
-          lo: start[dx ? 0 : 1],
-          hi: end[dx ? 0 : 1],
-        });
-        lines.set(key, edges);
+    passes = Math.max(1, Math.ceil(houses.length / 45000));
+  // Shard by line, never by building. Cap peak memory for large extracts
+  // while keeping all potentially overlapping edges in the same pass.
+  for (let pass = 0; pass < passes; pass++) {
+    const lines = new Map();
+    for (const [i, f] of houses.entries()) {
+      if (!tops[i]) continue;
+      for (let j = 1; j < f.length; j++) {
+        const ring = f[j];
+        for (let a = 0; a < ring.length; a += 2) {
+          const x = ring.at(a - 2),
+            z = ring.at(a - 1),
+            u = ring[a],
+            v = ring[a + 1];
+          const dx = u - x,
+            dz = v - z;
+          if (!dx && !dz) continue;
+          // Canonical integer line equation. Use x along non-vertical lines.
+          const forward = dx > 0 || (!dx && dz > 0);
+          const divisor = gcd(Math.abs(dx), Math.abs(dz)) * (forward ? 1 : -1);
+          const intercept = (dx * z - dz * x) / divisor;
+          if (Math.abs(intercept) % passes !== pass) continue;
+          const key = [dx / divisor, dz / divisor, intercept].join(",");
+          const start = forward ? [x, z] : [u, v],
+            end = forward ? [u, v] : [x, z];
+          const edges = lines.get(key) ?? [];
+          edges.push({
+            i,
+            j,
+            a,
+            h: tops[i],
+            forward,
+            start,
+            end,
+            lo: start[dx ? 0 : 1],
+            hi: end[dx ? 0 : 1],
+          });
+          lines.set(key, edges);
+        }
+      }
+    }
+    for (const edges of lines.values()) {
+      if (edges.length < 2) continue;
+      edges.sort((a, b) => a.lo - b.lo);
+      // Axis-aligned streets can put hundreds of independent buildings
+      // on one line. Only compare connected runs of overlapping spans.
+      for (let i = 0; i < edges.length;) {
+        let j = i + 1,
+          end = edges[i].hi;
+        while (j < edges.length && edges[j].lo < end) {
+          end = Math.max(end, edges[j].hi);
+          j++;
+        }
+        if (j > i + 1) expose(edges.slice(i, j), walls);
+        i = j;
       }
     }
   }
-  for (const edges of lines.values()) expose(edges, walls);
   return { tops, walls };
 }
