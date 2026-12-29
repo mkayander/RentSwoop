@@ -133,3 +133,52 @@ test.each([32, 1000, 1600])(
     );
   },
 );
+import { rank } from "@rentswoop/housing/ranking";
+import { promising, trial } from "@rentswoop/housing/promising";
+import { needsRanking } from "../src/catalog-delta.ts";
+test.each([32, 1000, 1600])(
+  "local Promising ranking CPU at %i homes",
+  (size) => {
+    const source = sample(size, now);
+    const focus = source.inventory.filter((r) => needsRanking(r, {}, since));
+    const ids = new Set(focus.map((r) => r.id));
+    const queue = source.reviews.filter((r) =>
+      ids.has(r.properties.Apartment.rich_text![0].plain_text),
+    );
+    const measurements: Record<string, number> = {};
+    let expected: string[] | undefined;
+    for (const [name, rows, reviews] of [
+      ["full", source.inventory, source.reviews],
+      ["focused", focus, queue],
+    ] as const) {
+      const run = () => {
+        const active = rows.filter(
+          (r) => r.properties.Stage.select?.name !== "History",
+        );
+        const evidence = collect(active, reviews, now);
+        return promising(
+          rank(active, defaultPolicy, now, "Rating", evidence.reviews),
+          defaultPolicy,
+          now,
+          since,
+          trial(),
+          true,
+        )
+          .filter((r) => r.status === "eligible")
+          .map((r) => r.x.id);
+      };
+      expected ??= run();
+      expect(run()).toEqual(expected);
+      measurements[name] = Array.from({ length: 7 }, () => {
+        const before = process.cpuUsage();
+        run();
+        const cpu = process.cpuUsage(before);
+        return (cpu.user + cpu.system) / 1000;
+      }).sort((a, b) => a - b)[3];
+    }
+    console.info(
+      "Node Promising CPU ms",
+      JSON.stringify({ size, focus: focus.length, measurements }),
+    );
+  },
+);

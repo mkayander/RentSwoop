@@ -1,3 +1,6 @@
+import { eligibilityBlockers, type Apartment } from "@rentswoop/housing";
+import { scanCutoff } from "./scan-query.ts";
+import { hasPromisingQuota } from "./promising.ts";
 import { version } from "../package.json";
 import { fingerprint, type Catalog } from "./catalog.ts";
 import { snapshot } from "./catalog-read.ts";
@@ -5,14 +8,24 @@ import type { Env } from "./transport.ts";
 
 type Cursor = {
   policy: string;
+  epoch: number;
   seq: number;
   audited: number;
   pending: string[];
+  ranking: string[];
   inventory: number;
   reviews: number;
 };
 const stream = "worker-regular-v1";
 const limit = 64;
+const rankingLimit = 256;
+function validPages(pages: string[], max: number) {
+  return (
+    Array.isArray(pages) &&
+    pages.length <= max &&
+    pages.every((p) => typeof p === "string" && /^[a-f0-9]{32}$/.test(p))
+  );
+}
 function parse(raw: string): Cursor | undefined {
   try {
     const x = JSON.parse(raw) as Cursor;
@@ -20,9 +33,11 @@ function parse(raw: string): Cursor | undefined {
       Number.isSafeInteger(x.seq) &&
       x.seq >= 0 &&
       Number.isSafeInteger(x.audited) &&
-      Array.isArray(x.pending) &&
-      x.pending.length <= limit &&
-      x.pending.every((p) => /^[a-f0-9]{32}$/.test(p))
+      [x.inventory, x.reviews].every(
+        (n) => Number.isSafeInteger(n) && n >= 0 && n <= 2000,
+      ) &&
+      validPages(x.pending, limit) &&
+      validPages(x.ranking, rankingLimit)
     )
       return x;
   } catch {
@@ -32,17 +47,41 @@ function parse(raw: string): Cursor | undefined {
 
 // Regular eligibility can age out but cannot age in without an edit, except
 // for evidence holds. Carry those targets and all unsent work on every tick.
-// Global ranking and watch periods need their own invalidation rules.
+// A ranked home can change score on evidence expiry. Keep every active
+// source of owner feedback (even outside the window), and every active,
+// current non-regular home. Only an edit can make a regular home provisional
+// before it ages out. Never persist an old score or a derived delivery key.
+export function needsRanking(
+  row: Apartment,
+  e: Pick<Env, "RATING_PROPERTY" | "SEARCH_POLICY">,
+  since: number,
+) {
+  const blockers = eligibilityBlockers(row, since, e.SEARCH_POLICY);
+  if (blockers.includes("inactive")) return false;
+  const rated = row.properties[e.RATING_PROPERTY || "Rating"]?.number != null;
+  return (
+    rated ||
+    (blockers.length > 0 &&
+      !blockers.includes("too_old") &&
+      !blockers.includes("invalid_first_seen"))
+  );
+}
+
 export async function scanWindow(c: Catalog, e: Env, now: number) {
   const full = () => snapshot(c, now);
-  if (e.PROMISING === "on" || e.AVAILABILITY === "on")
-    return { data: await full() };
+  const rankPromising =
+    e.PROMISING === "on" && (await hasPromisingQuota(e, now));
   const policy = await fingerprint([
     version,
     c.epoch,
     e.START,
     e.SEARCH_POLICY,
     e.PROMISING,
+    rankPromising,
+    e.PROMISING_ZONE,
+    e.PROMISING_CAP,
+    e.PROMISING_FLOOR,
+    e.RATING_PROPERTY,
     e.AVAILABILITY,
     e.CHAT,
   ]);
@@ -57,6 +96,7 @@ export async function scanWindow(c: Catalog, e: Env, now: number) {
   let data: Awaited<ReturnType<typeof snapshot>> | undefined;
   if (
     saved &&
+    saved.epoch === c.epoch &&
     saved.policy === policy &&
     saved.audited <= now &&
     now - saved.audited < 3600000 &&
@@ -87,12 +127,13 @@ export async function scanWindow(c: Catalog, e: Env, now: number) {
       request: string | null;
     }[];
     const last = (head.results[0] as { seq: number }).seq;
-    const pages = [
+    const changed = [
       ...new Set([
         ...saved.pending,
         ...events.map((r) => (r.request ? r.request.split(":")[1] : r.page)),
       ]),
     ];
+    const pages = [...new Set([...changed, ...saved.ranking])];
     const inventory =
       saved.inventory +
       events.filter((r) => r.version === 1 && !r.request).length;
@@ -101,7 +142,7 @@ export async function scanWindow(c: Catalog, e: Env, now: number) {
     if (
       last === saved.seq + events.length &&
       events.length <= limit &&
-      pages.length <= limit &&
+      changed.length <= limit &&
       inventory <= 2000 &&
       reviews <= 2000 &&
       events.every(
@@ -122,20 +163,33 @@ export async function scanWindow(c: Catalog, e: Env, now: number) {
     data = await full();
     next = {
       seq: data.watermark,
+      epoch: c.epoch,
       policy,
       audited: now,
       pending: [],
+      ranking: [],
       inventory: data.rows.length,
       reviews: data.records.length,
     };
   }
-  const cursor = next;
+  const cursor = next,
+    captured = data,
+    since = scanCutoff(e.START, now);
   return {
     data,
+    rankPromising,
     inventory: cursor.inventory,
     reviews: cursor.reviews,
     async finish(pending: string[]) {
-      const value = { ...cursor, pending };
+      const value = {
+        ...cursor,
+        pending,
+        ranking: rankPromising
+          ? captured.rows.flatMap((r, i) =>
+              needsRanking(r, e, since) ? [captured.listings[i].page] : [],
+            )
+          : [],
+      };
       const detail = JSON.stringify(value);
       const position = await fingerprint(value);
       if (previous?.detail === detail && previous.position === position) return;

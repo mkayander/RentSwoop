@@ -8,6 +8,7 @@ type RecordRow = {
   version: number;
   payload: string;
   delivered?: number;
+  home?: string;
   state?: string;
   request?: string;
 };
@@ -31,7 +32,7 @@ export async function snapshot(c: Catalog, now: number, pages?: string[]) {
       )
       .bind(c.workspace, c.workspace, c.epoch),
     read(
-      `SELECT page,listing,version,payload,EXISTS(SELECT 1 FROM alerts a WHERE a.page=l.page OR a.listing=l.listing) AS delivered
+      `SELECT page,listing,home,version,payload,EXISTS(SELECT 1 FROM alerts a WHERE a.page=l.page OR a.listing=l.listing) AS delivered
  FROM catalog_listings l WHERE workspace=? ${pages ? "AND page IN (SELECT value FROM json_each(?))" : ""} ORDER BY first_seen DESC,page LIMIT 2001`,
     ),
     read(

@@ -87,6 +87,20 @@ export function quotaDay(now: number, zone: string) {
     day: "2-digit",
   }).format(now);
 }
+export async function hasPromisingQuota(e: Env, now: number) {
+  const { cap } = trial(
+    Number(e.PROMISING_FLOOR ?? 75),
+    Number(e.PROMISING_CAP ?? 3),
+  );
+  const day = quotaDay(now, e.PROMISING_ZONE ?? "Europe/Madrid");
+  const usage = await e.DB.prepare(
+    "SELECT COUNT(*) AS used FROM promising_alerts WHERE room=? AND day=?",
+  )
+    .bind(e.CHAT, day)
+    .first<{ used: number }>();
+  if (!usage || !Number.isSafeInteger(usage.used)) throw Error("Missing quota");
+  return usage.used < cap;
+}
 export async function scanPromising(e: Env, metrics: ScanMetrics) {
   if (e.PROMISING !== "on" || !e.START) return;
   const counts = metrics.promising;
@@ -109,7 +123,7 @@ export async function scanPromising(e: Env, metrics: ScanMetrics) {
       counts.deferred += rows.length;
       throw Error("Withdrawal check unavailable");
     }
-    metrics.queue = evidence.total ? "complete" : "empty";
+    if (!e.catalog) metrics.queue = evidence.total ? "complete" : "empty";
     const ranked = rank(
       rows,
       policy,
@@ -131,19 +145,13 @@ export async function scanPromising(e: Env, metrics: ScanMetrics) {
   const eligible = first.filter((d) => d.status === "eligible");
   counts.eligible += eligible.length;
   if (!eligible.length) return;
-  const today = quotaDay(Date.now(), zone);
-  const used = await e.DB.prepare(
-    "SELECT COUNT(*) AS used FROM promising_alerts WHERE room=? AND day=?",
-  )
-    .bind(e.CHAT, today)
-    .first<number>("used");
-  if ((used ?? 0) >= options.cap) {
+  if (!(await hasPromisingQuota(e, Date.now()))) {
     counts.suppressed += eligible.length;
     return;
   }
   const original = new Map(eligible.map(({ x }) => [key(x.row), x.id]));
   await assertGroup(e);
-  // Reconcile a second full snapshot once, before the atomic claims. A replaced
+  // Recheck the candidate set before the atomic claims. A replaced
   // identity or newly eligible regular match waits for the next scan.
   const latest = await snapshot();
   const still = latest.filter(

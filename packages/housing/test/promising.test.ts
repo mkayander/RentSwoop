@@ -186,3 +186,18 @@ test("one-bedroom exception needs dated evidence of separate usable desk locatio
     reason: "too_few_beds",
   });
 });
+test("an unknown first-seen date never changes the order of valid tied candidates", () => {
+  const unknown = home("b"),
+    newer = home("a"),
+    older = home("c");
+  unknown.properties["First seen"] = { date: null };
+  older.properties["First seen"] = {
+    date: { start: new Date(since).toISOString() },
+  };
+  const rows = [newer, unknown, older].map(
+    (row) => rank([row], defaultPolicy, now)[0],
+  );
+  const result = promising(rows, defaultPolicy, now, since, trial(), true);
+  expect(result.map((r) => r.x.id)).toEqual(["demo:c", "demo:a", "demo:b"]);
+  expect(result[2].status).toBe("rejected");
+});

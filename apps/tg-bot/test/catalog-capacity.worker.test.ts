@@ -1,6 +1,11 @@
 import { env } from "cloudflare:workers";
 import { expect, vi, test } from "vitest";
 import { alertFor, defaultPolicy } from "@rentswoop/housing";
+import { rank } from "@rentswoop/housing/ranking";
+import { promising, trial } from "@rentswoop/housing/promising";
+import { observeOpening, openings } from "../src/availability.ts";
+import { quotaDay } from "../src/promising.ts";
+import { snapshot as catalogSnapshot } from "../src/catalog-read.ts";
 import { sample } from "./catalog-capacity.ts";
 import {
   backfill,
@@ -178,7 +183,7 @@ test.each([32, 1000, 1600])(
     );
     await db.exec(reviewIndex);
     const workspace = "delta" + size;
-    const now = Date.now();
+    const now = Date.parse("2026-03-03T22:57:00Z");
     const source = sample(size, now);
     await db
       .prepare("INSERT INTO catalog_control(workspace,mode) VALUES(?,'d1')")
@@ -220,7 +225,11 @@ test.each([32, 1000, 1600])(
     const series: Record<string, ReturnType<typeof meter>["usage"]> = {};
     async function run(label: string, pending: string[] = [], time = now) {
       const { measured, usage } = meter();
-      const result = await scanWindow({ ...c, db: measured }, config, time);
+      const result = await scanWindow(
+        { ...c, db: measured },
+        { ...config, DB: measured },
+        time,
+      );
       await result.finish?.(pending);
       series[label] = usage;
       return result.data;
@@ -258,6 +267,136 @@ test.each([32, 1000, 1600])(
       .run();
     expect(keys(await run("recovery"))).toEqual(keys(full));
     expect((await run("hourly", [], now + 3600000)).rows).toHaveLength(size);
+    // Cross-epoch restores must discard progress, even with no later events.
+    await db
+      .prepare("UPDATE catalog_control SET epoch=2 WHERE workspace=?")
+      .bind(workspace)
+      .run();
+    c.epoch = 2;
+    const time = now + 3600001;
+    expect((await run("epoch", [], time)).rows).toHaveLength(size);
+    expect((await run("restarted", [], time)).rows).toHaveLength(0);
+    Object.assign(config, {
+      PROMISING: "on",
+      PROMISING_CAP: "1",
+      PROMISING_ZONE: "UTC",
+      AVAILABILITY: "on",
+      WATCH_WORKSPACE: workspace,
+      WATCH_RECONCILED: "yes",
+      CHAT: "channel" + size,
+      RATING_PROPERTY: "Owner",
+    });
+    const scored = (data: typeof full, at: number) => {
+      const active = data.rows.filter(
+        (r) => r.properties.Stage.select?.name !== "History",
+      );
+      return promising(
+        rank(active, defaultPolicy, at, "Owner", data.evidence.reviews),
+        defaultPolicy,
+        at,
+        at - 7 * 86400000,
+        trial(1, 1),
+        true,
+      )
+        .filter((d) => d.status === "eligible")
+        .map((d) => [d.x.id, d.x.score, d.x.learned]);
+    };
+    const baseline = await run("channels", [], time);
+    const candidates = await run("ranked", [], time + 1);
+    expect(candidates.rows.length).toBeLessThan(size);
+    expect(scored(candidates, time + 1)).toEqual(scored(baseline, time + 1));
+    expect(scored(candidates, time + 1).length).toBeGreaterThan(0);
+    // Regular leads also teach the ranker. Include an older owner rating.
+    for (const i of [8, 9, 10, 13]) {
+      const row = source.inventory[i];
+      row.properties.Owner = { number: i < 10 ? 5 : 1 };
+      row.properties.Rent.number = i < 10 ? 700 : 1500;
+      await persist(
+        c,
+        { expected: 1, actor: "seed", replay: "rated" + row.id, row },
+        false,
+        "d1",
+      );
+    }
+    await run("feedbackChange", [], time + 2);
+    const learned = await run("feedback", [], time + 3);
+    expect(learned.rows.filter((r) => r.properties.Owner)).toHaveLength(4);
+    expect(scored(learned, time + 3)).toEqual(
+      scored(await catalogSnapshot(c, time + 3), time + 3),
+    );
+    const fading = source.inventory[11];
+    const fact = fading.properties["Housing facts"].rich_text![0];
+    fact.plain_text = JSON.stringify({
+      ...JSON.parse(fact.plain_text),
+      observed: new Date(time - 30 * 86400000 + 10).toISOString(),
+    });
+    await persist(
+      c,
+      { expected: 1, actor: "seed", replay: "expiring", row: fading },
+      false,
+      "d1",
+    );
+    const fresh = await run("fresh", [], time + 4);
+    const expired = await run("expired", [], time + 11);
+    expect(scored(fresh, time + 4)).toHaveLength(
+      scored(expired, time + 11).length + 1,
+    );
+    expect(scored(expired, time + 11)).toEqual(
+      scored(await catalogSnapshot(c, time + 11), time + 11),
+    );
+    // Day quota exhaustion and the next local midnight before hourly audit.
+    await db
+      .prepare(
+        "INSERT INTO promising_alerts(listing,page,state,created,room,day) VALUES(?,?,'review',?,?,?)",
+      )
+      .bind(
+        "demo:" + size,
+        "channel" + size,
+        time,
+        config.CHAT,
+        quotaDay(time, "UTC"),
+      )
+      .run();
+    await run("quotaChange", [], time + 12);
+    expect((await run("quota", [], time + 13)).rows).toHaveLength(0);
+    expect(series.quota.read).toBeLessThan(25);
+    expect((await run("newDay", [], time + 240000)).rows).toHaveLength(size);
+    const watched = source.inventory[5];
+    const watch = {
+      watch: "one",
+      provider: watched.properties["Listing ID"].rich_text![0].plain_text,
+      home: watched.id,
+      url: watched.properties.URL.url!,
+      proof: "primary",
+      building: "Demo",
+      unit: "3A",
+      observed: time - 1,
+      status: "unavailable",
+    } as const;
+    await observeOpening(c, watch, "seed", time);
+    await observeOpening(
+      c,
+      { ...watch, status: "available", observed: time },
+      "observe",
+      time,
+    );
+    const idle = await catalogSnapshot(c, time, []);
+    const { measured, usage } = meter();
+    expect(
+      (
+        await openings(
+          {
+            ...config,
+            AVAILABILITY: "dry",
+            DB: measured,
+            catalog: { ...c, db: measured, read: async () => idle },
+          },
+          time,
+        )
+      ).eligible,
+    ).toBe(1);
+    series.watch = usage;
+    expect(usage.read).toBeLessThan(80);
     console.info("Delta measurements", JSON.stringify({ size, series }));
     expect(series.idle.read).toBeLessThan(20);
     expect(series.burst.read).toBeLessThan(160);
