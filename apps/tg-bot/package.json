@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p src/tsconfig.json",
     "test": "pnpm -w test --project worker --project setup",
-    "build": "wrangler deploy --dry-run --outdir dist",
+    "build": "wrangler deploy --dry-run --outdir dist && wrangler deploy --dry-run --config wrangler.catalog.json",
     "dev": "wrangler dev --local",
     "deploy:live": "node scripts/release.ts --deploy",
     "release:preview": "node scripts/release.ts"
