@@ -14,7 +14,9 @@ export async function preflight(c: Catalog, checks: Checks) {
     .prepare("SELECT COUNT(*) AS n FROM catalog_control")
     .first<number>("n");
   const schema = await c.db
-    .prepare("SELECT MAX(version) AS version FROM catalog_versions")
+    .prepare(
+      "SELECT CASE WHEN COUNT(*)=1 THEN MAX(version) END AS version FROM catalog_versions",
+    )
     .first<number>("version");
   const mapping = await history(c);
   const drift = await c.db

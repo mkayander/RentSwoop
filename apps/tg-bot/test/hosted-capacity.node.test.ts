@@ -43,6 +43,7 @@ test("synthetic headroom calculation fails closed on unknown, stale and peak evi
       { cpuP99Ms: 9 },
       { samples: 90 },
       { accountBytes: null },
+      { accountBytes: 123 },
       { writes: -1 },
     ].map((delta) => ({ ...report, peak: { ...phase, ...delta } })),
   ])

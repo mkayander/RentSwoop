@@ -38,6 +38,7 @@ export function capacity(input: unknown, now = Date.now()) {
     if (
       !Number.isSafeInteger(phase?.samples) ||
       phase.samples < 100 ||
+      phase.accountBytes < phase.databaseBytes ||
       ![phase.cpuP95Ms, phase.cpuP99Ms].every(Number.isFinite) ||
       !(
         phase.cpuP95Ms > 0 &&
