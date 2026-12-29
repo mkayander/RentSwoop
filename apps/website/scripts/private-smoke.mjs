@@ -119,9 +119,9 @@ export async function privateSmoke(browser) {
     await page.setViewport({ width: 390, height: 844 });
     const press = async (name) =>
       page.locator("::-p-aria(" + name + '[role="button"])').click();
-    await press("Underground metro");
-    await press("Underground metro");
-    await press("Metro");
+    await press("Metro layer");
+    await press("Metro layer");
+    await press("Region");
     await page.waitForSelector(".station-dot");
     assert.ok(
       await page.$eval(
@@ -136,7 +136,12 @@ export async function privateSmoke(browser) {
       ".rail-summary select",
       await page.$eval(".rail-summary option:nth-child(2)", (o) => o.value),
     );
-    await press("Region");
+    await press("Metro layer");
+    await page.waitForSelector(".rail-info", { hidden: true });
+    await page.waitForSelector(".region-map");
+    await press("Metro layer");
+    assert.ok(await page.$eval(".rail-summary select", (el) => el.value));
+    await press("Fit region");
     await page.waitForSelector(".region-price");
     await press("City");
     await historySmoke(page);

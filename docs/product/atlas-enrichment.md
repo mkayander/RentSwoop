@@ -6,7 +6,9 @@ Use **City** to explore Greater Barcelona from Castelldefels and Gavà through B
 
 Zoom in for buildings and local streets. The [map overview and neighborhood tiles](../../apps/website/README.md) are bundled with Atlas. Building heights and trees are illustrative. The train button toggles a translucent metro layer. Each line follows mapped track geometry. The renderer puts the tracks and station nodes 18 m below the surface and dims them under buildings. This depth is illustrative. Actual depths vary, and some sections run above ground. The flat map also supports the overlay.
 
-Use **Region** for homes outside the city model. **Metro** lets you select a line, then a station. A nearby station measured from an approximate area can differ from the closest station to the actual home. Check entrances, accessibility and walking routes separately.
+Use **Region** for a full-width overview, including homes outside the city model. The train button switches **Metro** on or off in both views. The setting carries over between views. Toggling the layer in Region keeps the same position, zoom, homes and available driving paths.
+
+In Region, choose **All** to frame the complete metro network or select a line and then a station. Choose **Fit region** to return to the filtered homes. A nearby station measured from an approximate area can differ from the closest station to the actual home. Check entrances, accessibility and walking routes separately.
 
 ## Interpreting estimates
 
