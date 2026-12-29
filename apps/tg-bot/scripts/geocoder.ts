@@ -13,6 +13,7 @@ export type GeoMatch = {
   radius: number;
 };
 export type Geocoder = {
+  municipalities?: string[];
   exact: (street: string, number?: string, city?: string) => GeoMatch | null;
   street: (street: string, city?: string) => GeoMatch | null;
   area: (
@@ -127,6 +128,7 @@ type Tables = {
   areas: string;
   addresses: string;
   metro?: string;
+  cnig?: string;
 };
 export function buildGeocoder(tables: Tables, now = new Date()): Geocoder {
   const observed = now.toISOString();
@@ -138,7 +140,13 @@ export function buildGeocoder(tables: Tables, now = new Date()): Geocoder {
   const localities = new Map<string, Box | null>();
   const zones = new Map<string, [Box, Box]>();
   const city = "barcelona";
-  function create(id: string, name: string, source: string, location: string) {
+  function create(
+    id: string,
+    name: string,
+    source: string,
+    location: string,
+    index = streets,
+  ) {
     const value = {
       bounds: box(name, source),
       doors: new Map<string, readonly [number, number, string?] | null>(),
@@ -146,7 +154,7 @@ export function buildGeocoder(tables: Tables, now = new Date()): Geocoder {
     byId.set(id, value);
     const key = streetName(name);
     for (const variant of [key, bare(key)])
-      alias(streets, location + "|" + variant, value);
+      alias(index, location + "|" + variant, value);
     return value;
   }
   function add(s: Street, num: string, x: number, y: number, postal?: string) {
@@ -213,6 +221,17 @@ export function buildGeocoder(tables: Tables, now = new Date()): Geocoder {
       if (old && old.west === old.east && x1 !== x2) localities.set(key, b);
       else alias(localities, key, b);
     }
+    // Port is a named waterfront locality in Badalona. The mapped marina
+    // extent supplies an area reference only, with a conservative buffer.
+    // © OpenStreetMap contributors, way 349432696, 2026-12-28.
+    if (!localities.has("badalona|port")) {
+      const port = box(
+        "Port de Badalona",
+        "© OpenStreetMap contributors · 2026-12-28",
+      );
+      include(port, 2.241742, 41.4343693);
+      localities.set("badalona|port", port);
+    }
     for (const line of lines) {
       const row = JSON.parse(line);
       if (
@@ -235,8 +254,33 @@ export function buildGeocoder(tables: Tables, now = new Date()): Geocoder {
       }
     }
   }
-  const find = (street: string, location: string) =>
-    streets.get(town(location) + "|" + streetName(street));
+  // Separate index, so a new alias cannot displace an existing municipal or OSM match.
+  const fallback = new Map<string, Street | null>();
+  if (tables.cnig) {
+    const source = "CartoCiudad · SCNE via OpenAddresses / Overture 2026-12-16";
+    for (const line of tables.cnig.trimEnd().split("\n")) {
+      const row = JSON.parse(line);
+      if (
+        !Array.isArray(row) ||
+        row.length !== 6 ||
+        !row
+          .slice(0, 3)
+          .every(
+            (v) => typeof v === "string" && v.length > 0 && v.length <= 200,
+          ) ||
+        !/^08\d{3}$/.test(row[5])
+      )
+        throw Error("Invalid CartoCiudad address");
+      const [location, name, number, x, y, postal] = row;
+      if (/[\p{Cc}<>|]/u.test(location + name) || !door(number)) continue;
+      const id = "cnig|" + location + "|" + name;
+      const s =
+        byId.get(id) ?? create(id, name, source, town(location), fallback);
+      add(s, number, x, y, postal);
+    }
+  }
+  const find = (street: string, location: string, index = streets) =>
+    index.get(town(location) + "|" + streetName(street));
   function approximate(
     b: Box | null | undefined,
     precision: "area" | "street",
@@ -261,6 +305,7 @@ export function buildGeocoder(tables: Tables, now = new Date()): Geocoder {
     };
   }
   return {
+    municipalities: [...municipalities.values()].map((box) => box.name),
     exact(street, number, location = "Barcelona") {
       if (
         street.length > 180 ||
@@ -279,9 +324,22 @@ export function buildGeocoder(tables: Tables, now = new Date()): Geocoder {
         postal = match[3];
         [, street, number] = match;
       }
-      const s = find(street, location);
       const key = door(number);
-      const p = key && s?.doors.get(key);
+      if (!key) return null;
+      let s = find(street, location);
+      // Null marks a known ambiguity. Never replace it with a lower-priority source.
+      if (s === undefined || (s && !s.doors.has(key))) {
+        const candidate = find(street, location, fallback);
+        // A bare name can refer to a different road type in the two datasets.
+        if (
+          s &&
+          candidate &&
+          streetName(s.bounds.name) !== streetName(candidate.bounds.name)
+        )
+          return null;
+        s = candidate;
+      }
+      const p = s?.doors.get(key);
       if (!s || !p || (postal && postal !== p[2])) return null;
       return {
         precision: "building",
@@ -293,8 +351,14 @@ export function buildGeocoder(tables: Tables, now = new Date()): Geocoder {
         longitude: p[0],
       };
     },
-    street: (street, location = "Barcelona") =>
-      approximate(find(street, location)?.bounds, "street"),
+    street(street, location = "Barcelona") {
+      const first = find(street, location);
+      return approximate(
+        (first === undefined ? find(street, location, fallback) : first)
+          ?.bounds,
+        "street",
+      );
+    },
     area(name, precision, location = "Barcelona") {
       const key = town(location);
       if (precision === "municipality")
@@ -353,7 +417,25 @@ export async function loadGeocoder(
     },
   );
   if (size > 128 * 1024 * 1024) throw Error("Oversized metro dataset");
+  const cnigfile = join(root, "cnig.jsonl");
+  const cnig = await stat(cnigfile).then(
+    async (s) => {
+      if (s.size !== 65081592) throw Error("Unexpected CartoCiudad size");
+      const bytes = await readFile(cnigfile);
+      if (
+        createHash("sha256").update(bytes).digest("hex") !==
+        "3e0ff2ef412e4f9ed7d379f6ab1d822c1041a93ce7e70bb7852665f194ecc960"
+      )
+        throw Error("Unexpected CartoCiudad edition");
+      return bytes.toString("utf8");
+    },
+    (e: NodeJS.ErrnoException) => {
+      if (e.code !== "ENOENT") throw e;
+      return undefined;
+    },
+  );
   return buildGeocoder({
+    cnig,
     streets: await verified(files.streets),
     areas: await verified(files.areas),
     addresses: await verified(files.addresses),
