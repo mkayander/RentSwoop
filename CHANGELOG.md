@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.29.1](https://github.com/mkayander/RentSwoop/compare/v1.29.0...v1.29.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **atlas:** fill the full map width and make Metro a shared layer ([#251](https://github.com/mkayander/RentSwoop/issues/251)) ([0d0e0c2](https://github.com/mkayander/RentSwoop/commit/0d0e0c2cffed8903ecb90fc8b73b6fa745f306b5))
+
 ## [1.29.0](https://github.com/mkayander/RentSwoop/compare/v1.28.0...v1.29.0) (2026-12-29)
 
 
