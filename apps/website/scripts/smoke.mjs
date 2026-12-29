@@ -1,7 +1,10 @@
 import { privateSmoke } from "./private-smoke.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
@@ -175,6 +178,51 @@ try {
     await page.setViewport(viewport);
     await demo(page, origin);
   }
+  stage = "Browser setup preview";
+  await page.click("#copy-setup");
+  await page.waitForFunction(() =>
+    document.querySelector("#copy-note").textContent.startsWith("Cop"),
+  );
+  await Promise.all([
+    page.waitForNavigation(),
+    page.click('a[href="/start/"]'),
+  ]);
+  assert.equal(page.url(), origin + "/start/");
+  await page.type("#areas", "Demo area");
+  await page.type("#budget", "1250");
+  await page.select("#language", "ru");
+  await page.click("#pets");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector("#results:not([hidden])");
+  const results = await page.$eval("#examples", (el) => el.innerText);
+  assert.match(results, /Подходит/);
+  assert.match(results, /Выше бюджета/);
+  assert.match(results, /Животные запрещены/);
+  const dir = mkdtempSync(join(tmpdir(), "rentswoop-preview-"));
+  try {
+    const cdp = await page.createCDPSession();
+    await cdp.send("Page.setDownloadBehavior", {
+      behavior: "allow",
+      downloadPath: dir,
+    });
+    await page.click("#save");
+    const path = join(dir, "rentswoop-draft.json");
+    for (let i = 0; i < 60 && !existsSync(path); i++) await delay(50);
+    assert(existsSync(path));
+    await page.reload();
+    const restore = await page.waitForSelector("#restore");
+    await restore.uploadFile(path);
+    await page.waitForSelector("#results:not([hidden])");
+    assert.equal(await page.$eval("#examples", (el) => el.innerText), results);
+    await cdp.detach();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  await page.type("#areas", ", Demo area");
+  await page.click('button[type="submit"]');
+  assert(await page.$eval("#results", (el) => el.hidden));
+  assert.equal(page.url(), origin + "/start/");
+  await page.goto(origin);
   stage = "Docs and mobile search";
   await docs(page, origin);
   stage = "Atlas";

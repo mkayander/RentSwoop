@@ -2,6 +2,8 @@
 import "@fontsource-variable/manrope/index.css";
 import "@fontsource-variable/inter/index.css";
 import "../styles/home.css";
+import { setupSkill } from "../setup-skill.ts";
+const { prompt, digest } = setupSkill(Astro.site);
 import Demo from "../components/Demo";
 const title = "RentSwoop — Rental alerts from Notion to Telegram";
 const description =
@@ -92,9 +94,9 @@ const steps = [
             owner can rate.
           </p>
           <div class="actions">
-            <a class="button" href="/docs/">
-              Get started <span>→</span>
-            </a>
+            <button type="button" id="copy-setup" class="button">
+              Copy setup prompt
+            </button>
             <a href="#demo" class="secondary">
               <svg
                 width="20"
@@ -109,6 +111,31 @@ const steps = [
               </svg>
               Try the demo
             </a>
+          </div>
+          <div class="handoff">
+            <span id="copy-note" aria-live="polite">
+              Paste in your agent for a fictional preview.
+            </span>
+            <a href="/start/">Preview here</a> · <a href="/docs/">Self-host</a>
+            <details id="setup-prompt">
+              <summary>Read the prompt</summary>
+              <textarea
+                readonly
+                aria-label="Setup prompt"
+                rows="8"
+              >{prompt}</textarea>
+              <a href="/rentswoop-setup-v1.zip" download>
+                Optional preview skill (ZIP)
+              </a>
+              <p>
+                If your workspace allows skill uploads, review the file and
+                choose Skills → Add → Upload. Ask for a RentSwoop preview. This
+                grants no service access.
+              </p>
+              <small>
+                SHA-256 <code>{digest}</code>
+              </small>
+            </details>
           </div>
         </div>
         <div class="scene">
@@ -216,3 +243,48 @@ const steps = [
     </footer>
   </body>
 </html>
+
+<script>
+  const copy = document.querySelector<HTMLButtonElement>("#copy-setup")!;
+  const note = document.querySelector<HTMLElement>("#copy-note")!;
+  const prompt = document.querySelector<HTMLTextAreaElement>(
+    "#setup-prompt textarea",
+  )!;
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(prompt.defaultValue);
+      note.textContent = "Copied. Paste into your agent to start.";
+    } catch {
+      document.querySelector<HTMLDetailsElement>("#setup-prompt")!.open = true;
+      prompt.select();
+      note.textContent = "Copy the selected text and paste into your agent.";
+    }
+  });
+</script>
+<style is:global>
+  #copy-setup {
+    border: none;
+    font-family: inherit;
+    font-size: inherit;
+    cursor: pointer;
+  }
+  .handoff {
+    margin-top: 1rem;
+    font-size: 0.92rem;
+    color: var(--muted);
+    line-height: 1.75;
+  }
+  .handoff a {
+    text-decoration: underline;
+  }
+  .handoff code {
+    overflow-wrap: anywhere;
+  }
+  .handoff summary {
+    cursor: pointer;
+  }
+  .handoff textarea {
+    width: 100%;
+    font: inherit;
+  }
+</style>

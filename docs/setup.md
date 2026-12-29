@@ -1,5 +1,11 @@
 # Set up a bot
 
+## Start without an account
+
+Choose **Copy setup prompt** on the homepage. Review the text and paste it into your own agent. Describe the search in your language. If your agent lacks browser control, choose **Preview here** and enter the preferences yourself. This uses fictional homes. The prompt does not install a skill, grant access or start background jobs. Your conversation is subject to your agent's privacy and usage limits.
+
+**Save private draft** downloads a plain preferences file. Use **Resume a private draft** in the same form to check or correct it on another device. Keep it private. To forget the draft, close the page and remove saved copies. Recopy the prompt from the trusted site for updates. Live setup still requires an authorized operator.
+
 ## Guided quickstart
 
 Use an authorized clone of `mkayander/RentSwoop` on Linux or Ubuntu WSL. Check out the chosen release tag, select the Node version from `.nvmrc` and install the pnpm version pinned in `package.json`.
@@ -20,6 +26,10 @@ The wizard writes only after a local save confirmation. To configure noninteract
 - Supply compact lowercase Notion data source UUIDs in `inventory`, `queue` and optionally `contacts`, or supply a dedicated shared page UUID in `parent` for creation. Omit unused keys. Select `monitor` for a separate contacts table and `photos` for optional repair. Confirm scoped read, update and required insert rights before setting `rights` true. The CLI checks read access. Write rights rely on operator confirmation until the first approved write.
 - Inject `CLOUDFLARE_API_TOKEN` and matching `CLOUDFLARE_ACCOUNT_ID` through a secure session. Limit the token to the selected account's Workers, scripts, schedules and D1 operations. Use the Telegram and Notion environment variables or encrypted cache described below. An existing bot needs its original private live config and paired `CHAT` and `OWNER_ID` environment values. Preserve the existing start date and rating column. Stop on any unknown resource, menu or webhook.
 - Check Free plan capacity for a database, Worker, trigger, requests and daily rows read and written before approval. Allow headroom for 288 scheduled ticks a day plus command traffic and retries. Inspect the provider usage dashboard. Stop at a limit and reduce scope. No billing change is part of setup.
+
+### Import a browser draft
+
+For a fresh installation with explicit household consent, the operator can place the reviewed download at `apps/tg-bot/.rentswoop/draft.json` with the private permissions above. Run `pnpm rentswoop setup --draft` instead of the interactive setup line. This uses the same wizard, validates the preferences and asks only for the remaining installation fields. A draft cannot select accounts, grant rights, archive mail or activate delivery. Existing profiles, checkpoints and deployments are refused. Subsequent runs use the saved profile and ordinary plan. A changed profile invalidates approvals. Never put credentials or provider IDs into the browser.
 
 ### Plan and resume
 
@@ -53,6 +63,8 @@ The templates action writes private `templates.json`. It never schedules a secon
 3. Enable optional repair only with the [photo contract](product/photo-contract.md). Confirm the selected account can read the original and update only authorized fields.
 
 Record authorized observations in private `tasks.json`, an array with one entry per discovered task. Each record contains `id`, `installation`, `role`, `digest` and boolean `observed`. Use an empty installation for an uncertain match. Use the plan's task digest only after verifying all template bindings, including event filter and schedule. Mark observed only for a matching successful execution after that configuration. Refresh the inventory on every audit. No inventory means unsupported. An empty array requires verified absence. Doctor distinguishes these manual attestations from recent successful Worker scan history. Run `pnpm assistant doctor --live` separately to check external connectivity.
+
+For stricter manual evidence use a version 2 object instead of the original array. Bind `target` to the private checkpoint target. Set `version` to 2, `inspectedAt` to the current audit time in Unix milliseconds and `complete` only after all pages of event and scheduled rules are reconciled. Record `gmail` and `clock` capabilities independently as booleans. Under `tasks` list the same identity and digest fields as above. Replace `observed` with `trigger` (gmail for mail or clock for timed tasks), `paused` and `configuredAt` in Unix milliseconds. For a natural run attach a `receipt` with its unique run `id`, `trigger`, `task` ID, template `digest`, execution time `at` in Unix milliseconds and boolean `success`. Manual or simulated runs cannot count. Refresh after one hour or any change. An incomplete inventory or revoked capability stays limited. This is operator evidence only. The CLI has no scheduler write authority.
 
 ### Rehearsal, distribution and updates
 

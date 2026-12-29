@@ -1,3 +1,6 @@
+import { unzipSync, strFromU8 } from "fflate";
+import { createHash } from "node:crypto";
+import { setupSkill } from "../src/setup-skill.ts";
 import { readFileSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
 const site = new URL(process.env.SITE_URL || "https://rentswoop.example");
@@ -5,6 +8,7 @@ const read = (path) => readFileSync("dist" + path, "utf8");
 const sitemap = read("/sitemap-0.xml");
 const routes = [
   "/",
+  "/start/",
   "/docs/",
   "/docs/setup/",
   "/docs/notion/",
@@ -45,6 +49,23 @@ for (const href of ["/docs/notion/", "/docs/", "#demo"]) {
   assert(intro.includes(`href="${href}"`), "Missing introduction link " + href);
 }
 assert(home.includes('id="demo"'));
+assert(home.includes('id="copy-setup"'));
+assert(home.includes("RentSwoop setup v1"));
+assert(home.includes(new URL("/start/", site).href));
+assert(!home.includes("pnpm rentswoop"));
+assert(!home.includes("{{PREVIEW}}"));
+const archive = readFileSync("dist/rentswoop-setup-v1.zip");
+const files = unzipSync(archive);
+assert.deepEqual(Object.keys(files), ["rentswoop-setup/SKILL.md"]);
+const skill = strFromU8(files["rentswoop-setup/SKILL.md"]);
+assert(skill.endsWith(setupSkill(site).prompt + "\n"));
+assert(skill.startsWith("---\nname: rentswoop-setup\n"));
+assert(!/pnpm|github|AGENTS\.md|Operator handoff|\{\{PREVIEW/i.test(skill));
+assert(home.includes(createHash("sha256").update(archive).digest("hex")));
+assert.throws(
+  () => setupSkill(new URL("https://example.org/?private=1")),
+  /origin/,
+);
 const disclosure = intro.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
 assert.match(
   disclosure,

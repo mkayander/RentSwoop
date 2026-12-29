@@ -64,6 +64,8 @@ Use Conventional Commits for PR titles and commits. Leave version bumps, changel
 
 ## Website
 
+For someone without a checkout use the [agent preview and capability matrix](docs/product/agent-setup.md). The marked preview section of the skill appears on the public homepage. Keep operator instructions and identifiers outside it.
+
 Keep the site in `apps/website`. Edit the three published guides in `docs/` and restart Astro after changes. Never publish live data or account details. Use synthetic demo listings and the shared housing rules. Run `pnpm --filter @rentswoop/website build` for static link and SEO checks. Website deployment is independent of bot releases.
 
 ## Acceptance and migration

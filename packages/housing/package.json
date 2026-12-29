@@ -24,7 +24,8 @@
     "./verified": "./src/verified.ts",
     "./observation": "./src/observation.ts",
     "./preview": "./src/preview.ts",
-    "./dashboard": "./src/dashboard.ts"
+    "./dashboard": "./src/dashboard.ts",
+    "./setup": "./src/setup.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -7,6 +7,7 @@ import {
   rmdirSync,
   lstatSync,
 } from "node:fs";
+import { previewDraft } from "@rentswoop/housing/setup";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
@@ -18,12 +19,11 @@ import {
   example,
   planner,
   templates,
-  taskStatus,
-  type Task,
   type State,
   type Profile,
 } from "./installation.ts";
 import { workspace, type Api } from "./install-workspace.ts";
+import { schedulerStep } from "./install-scheduler.ts";
 import { provision } from "./install-cloud.ts";
 import { credentialStore } from "./credentials.ts";
 import { telegramClient } from "./telegram-setup.ts";
@@ -93,12 +93,37 @@ async function ask(question: string) {
     rl.close();
   }
 }
-async function wizard() {
-  const mode = await ask("Mode (demo, base, automated) [demo]: ");
+function privateDirectory() {
+  const stat = lstatSync(dir);
+  if (
+    !stat.isDirectory() ||
+    stat.mode & 0o077 ||
+    stat.uid !== process.getuid?.()
+  )
+    throw Error("directory");
+}
+async function wizard(fromDraft = false) {
+  let preferences;
+  if (fromDraft) {
+    privateDirectory();
+    if (existsSync(file) || existsSync(live) || existsSync(checkpoint))
+      throw Error("existing");
+    const path = dir + "/draft.json";
+    if (lstatSync(path).size > 16384) throw Error("draft");
+    preferences = previewDraft(privateFile(path)).profile;
+    if (
+      (await ask(
+        "Confirm you reviewed this household's draft in the browser. Type YES to import its preferences: ",
+      )) !== "YES"
+    )
+      throw Error("cancelled");
+  }
+  const mode =
+    preferences?.mode ?? (await ask("Mode (demo, base, automated) [demo]: "));
   if (!mode || mode === "demo") return false;
   if (!["base", "automated"].includes(mode) || existsSync(file))
     throw Error("mode");
-  const data: Record<string, unknown> = { mode, rights: false };
+  const data: Record<string, unknown> = { mode, rights: false, ...preferences };
   for (const field of [
     "installation",
     "account",
@@ -115,6 +140,7 @@ async function wizard() {
     "reviewer",
     "mailFilter",
   ]) {
+    if (Object.hasOwn(data, field)) continue;
     const array = ["areas", "operators"].includes(field);
     const value = await ask(
       field +
@@ -294,26 +320,23 @@ function build(p: Profile, state: State) {
           );
         else step("templates", "reuse", "Private templates up to date.");
         const inventory = dir + "/tasks.json";
-        const tasks: Task[] | undefined = existsSync(inventory)
+        const tasks: unknown = existsSync(inventory)
           ? privateFile(inventory)
           : undefined;
         for (const template of bundle) {
-          const status = taskStatus(template, tasks);
+          const { decision, status, details } = schedulerStep(
+            template,
+            state.target,
+            tasks,
+            Date.now(),
+          );
           step(
             "task-" + template.role,
-            status === "create" || status === "change"
-              ? status
-              : status === "observed" || status === "configured"
-                ? "reuse"
-                : "skip",
-            "Inspect authorized scheduler, preserve custom settings and confirm one execution. See setup guide.",
+            decision,
+            "Inspect all scheduler triggers and history. Preserve custom settings and verify the original run. See setup guide.",
             undefined,
-            { digest: hash(template) },
-            status === "ambiguous"
-              ? "failed"
-              : status === "create" || status === "change"
-                ? "awaiting user"
-                : status,
+            details,
+            status,
           );
         }
       }
@@ -341,12 +364,14 @@ async function main() {
     allowPositionals: true,
     options: {
       demo: { type: "boolean" },
+      draft: { type: "boolean" },
       approve: { type: "string" },
       activate: { type: "boolean" },
     },
   });
   if (
     cmd !== "setup" ||
+    (values.draft && (action || values.demo || existsSync(file))) ||
     (action && !["plan", "apply", "resume", "doctor"].includes(action)) ||
     extra.length
   )
@@ -365,7 +390,10 @@ async function main() {
     )
   )
     return { version: 1, exit: 1, error: "Use .nvmrc and pinned pnpm" };
-  if (values.demo || (!action && !existsSync(file) && !(await wizard())))
+  if (
+    values.demo ||
+    (!action && !existsSync(file) && !(await wizard(values.draft)))
+  )
     return demo();
   if (!existsSync(file))
     return {
@@ -373,13 +401,7 @@ async function main() {
       exit: 2,
       next: "Run pnpm rentswoop setup in a private terminal to save your profile.",
     };
-  const stat = lstatSync(dir);
-  if (
-    !stat.isDirectory() ||
-    stat.mode & 0o077 ||
-    stat.uid !== process.getuid?.()
-  )
-    throw Error("directory");
+  privateDirectory();
   const lock = dir + "/lock";
   if (changing) mkdirSync(lock, { mode: 0o700 });
   try {

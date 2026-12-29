@@ -1,0 +1,297 @@
+---
+import "@fontsource-variable/manrope/index.css";
+import "@fontsource-variable/inter/index.css";
+import "../styles/home.css";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Preview your search · RentSwoop</title>
+    <meta
+      name="description"
+      content="Try your own rental preferences on fictional homes. No account or alerts."
+    />
+    <link rel="canonical" href={new URL("/start/", Astro.site)} />
+    <link rel="icon" href="/mark.svg" />
+  </head>
+  <body>
+    <header>
+      <nav class="wrap">
+        <a class="brand" href="/">
+          <img src="/mark.svg" width="38" height="38" alt="" />
+          RentSwoop
+        </a>
+        <a href="/docs/setup/">Setup guide</a>
+      </nav>
+    </header>
+    <main class="wrap">
+      <h1>Preview your search</h1>
+      <p>
+        Fictional homes only. This page keeps your answers in your browser. Use
+        neighbourhoods, never addresses or credentials.
+      </p>
+      <noscript>Enable JavaScript for the local preview.</noscript>
+      <section>
+        <form autocomplete="off">
+          <label>
+            Areas (comma separated)
+            <input
+              id="areas"
+              required
+              maxlength="1620"
+              placeholder="Old Town, Riverside"
+            />
+          </label>
+          <label>
+            Monthly limit (€)
+            <input id="budget" type="number" min="1" max="1000000" required />
+          </label>
+          <label>
+            Office minutes (blank for no limit)
+            <input id="office" type="number" min="1" max="1440" />
+          </label>
+          <label>
+            Beach minutes (blank for no limit)
+            <input id="beach" type="number" min="1" max="1440" />
+          </label>
+          <label>
+            Card language
+            <select id="language">
+              <option value="en">English</option>
+              <option value="ru">Русский</option>
+            </select>
+          </label>
+          <label>
+            Time zone
+            <input id="zone" required placeholder="Europe/Madrid" />
+          </label>
+          <label>
+            <input id="pets" type="checkbox" /> Exclude pet bans
+          </label>
+          <label>
+            <input id="auto" type="checkbox" /> Plan daily search and email
+            intake
+          </label>
+          <button class="button" type="submit">
+            Show my preview
+          </button>
+          <label>
+            Resume a private draft
+            <input type="file" id="restore" accept=".json" />
+          </label>
+        </form>
+        <div aria-live="polite">
+          <p id="error"></p>
+          <div id="results" hidden>
+            <h2>Fictional homes</h2>
+            <p id="summary"></p>
+            <p>
+              All three score 88/100, with parking included and no extra fees.
+              Areas guide search only. Review other household needs separately.
+            </p>
+            <ol id="examples"></ol>
+            <h2>Your plan</h2>
+            <p>
+              Preview ready. Alerts off. An operator with private installer
+              access needs your consent for a Notion shortlist, Cloudflare
+              Worker and D1, then Telegram bot creation, group membership and
+              pairing. Confirm the group before a separate activation.
+            </p>
+            <p id="extras"></p>
+            <p>
+              You own these accounts and any charges. Check free quotas and your
+              agent limits first. No model API key or paid upgrade required for
+              preview.
+            </p>
+            <button class="button" id="save" type="button">
+              Save private draft
+            </button>
+            <p>
+              The file contains your preferences in plain text. Keep it private.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script>
+      import {
+        parseDraft,
+        previewDraft,
+        type SearchDraft,
+      } from "@rentswoop/housing/setup";
+      const field = (id: string) =>
+        document.getElementById(id) as HTMLInputElement;
+      const form = document.querySelector("form")!;
+      const results = field("results");
+      const error = field("error");
+      field("zone").value = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const clear = () => {
+        results.hidden = true;
+        error.textContent = "";
+      };
+      form.addEventListener("input", clear);
+      const current = () =>
+        parseDraft({
+          version: 1,
+          areas: field("areas")
+            .value.split(",")
+            .map((a) => a.trim()),
+          budget: field("budget").valueAsNumber,
+          officeMinutes: field("office").value
+            ? field("office").valueAsNumber
+            : null,
+          beachMinutes: field("beach").value
+            ? field("beach").valueAsNumber
+            : null,
+          language: field("language").value,
+          zone: field("zone").value.trim(),
+          mode: field("auto").checked ? "automated" : "base",
+          requirePets: field("pets").checked,
+        });
+      function show(draft: SearchDraft) {
+        const { examples, profile } = previewDraft(draft);
+        const ru = draft.language === "ru";
+        const reasons: Record<string, string> = ru
+          ? {
+              matched: "Подходит",
+              over_budget: "Выше бюджета",
+              office_too_far: "Далеко до офиса",
+              beach_too_far: "Далеко до пляжа",
+              pets_forbidden: "Животные запрещены",
+            }
+          : {
+              matched: "Within limits",
+              over_budget: "Over budget",
+              office_too_far: "Office too far",
+              beach_too_far: "Beach too far",
+              pets_forbidden: "Pets forbidden",
+            };
+        field("summary").textContent =
+          profile.areas.join(", ") +
+          " · " +
+          draft.zone +
+          " · €" +
+          draft.budget +
+          " · Pending homes up to €" +
+          profile.policy.earlyBudget +
+          " · Pending beach limit " +
+          (profile.policy.earlyBeachMinutes ?? "off");
+        field("examples").replaceChildren(
+          ...examples.map((e) => {
+            const li = document.createElement("li");
+            li.textContent =
+              "€" +
+              e.rent +
+              " · Office " +
+              e.office +
+              " min · Beach " +
+              e.beach +
+              " min · Pets " +
+              e.pets +
+              " — " +
+              reasons[e.result];
+            return li;
+          }),
+        );
+        field("extras").textContent =
+          draft.mode === "automated"
+            ? "Optional automation needs one Gmail new-mail trigger with read access, a timed reviewer and a private review queue with read and update access. Both triggers remain unverified. No polling."
+            : "Base setup uses your own shortlist. No mail or scheduler access.";
+        results.hidden = false;
+      }
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        clear();
+        try {
+          show(current());
+        } catch {
+          error.textContent =
+            "Check distinct area names, whole euros, minutes and a valid time zone such as Europe/Madrid.";
+        }
+      });
+      field("save").addEventListener("click", () => {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(
+          new Blob([JSON.stringify(current())], { type: "application/json" }),
+        );
+        link.download = "rentswoop-draft.json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      });
+      field("restore").addEventListener("change", async () => {
+        clear();
+        const file = field("restore").files?.[0];
+        if (!file) return;
+        try {
+          if (file.size > 16384) throw Error();
+          const d = parseDraft(JSON.parse(await file.text()));
+          field("areas").value = d.areas.join(", ");
+          field("budget").value = String(d.budget);
+          field("office").value = String(d.officeMinutes ?? "");
+          field("beach").value = String(d.beachMinutes ?? "");
+          field("language").value = d.language;
+          field("zone").value = d.zone;
+          field("auto").checked = d.mode === "automated";
+          field("pets").checked = d.requirePets;
+          show(d);
+        } catch {
+          error.textContent =
+            "Invalid draft. Select a RentSwoop v1 preferences file.";
+        }
+        field("restore").value = "";
+      });
+    </script>
+    <style>
+      main {
+        padding: 1rem 0 4rem;
+      }
+      h1 {
+        font-size: clamp(2rem, 5vw, 3.8rem);
+      }
+      section {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+        gap: 2rem;
+        margin-top: 2rem;
+      }
+      form {
+        display: grid;
+        gap: 1rem;
+        align-self: start;
+      }
+      label {
+        font-weight: 600;
+        line-height: 1.6;
+      }
+      input:not([type="checkbox"]),
+      select {
+        display: block;
+        width: 100%;
+        padding: 0.65rem;
+        border: 1px solid #8794ab;
+        border-radius: 0.6rem;
+        font: inherit;
+        background: white;
+      }
+      button {
+        border: none;
+        font: inherit;
+        cursor: pointer;
+      }
+      p,
+      li {
+        margin: 0.75rem 0;
+      }
+      #error {
+        color: #94372d;
+      }
+    </style>
+  </body>
+</html>
