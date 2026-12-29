@@ -143,7 +143,18 @@ export function liveProfile(): Profile {
   }
 }
 
-export async function assistant(args: string[], now = Date.now()) {
+export type AgentCandidate = {
+  listing: string;
+  page: string;
+  deadline: number;
+  brief: string;
+  basis: unknown;
+};
+export async function assistant(
+  args: string[],
+  now = Date.now(),
+  capture?: (rows: AgentCandidate[], scope: string) => void,
+) {
   const {
     values,
     positionals: [mode, ...ids],
@@ -635,6 +646,40 @@ export async function assistant(args: string[], now = Date.now()) {
     const checks = plan?.items.filter((item) =>
       matches.some((x) => x.id === item.listing),
     );
+    if (capture && plan?.complete && checks) {
+      const byId = new Map(
+        matches.map((x) => [
+          x.row.id.replaceAll("-", "").toLowerCase() + "/" + x.id,
+          x,
+        ]),
+      );
+      capture(
+        checks.map((item) => {
+          const x = byId.get(item.page + "/" + item.listing)!;
+          return {
+            listing: item.listing,
+            page: item.page,
+            deadline: item.deadline,
+            brief: reviewerBrief(item),
+            basis: [
+              profile.NOTION_SOURCE,
+              modelVersion,
+              policy,
+              item,
+              x.row.properties,
+              x.review,
+            ],
+          };
+        }),
+        JSON.stringify([
+          values.live === true,
+          profile.NOTION_SOURCE,
+          Reflect.get(profile, "CATALOG_SELECTION"),
+          process.env.RENTSWOOP_INSTALLATION,
+          process.env.RENTSWOOP_HOUSEHOLD,
+        ]),
+      );
+    }
     const stats = {
       reviewed: matches.filter((x) => x.review).length,
       malformed: matches.filter((x) => x.review?.malformed).length,
