@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   cities,
   constrain,
-  extent,
+  region,
+  detailAt,
+  inRegion,
   framing,
   inCity,
 } from "../atlas/extent.mjs";
@@ -21,7 +23,7 @@ const area = (longitude, latitude) =>
     },
   );
 
-await test("both ends of the coast are in City for confirmed and approximate homes", () => {
+await test("both ends of the coast are in the detailed area for confirmed and approximate homes", () => {
   for (const [lon, lat] of [
     [2.248, 41.45],
     [2.22, 41.43],
@@ -31,16 +33,19 @@ await test("both ends of the coast are in City for confirmed and approximate hom
   ]) {
     const home = exact(lon, lat);
     const estimated = area(lon, lat);
-    assert.ok(home.placed && home.regional);
-    assert.ok(estimated.placed && estimated.regional);
+    assert.ok(home.placed && inCity(home.x, home.z));
+    assert.ok(estimated.placed);
     assert.equal(estimated.precision, "area");
     assert.equal(estimated.uncertainty, 300);
     assert.equal(estimated.x, home.x);
     assert.equal(estimated.z, home.z);
   }
   for (const home of [exact(2.45, 41.54), area(2.45, 41.54)]) {
+    assert.ok(home.placed && !inCity(home.x, home.z));
+    assert.equal(detailAt(home, 8000), 0);
+  }
+  for (const home of [exact(3, 42), area(3, 42)]) {
     assert.equal(home.placed, false);
-    assert.equal(home.regional, true);
   }
   assert.equal(
     projectHome({ precision: "unknown", area: "Badalona" }, 0, []).placed,
@@ -51,12 +56,12 @@ await test("both ends of the coast are in City for confirmed and approximate hom
 });
 
 await test("camera bounds match selectable points and every town opens on a detailed tile", () => {
-  const edge = { x: extent.left, z: extent.bottom, zoom: 0 };
+  const edge = { x: region.left, z: region.bottom, zoom: 0 };
   constrain(edge, 0.07);
   assert.equal(edge.zoom, 0.07);
-  assert.equal(inCity(edge.x, edge.z), true);
-  assert.equal(inCity(edge.x - 1, edge.z), false);
-  assert.equal(inCity(edge.x, edge.z + 1), false);
+  assert.equal(inRegion(edge.x, edge.z), true);
+  assert.equal(inRegion(edge.x - 1, edge.z), false);
+  assert.equal(inRegion(edge.x, edge.z + 1), false);
   for (const [name, x, z] of cities) {
     const view = { x, z, zoom: 1 };
     constrain(view, 0.1);
@@ -71,7 +76,13 @@ await test("camera bounds match selectable points and every town opens on a deta
 });
 
 await test("north-up overview fits both coasts in the usable area across screen sizes", () => {
-  const homes = [exact(2.248, 41.45), exact(1.982, 41.281), area(2.1, 41.34)];
+  const homes = [
+    exact(2.248, 41.45),
+    exact(1.982, 41.281),
+    area(2.1, 41.34),
+    exact(2.45, 41.54),
+    exact(1.81, 41.24),
+  ];
   for (const [w, h, scale] of [
     [390, 560, 11700],
     [970, 820, 9100],
@@ -81,7 +92,7 @@ await test("north-up overview fits both coasts in the usable area across screen 
     const view = bounds.fit([...homes, { placed: false, x: NaN, z: NaN }]);
     assert.ok(view.zoom >= bounds.minZoom && view.zoom < 0.83);
     assert.equal(view.bearing, 0);
-    assert.equal(view.tilt, 0);
+    assert.equal(detailAt(view, scale / view.zoom), 0);
     const pixelsPerMetre =
       (h * view.zoom) / (scale * 2 * Math.tan(Math.PI / 12));
     for (const { x, z } of homes) {
@@ -91,4 +102,16 @@ await test("north-up overview fits both coasts in the usable area across screen 
     assert.equal(bounds.fit([homes[0]]).zoom, 1.25);
     assert.equal(bounds.fit([]), undefined);
   }
+});
+
+await test("street detail eases with zoom and fades at the tile boundary", () => {
+  const home = exact(2.248, 41.45);
+  assert.deepEqual(
+    [25000, 22000, 17000, 12000, 5000].map((distance) =>
+      detailAt(home, distance),
+    ),
+    [0, 0, 0.5, 1, 1],
+  );
+  assert.equal(detailAt({ x: 13800, z: 0 }, 8000), 0.5);
+  assert.equal(detailAt({ x: 15000, z: 0 }, 8000), 0);
 });

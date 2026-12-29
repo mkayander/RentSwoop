@@ -7,7 +7,7 @@ Open [Today](docs/product/owner-decisions.md) to compare three picks, record Pur
 See the [rental assistant](docs/product/assistant.md) for private chat searches, read-only scoring and Telegram recommendations.
 Check [daily recovery](docs/product/recovery.md#independent-status-check) with `pnpm assistant status --live` and [trace a regular alert](docs/product/acceptance.md) separately from a verification summary.
 
-Use **Barcelona → Fit visible homes** to compare locations across Greater Barcelona, from Badalona to Castelldefels. See the [map guide](docs/product/atlas-enrichment.md) for City and Region views and the Metro layer. Use the [Verified field preview](docs/product/field-preview.md) to check which independently supported facts could unlock regular alerts before changing any records.
+Use **Fit homes** to compare locations across Greater Barcelona, from Badalona to Castelldefels. See the [map guide](docs/product/atlas-enrichment.md) for zooming from the region to 3D streets and exploring the Metro layer. Use the [Verified field preview](docs/product/field-preview.md) to check which independently supported facts could unlock regular alerts before changing any records.
 See the [Promising trial](docs/product/promising.md) for optional early recommendations and the [acceptance checklist](docs/product/acceptance.md) for delivery verification.
 Open Top picks, Compare or Recommend in Telegram to see estimated journeys, risks and the next check. Use Why this score for details or rate a home directly. Choose **Today** for three priorities and the next check, **Priority checks** to preview a verification request or **What if?** to try a different budget or commute limit. The CLI and Codex skill use the same decisions.
 

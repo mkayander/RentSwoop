@@ -1,6 +1,7 @@
 import { underground } from "./underground.mjs";
 import * as T from "three";
-import { constrain, framing } from "./extent.mjs";
+import { projectMetro } from "./metro-projection.mjs";
+import { constrain, framing, detailAt, inCity } from "./extent.mjs";
 import { createScene, drawFlat, unpack } from "./city.js";
 import { radius } from "./model.mjs";
 const clamp = (v, l, h) => Math.max(l, Math.min(v, h));
@@ -98,7 +99,11 @@ export async function makeView(host, notify) {
     bearing: 18,
     tilt: world ? 49 : 0,
   });
-  let view = start();
+  let view = start(),
+    pitch = 0,
+    detail = 0,
+    anchor,
+    cell;
   const cursor = new T.Vector3(),
     plane = new T.Plane(new T.Vector3(0, 1, 0), 0),
     ray = new T.Raycaster();
@@ -112,9 +117,11 @@ export async function makeView(host, notify) {
     return v || { x: 0, z: 0 };
   };
   function cameraUpdate() {
+    const d = scale / view.zoom;
+    detail = detailAt(view, d);
+    pitch = view.tilt * detail;
     const b = view.bearing * radians,
-      t = view.tilt * radians,
-      d = scale / view.zoom;
+      t = pitch * radians;
     camera.near = cityNear(d);
     camera.far = Math.max(30000, d * 2.5);
     camera.position.set(
@@ -127,36 +134,44 @@ export async function makeView(host, notify) {
     camera.setViewOffset(W, H, W / 2 - cx, H / 2 - cy, W, H);
     camera.updateMatrixWorld();
   }
-  function fallback() {
-    drawFlat(ctx, city, night, project, view, scale / view.zoom, redraw);
-    if (state.subway && state.rail) {
-      ctx.save();
-      ctx.globalAlpha = 0.35;
-      ctx.lineWidth = 2;
-      for (const line of state.rail) {
-        ctx.strokeStyle = line.color;
-        for (const path of line.paths) {
-          ctx.beginPath();
-          for (const p of path) ctx.lineTo(...project(p));
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
+  // Reproject as pitch changes. Scaling the original offset is only
+  // correct for a fixed tilt, and makes the street slide under a pinch.
+  function pinGround({ ground, screen }) {
+    cameraUpdate();
+    const after = inverse(screen.x, screen.y);
+    view.x += ground.x - after.x;
+    view.z += ground.z - after.z;
+    constrain(view, bounds.minZoom);
   }
   function redraw() {
+    if (!W || !H || state.chosen === undefined) return;
     cameraUpdate();
-    const isFlat = view.tilt < 4;
+    const pose = { ...view, tilt: pitch, detail };
+    const distance = scale / view.zoom;
     if (renderer) {
-      world.landmarks.visible = !isFlat;
-      world.scene.children[1].scale.y = Math.max(0.005, view.tilt / 49);
-      world.update(view, camera, scale / view.zoom);
+      world.update(pose, camera, distance);
       if (state.rail) {
         tunnels ??= underground(T, state.rail, world);
-        tunnels.visible = state.subway;
+        tunnels.visible = state.subway && !state.exploring && detail > 0;
+        for (const child of tunnels.children) {
+          const mat = child.material;
+          mat.userData.baseOpacity ??= mat.opacity;
+          mat.opacity = mat.userData.baseOpacity * detail;
+        }
       }
       renderer.render(world.scene, camera);
-    } else fallback();
+    } else drawFlat(ctx, city, night, project, pose, distance, redraw);
+    // Keep broad groups readable, then split them back into individual
+    // listings as the user approaches the street.
+    const spacing =
+      ((distance * 2 * Math.tan(Math.PI / 12)) / H) * 80 * (1 - detail);
+    const nextCell = Math.max(40, 2 ** Math.round(Math.log2(spacing)));
+    if (cell !== nextCell) {
+      cell = nextCell;
+      notify("cell", cell);
+    }
+    canvas.dataset.pitch = pitch.toFixed(2);
+    canvas.dataset.detail = detail.toFixed(3);
     overlay();
   }
   function resize() {
@@ -188,11 +203,12 @@ export async function makeView(host, notify) {
   }
   const compass = host.querySelector(".north-arrow");
   function overlay() {
-    const isFlat = view.tilt < 4;
+    const isFlat = pitch < 4;
     compass.style.transform = "rotate(" + view.bearing + "deg)";
     if (state.zone) {
       const a = view.bearing * radians;
       state.dest.forEach((place, i) => {
+        if (!place) return;
         const rad = radius(place.time, place.mode);
         const ring = [];
         for (let j = 0; j < 125; j++) {
@@ -258,13 +274,23 @@ export async function makeView(host, notify) {
     // projected markers and arcs instead of mirroring them into view.
     function marker(point, height) {
       const xy = project(point, height);
-      return cursor.z < -1 || cursor.z > 1 ? null : xy;
+      return cursor.z >= -1 && cursor.z <= 1 && xy.every(Number.isFinite)
+        ? xy
+        : null;
     }
     const occupied = [
       [safeL, 0, safeL + (mobile ? 208 : 318), 64],
       [W - 230, 0, W, (host.querySelector(".zones")?.offsetHeight ?? 50) + 28],
       [W - (mobile ? 47 : 66), H - (mobile ? 274 : 296), W, H - 20],
     ];
+    const railPanel = host.querySelector(".rail-info");
+    if (railPanel)
+      occupied.push([
+        cx - railPanel.offsetWidth / 2,
+        railPanel.offsetTop,
+        cx + railPanel.offsetWidth / 2,
+        railPanel.offsetTop + railPanel.offsetHeight,
+      ]);
     function label(el, xy, offset, important = false, landmark = false) {
       if (!el) return;
       if (!xy) {
@@ -335,6 +361,12 @@ export async function makeView(host, notify) {
         "translate3d(" + Math.round(tx) + "px," + Math.round(ty) + "px,0)";
       el.style.visibility = "visible";
     }
+    const overview = detail < 0.5;
+    function prices() {
+      for (const el of host.querySelectorAll(".marker:not(.active)")) {
+        label(el, marker(state.homes[Number(el.dataset.id)], 26), 7);
+      }
+    }
     if (chosen?.placed) {
       const pos = marker(chosen, 25);
       label(host.querySelector(".marker.active"), pos, 13, true);
@@ -345,10 +377,13 @@ export async function makeView(host, notify) {
           dot.style.transform =
             "translate3d(" + pos[0] + "px," + pos[1] + "px,0)";
       }
+      if (overview) prices();
       state.dest.forEach((place, i) => {
         if (!place) return;
         const pt = marker(place, 23);
-        label(host.querySelector(".poi" + i), pt, 9, true);
+        // At regional scale keep the point, without displacing a travel
+        // label into an adjacent town to clear a price cluster.
+        label(host.querySelector(".poi" + i), pt, 9, !overview);
         const end = host.querySelector(".endpoint" + i);
         if (end) {
           end.style.visibility = pt ? "visible" : "hidden";
@@ -389,27 +424,35 @@ export async function makeView(host, notify) {
           true,
         );
     }
-    for (const el of host.querySelectorAll(".marker:not(.active)")) {
-      label(el, marker(state.homes[Number(el.dataset.id)], 26), 7);
-    }
+    if (!overview || !chosen?.placed) prices();
     for (const el of host.querySelectorAll(".district")) {
       const [x, z] = el.dataset.loc.split(",").map(Number);
-      const overview = scale / view.zoom > 17500;
       const hidden = el.dataset.level === (overview ? "district" : "overview");
       const centered =
         el.dataset.level === "city" && Math.hypot(x - view.x, z - view.z) < 280;
       label(el, hidden ? null : marker({ x, z }), 3, centered, true);
     }
+    projectMetro(host, marker, {
+      detail: renderer ? detail : 0,
+      subway: state.subway,
+      exploring: state.exploring,
+      rail: state.rail,
+      width: W,
+      height: H,
+      safeL,
+      occupied,
+    });
   }
   function update(s) {
     const changed = night !== s.night;
-    const toggle = state.subway !== s.subway;
+    const toggle = state.subway !== s.subway || state.exploring !== s.exploring;
     const previous = state.homes?.[state.chosen];
     const current = s.homes[s.chosen];
     const first = state.chosen === undefined;
     if (first && !s.demo && current?.placed) {
       view.x = current.x;
       view.z = current.z;
+      if (!inCity(view.x, view.z)) view.zoom = 0.38;
     }
     const hadNoPanel = state.chosen < 0;
     state = s;
@@ -430,7 +473,9 @@ export async function makeView(host, notify) {
       go({
         x: current.x,
         z: current.z,
-        zoom: Math.max(1, (frame ? want : view).zoom),
+        zoom: inCity(current.x, current.z)
+          ? Math.max(1, (frame ? want : view).zoom)
+          : 0.38,
       });
     }
   }
@@ -439,6 +484,7 @@ export async function makeView(host, notify) {
     prevTime = t;
     let total = 0;
     for (const k in want) {
+      if (anchor && (k === "x" || k === "z")) continue;
       const diff = want[k] - view[k];
       view[k] += diff * f;
       total +=
@@ -452,10 +498,20 @@ export async function makeView(host, notify) {
       view = { ...want };
       frame = 0;
     } else frame = requestAnimationFrame(tick);
+    if (anchor) pinGround(anchor);
+    if (!frame) anchor = undefined;
     redraw();
   }
-  function go(next) {
-    want = { ...(frame ? want : view), ...next };
+  function go(next, pin) {
+    // When a wheel gesture ends, retain its anchored centre for subsequent
+    // button zooms, rotations and other camera commands.
+    const base = frame ? { ...want } : { ...view };
+    if (anchor) {
+      base.x = view.x;
+      base.z = view.z;
+    }
+    anchor = pin;
+    want = { ...base, ...next };
     constrain(want, bounds.minZoom);
     // Skip the intervening tiles during long jumps between towns.
     if (Math.hypot(want.x - view.x, want.z - view.z) > 5000) {
@@ -490,6 +546,7 @@ export async function makeView(host, notify) {
   canvas.onpointerdown = (e) => {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
+    anchor = undefined;
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, pos(e));
     last = gesture();
@@ -505,19 +562,14 @@ export async function makeView(host, notify) {
     if (e.buttons === 2 || e.shiftKey) {
       view.bearing -= dx * 0.38;
     } else {
-      const a = inverse(last.x, last.y),
-        b = inverse(p.x, p.y);
-      const before = view.zoom;
+      const ground = inverse(last.x, last.y);
       if (p.dist && last.dist)
         view.zoom = clamp(
           (view.zoom * p.dist) / last.dist,
           bounds.minZoom,
           4.8,
         );
-      // Keep the ground point between both fingers under their new midpoint.
-      view.x = a.x - ((b.x - view.x) * before) / view.zoom;
-      view.z = a.z - ((b.z - view.z) * before) / view.zoom;
-      constrain(view, bounds.minZoom);
+      pinGround({ ground, screen: p });
     }
     last = p;
     redraw();
@@ -544,12 +596,7 @@ export async function makeView(host, notify) {
         bounds.minZoom,
         4.8,
       );
-    const f = 1 - view.zoom / k;
-    go({
-      zoom: k,
-      x: view.x + (q.x - view.x) * f,
-      z: view.z + (q.z - view.z) * f,
-    });
+    go({ zoom: k }, { ground: q, screen: p });
   };
   const observer = new ResizeObserver(resize);
   observer.observe(mapArea);
@@ -557,12 +604,26 @@ export async function makeView(host, notify) {
   notify("ready", !!renderer);
   return {
     update,
+    refreshOverlay: () => {
+      if (state.chosen !== undefined) overlay();
+    },
     go,
     zoom: (factor) => go({ zoom: (frame ? want : view).zoom * factor }),
     north: () => go({ bearing: 0 }),
-    reset: (home) =>
-      go(home?.placed ? { ...start(), x: home.x, z: home.z } : start()),
-    fit: (homes) => go(bounds.fit(homes) ?? start()),
+    reset: (home) => {
+      const target = start();
+      target.tilt = (frame ? want : view).tilt;
+      if (home?.placed) {
+        target.x = home.x;
+        target.z = home.z;
+        if (!inCity(home.x, home.z)) target.zoom = 0.38;
+      }
+      go(target);
+    },
+    fit: (homes) => {
+      const target = bounds.fit(homes);
+      if (target) go({ ...target, zoom: Math.min(target.zoom, scale / 22500) });
+    },
     cleanup: () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
