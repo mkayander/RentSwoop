@@ -6,6 +6,7 @@ export async function sendCard(
   e: Pick<
     Env,
     | "ATLAS_BOT"
+    | "catalog"
     | "ATLAS_KEY"
     | "TOKEN"
     | "CHAT"
@@ -27,7 +28,10 @@ export async function sendCard(
         text: e.SEARCH_POLICY?.language === "ru" ? "Объявление" : "Listing",
         url: a.url,
       },
-      { text: "Notion", url: row.url },
+      ...(e.catalog &&
+      !/^https:\/\/(?:[\w-]+\.)*notion\.(?:so|com)\//i.test(row.url)
+        ? []
+        : [{ text: "Notion", url: row.url }]),
     ],
   ];
   if (ratings)

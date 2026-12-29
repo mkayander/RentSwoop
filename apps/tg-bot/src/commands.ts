@@ -218,7 +218,7 @@ async function screen(
     const links: Button[] = [];
     if (media?.listing)
       links.push({ text: t("Listing", "Объявление"), url: media.listing });
-    if (media) links.push({ text: "Notion", url: media.notion });
+    if (media && !e.catalog) links.push({ text: "Notion", url: media.notion });
     if (media?.photo)
       links.push({ text: t("📷 Photo", "📷 Фото"), url: media.photo });
     return {
@@ -561,7 +561,9 @@ async function screen(
     if (/^[a-f0-9]{32}$/.test(page)) {
       const media = listingMedia(item.row, page, item.id);
       photo = media.photo;
-      const links: Button[] = [{ text: "Notion", url: media.notion }];
+      const links: Button[] = e.catalog
+        ? []
+        : [{ text: "Notion", url: media.notion }];
       if (media.listing)
         links.unshift({ text: t("Listing", "Объявление"), url: media.listing });
       if (photo) links.push({ text: t("📷 Photo", "📷 Фото"), url: photo });
@@ -777,7 +779,7 @@ async function screen(
       const links: Button[] = [];
       for (const [text, url] of [
         [t("Listing", "Объявление"), lead.row.properties.URL?.url],
-        ["Notion", lead.row.url],
+        ["Notion", e.catalog ? undefined : lead.row.url],
       ] as const) {
         if (
           url &&

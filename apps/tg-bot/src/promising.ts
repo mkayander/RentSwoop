@@ -31,15 +31,41 @@ export async function suppressRegular(e: Env, row: Apartment, listing: string) {
       .first())
   );
 }
+// Only the exact previously sent provisional card may be upgraded.
+async function fence(e: Env, page: string, listing: string, upgrade: boolean) {
+  const c = e.catalog;
+  if (!c) return { sql: "", args: [] };
+  const { watermark } = await c.read();
+  return {
+    sql: ` AND EXISTS(SELECT 1 FROM catalog_listings s JOIN catalog_control c USING(workspace)
+ WHERE s.workspace=? AND c.epoch=? AND c.mode='d1' AND s.page=? AND s.listing=?
+ AND (SELECT COALESCE(MAX(seq),0) FROM catalog_events WHERE workspace=?)=?
+ AND NOT EXISTS(SELECT 1 FROM catalog_listings a WHERE a.workspace=s.workspace AND a.home=s.home AND (
+ EXISTS(SELECT 1 FROM alerts d WHERE d.page=a.page OR d.listing=a.listing)
+ OR EXISTS(SELECT 1 FROM promising_alerts d WHERE (d.page=a.page OR d.listing=a.listing) AND NOT (?=1 AND d.page=s.page AND d.listing=s.listing AND d.state='sent' AND d.room=?)))))`,
+    args: [
+      c.workspace,
+      c.epoch,
+      page,
+      listing,
+      c.workspace,
+      watermark,
+      Number(upgrade),
+      e.CHAT,
+    ],
+  };
+}
 export async function claimRegular(e: Env, row: Apartment, listing: string) {
   const watch = reservation(e, listing);
+  const guard = await fence(e, key(row), listing, verified(row));
   const insert =
     "INSERT OR IGNORE INTO alerts(listing,page,state,created) SELECT ?,?,'sending',?";
   const result = await e.DB.prepare(
     insert +
       " WHERE 1" +
       (e.PROMISING ? " AND NOT EXISTS (" + conflict + ")" : "") +
-      watch.sql,
+      watch.sql +
+      guard.sql,
   )
     .bind(
       listing,
@@ -47,6 +73,7 @@ export async function claimRegular(e: Env, row: Apartment, listing: string) {
       Date.now(),
       ...(e.PROMISING ? bindings(e, row, listing) : []),
       ...watch.args,
+      ...guard.args,
     )
     .run();
   return !!result.meta.changes;
@@ -134,11 +161,13 @@ export async function scanPromising(e: Env, metrics: ScanMetrics) {
     const now = Date.now(),
       day = quotaDay(now, zone);
     const watch = reservation(e, x.id);
+    const guard = await fence(e, page, x.id, false);
     const result = await e.DB.prepare(
       `INSERT OR IGNORE INTO promising_alerts(listing,page,state,created,room,day)
  SELECT ?,?,'sending',?,?,? WHERE NOT EXISTS (SELECT 1 FROM alerts WHERE listing=? OR page=?)
  AND (SELECT COUNT(*) FROM promising_alerts WHERE room=? AND day=?)<?` +
-        watch.sql,
+        watch.sql +
+        guard.sql,
     )
       .bind(
         x.id,
@@ -152,6 +181,7 @@ export async function scanPromising(e: Env, metrics: ScanMetrics) {
         day,
         options.cap,
         ...watch.args,
+        ...guard.args,
       )
       .run();
     if (!result.meta.changes) {
@@ -161,11 +191,10 @@ export async function scanPromising(e: Env, metrics: ScanMetrics) {
     counts.claimed++;
     try {
       const sent = await trackSend(counts, () =>
-        sendCard(
-          e,
-          { ...x.row, url: media.notion },
-          { text: provisionalCard(d, policy), url: media.listing! },
-        ),
+        sendCard(e, e.catalog ? x.row : { ...x.row, url: media.notion }, {
+          text: provisionalCard(d, policy),
+          url: media.listing!,
+        }),
       );
       if (!sent.ok || !Number.isSafeInteger(sent.result?.message_id))
         throw Error("Telegram rejected");

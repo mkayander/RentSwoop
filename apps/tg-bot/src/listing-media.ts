@@ -56,6 +56,22 @@ const compact = (id: string) => id.replaceAll("-", "").toLowerCase();
 // page and listing, including when a user opens an older batch.
 export async function reviewMedia(e: Env, page: string, listing: string) {
   if (!/^[a-f0-9]{32}$/.test(page)) return;
+  if (e.catalog) {
+    const row = (await e.catalog.read()).rows.find(
+      (r) => compact(r.id) === page,
+    );
+    if (
+      !row ||
+      row.archived ||
+      row.in_trash ||
+      row.properties["Listing ID"]?.rich_text
+        ?.map((p) => p.plain_text)
+        .join("")
+        .trim() !== listing
+    )
+      return;
+    return listingMedia(row, page, listing);
+  }
   const row = await notion<
     Apartment & { parent?: { data_source_id?: string } }
   >(e, "pages/" + page, undefined, "GET");

@@ -110,3 +110,4 @@ CREATE TABLE IF NOT EXISTS rental_nonces (
  workspace TEXT NOT NULL, nonce TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(workspace,nonce)
 );
 CREATE INDEX IF NOT EXISTS rental_nonce_expiry ON rental_nonces(expires);
+CREATE INDEX IF NOT EXISTS catalog_review_listing ON catalog_reviews(workspace,listing);

@@ -111,80 +111,127 @@ export function crossPosts(
     }));
 }
 
-// One requested apartment per batch in the private adapter. Seal duplicates too,
-// so an old click replayed after the competing request closes cannot enqueue.
 export async function enqueueCatalog(
   c: Catalog,
   batch: string,
   page: string,
   listing: string,
 ) {
+  const ids = await enqueueMany(c, batch, [{ page, listing }]);
+  return ids[0] ?? null;
+}
+
+// Insert reservations, records, immutable events and the replay seal together.
+// Repeated batches cannot silently acquire new targets after settlement.
+export async function enqueueMany(
+  c: Catalog,
+  batch: string,
+  leads: { page: string; listing: string }[],
+  automatic = false,
+  watermark?: number,
+) {
   const { db, workspace, epoch } = c;
-  const id = crypto.randomUUID().replaceAll("-", ""),
-    now = Date.now(),
+  const now = Date.now(),
     stamp = new Date(now).toISOString();
-  const request = batch + ":" + page;
-  const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
-  const row: SourcePage = {
-    id,
-    url: "",
-    created_time: stamp,
-    last_edited_time: stamp,
-    properties: {
-      Request: { title: [{ plain_text: request }] },
-      Batch: rich(batch),
-      Apartment: rich(page),
-      "Listing ID": rich(listing),
-      State: { select: { name: "Queued" } },
-      Result: rich(""),
-    },
-  };
-  identity(row, true);
-  const payload = JSON.stringify(row);
-  const command = await fingerprint([epoch, request, listing]);
-  const [claim] = await db.batch([
+  const candidates = await Promise.all(
+    leads.map(async ({ page, listing }) => {
+      const id = crypto.randomUUID().replaceAll("-", "");
+      const request = batch + ":" + page;
+      const rich = (plain_text: string) => ({ rich_text: [{ plain_text }] });
+      const row: SourcePage = {
+        id,
+        url: "",
+        created_time: stamp,
+        last_edited_time: stamp,
+        properties: {
+          Request: { title: [{ plain_text: request }] },
+          Batch: rich(batch),
+          Apartment: rich(page),
+          "Listing ID": rich(listing),
+          State: { select: { name: "Queued" } },
+          Result: rich(""),
+        },
+      };
+      identity(row, true);
+      const payload = JSON.stringify(row);
+      const command = await fingerprint([epoch, request, listing]);
+
+      return { page, listing, id, request, command, payload };
+    }),
+  );
+  const serialized = JSON.stringify(candidates);
+  const [reserved, records, events, seal] = await db.batch([
     db
       .prepare(
-        `INSERT OR IGNORE INTO verification_requests(batch,page,listing,submitted)
- SELECT ?,page,listing,? FROM catalog_listings JOIN catalog_control USING(workspace)
- WHERE workspace=? AND epoch=? AND mode='d1' AND page=? AND listing=? AND stage IN ('New','Review','Shortlist')
+        `WITH wanted AS (
+ SELECT key AS ordinal,json_extract(value,'$.page') AS target,json_extract(value,'$.listing') AS provider,json_extract(value,'$.request') AS ticket FROM json_each(?))
+ INSERT OR IGNORE INTO verification_requests(batch,page,listing,submitted)
+ SELECT ?,target,provider,? FROM wanted JOIN catalog_listings l ON l.page=target AND l.listing=provider
+ JOIN catalog_control c ON c.workspace=l.workspace
+ WHERE l.workspace=? AND c.mode='d1' AND c.epoch=? AND l.stage IN ('New','Review','Shortlist')
+ AND NOT EXISTS(SELECT 1 FROM catalog_control WHERE workspace<>?)
+ AND (? IS NULL OR (SELECT COALESCE(MAX(seq),0) FROM catalog_events WHERE workspace=?)=?)
  AND NOT EXISTS(SELECT 1 FROM verification_batches WHERE batch=?)
- AND NOT EXISTS(SELECT 1 FROM catalog_reviews WHERE workspace=? AND (request=? OR (listing=? AND state IN ('Queued','Working'))))
- AND NOT EXISTS(SELECT 1 FROM catalog_control WHERE workspace<>?)`,
+ AND NOT EXISTS(SELECT 1 FROM catalog_reviews WHERE workspace=? AND (request=ticket OR (listing=provider AND state IN ('Queued','Working'))))
+ AND (?=0 OR NOT EXISTS(SELECT 1 FROM wanted JOIN verification_requests v ON v.page=target OR v.listing=provider WHERE v.terminal IS NULL))
+ AND (?=0 OR (NOT EXISTS(SELECT 1 FROM verification_requests v WHERE v.page=target OR v.listing=provider)
+ AND NOT EXISTS(SELECT 1 FROM alerts a WHERE a.page=target OR a.listing=provider)))
+ ORDER BY ordinal LIMIT ?`,
+      )
+      .bind(
+        serialized,
+        batch,
+        now,
+        workspace,
+        epoch,
+        workspace,
+        watermark ?? null,
+        workspace,
+        watermark ?? null,
+        batch,
+        workspace,
+        Number(batch.startsWith("VP")),
+        Number(automatic),
+        automatic ? 9 : 50,
+      ),
+    db
+      .prepare(
+        `INSERT INTO catalog_reviews(workspace,request,page,listing,version,state,payload)
+ SELECT ?,json_extract(value,'$.request'),json_extract(value,'$.id'),v.listing,1,'Queued',json_extract(value,'$.payload')
+ FROM json_each(?) JOIN verification_requests v ON v.page=json_extract(value,'$.page') AND v.listing=json_extract(value,'$.listing')
+ WHERE v.batch=? AND changes()>0 RETURNING page`,
+      )
+      .bind(workspace, serialized, batch),
+    db
+      .prepare(
+        `INSERT INTO catalog_events(workspace,epoch,actor,replay,command,page,version,home,ingested,snapshot)
+ SELECT ?,?,'enqueue',r.request,json_extract(value,'$.command'),r.page,1,r.page,?,r.payload
+ FROM json_each(?) JOIN catalog_reviews r ON r.workspace=? AND r.page=json_extract(value,'$.id') WHERE changes()>0`,
+      )
+      .bind(workspace, epoch, now, serialized, workspace),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO verification_batches(batch,created)
+ SELECT ?,? FROM catalog_control WHERE workspace=? AND epoch=? AND mode='d1'
+ AND NOT EXISTS(SELECT 1 FROM catalog_control WHERE workspace<>?)
+ AND (? IS NULL OR (SELECT COALESCE(MAX(seq),0) FROM catalog_events WHERE workspace=?)=?+changes())`,
       )
       .bind(
         batch,
         now,
         workspace,
         epoch,
-        page,
-        listing,
-        batch,
         workspace,
-        request,
-        listing,
+        watermark ?? null,
         workspace,
+        watermark ?? null,
       ),
-    db
-      .prepare(
-        `INSERT INTO catalog_reviews(workspace,request,page,listing,version,state,payload)
- SELECT ?,?,?,?,1,'Queued',? WHERE changes()=1`,
-      )
-      .bind(workspace, request, id, listing, payload),
-    db
-      .prepare(
-        `INSERT INTO catalog_events(workspace,epoch,actor,replay,command,page,version,home,ingested,snapshot)
- SELECT ?,?,'enqueue',?,?,?,1,?,?,? WHERE changes()=1`,
-      )
-      .bind(workspace, epoch, request, command, id, id, now, payload),
-    db
-      .prepare(
-        `INSERT OR IGNORE INTO verification_batches(batch,created)
- SELECT ?,? FROM catalog_control WHERE workspace=? AND epoch=? AND mode='d1'
- AND NOT EXISTS(SELECT 1 FROM catalog_control WHERE workspace<>?)
- AND EXISTS(SELECT 1 FROM catalog_listings WHERE workspace=? AND page=? AND listing=?)`,
-      )
-      .bind(batch, now, workspace, epoch, workspace, workspace, page, listing),
   ]);
-  return claim.meta.changes ? id : null;
+  if (
+    reserved.meta.changes !== records.results.length ||
+    events.meta.changes !== records.results.length ||
+    (!seal.meta.changes && records.results.length)
+  )
+    throw Error("Incomplete batch");
+  return records.results.map((r) => (r as { page: string }).page);
 }

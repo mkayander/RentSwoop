@@ -353,7 +353,10 @@ test("rollback restarts at the last durable chunk and cannot skip a delta or dis
   const { shadow, seed } = await fixture("restart");
   const c = await start(shadow, seed);
   await expect(
-    workerStore({ ...e, PROMISING: "on" }, { catalog: c, mode: "d1" }).scan(),
+    workerStore(
+      { ...e, AVAILABILITY: "on" },
+      { catalog: c, mode: "d1" },
+    ).scan(),
   ).rejects.toThrow("Unsupported catalog channel");
   for (let i = 1; i <= 21; i++) {
     const row = home(page, listing);
@@ -431,4 +434,193 @@ test("store errors abort the scan without fallback and keep summary claims fence
       )
       .first("completed"),
   ).toBeNull();
+});
+
+import worker, { type Env } from "../src/worker.ts";
+import { selectCatalog } from "../src/catalog-read.ts";
+import { enqueue, results } from "../src/verification.ts";
+import { sample } from "./catalog-capacity.ts";
+import { observeOpening } from "../src/availability.ts";
+const selected = (c: Catalog): Env => ({
+  ...e,
+  CATALOG_SELECTION: { mode: "d1", workspace: c.workspace, epoch: c.epoch },
+});
+const health = (config: Env) =>
+  worker.fetch(new Request("https://example.test/health"), config);
+const tick = (config: Env) =>
+  worker.scheduled(
+    { scheduledTime: Date.now() } as ScheduledController,
+    config,
+  );
+const chat = (text: string, id: number) =>
+  new Request("https://example.test/telegram", {
+    method: "POST",
+    headers: { "X-Telegram-Bot-Api-Secret-Token": e.HOOK },
+    body: JSON.stringify({
+      update_id: id,
+      message: { chat: { id: -4 }, from: { id: 11 }, text },
+    }),
+  });
+test("real Worker selects once for cron, historical votes, Today, Atlas and a two-home review", async () => {
+  const { messages, seed, shadow } = await fixture("selected");
+  const c = await start(shadow, seed);
+  const config = selected(c);
+  const row = home(page, listing);
+  Object.assign(row.properties, confirmed);
+  await persist(
+    c,
+    { expected: 1, actor: "staff", replay: "verified", row },
+    false,
+    "d1",
+  );
+  expect((await health({ ...config, NOTION: "", NOTION_SOURCE: "" })).ok).toBe(
+    true,
+  );
+  await tick(config);
+  await tick(config);
+  expect(messages).toHaveLength(1);
+  expect((await worker.fetch(vote(1), config)).ok).toBe(true);
+  expect((await readPage(c, page))?.row.properties.Rating.number).toBe(5);
+  const auth = { Authorization: "Basic " + btoa("atlas:" + "x".repeat(32)) };
+  const atlas = await worker.fetch(
+    new Request("https://example.test/api/atlas", { headers: auth }),
+    { ...config, ATLAS_PASSWORD: "x".repeat(32), ATLAS_KEY: "z".repeat(32) },
+  );
+  expect(atlas.status).toBe(200);
+  expect(await atlas.json()).toMatchObject({
+    snapshot: {
+      coverage: "complete",
+      homes: [{ price: 1200, monthly: { fees: null } }, { price: 1200 }],
+    },
+  });
+  const leads = [
+    { page, listing },
+    { page: "b".repeat(32), listing: "demo:2" },
+  ];
+  expect(await enqueue(await selectCatalog(config), leads, "multi")).toBe(2);
+  expect(await enqueue(await selectCatalog(config), leads, "multi")).toBe(0);
+  expect(await enqueue(await selectCatalog(config), leads, "VPnext")).toBe(0);
+  const reviews = await db
+    .prepare("SELECT page,listing FROM catalog_reviews")
+    .all<{ page: string; listing: string }>();
+  expect(reviews.results).toHaveLength(2);
+  for (const target of reviews.results) {
+    const auth = async (): Promise<Grant> => ({
+      workspace: c.workspace,
+      actor: "reviewer",
+      operations: new Set(["claim", "complete"]),
+    });
+    const base = { ...target, workspace: c.workspace, epoch: c.epoch };
+    await catalogCall(c, auth, "", {
+      ...base,
+      op: "claim",
+      expected: 1,
+      replay: "claim" + target.page,
+    });
+    await catalogCall(c, auth, "", {
+      ...base,
+      op: "complete",
+      expected: 2,
+      replay: "done" + target.page,
+      result: "Reviewed",
+    });
+  }
+  await tick(config);
+  await tick(config);
+  expect(messages).toHaveLength(2);
+  expect(messages[1]).toContain("r:multi:0");
+  const detail = await results(await selectCatalog(config), "multi", 0);
+  expect(detail.text).toContain("Reviewed");
+  expect(detail.media?.listing).toContain("example.test");
+  for (const [i, action] of [
+    "/today",
+    "/pick",
+    "/status",
+    "/results",
+  ].entries()) {
+    expect((await worker.fetch(chat(action, i + 100), config)).ok).toBe(true);
+    expect(messages.at(-1)).not.toContain("Could not refresh");
+  }
+  expect(messages).toHaveLength(6);
+  expect(
+    (
+      await health({
+        ...config,
+        CATALOG_SELECTION: { ...config.CATALOG_SELECTION!, epoch: 99 },
+      })
+    ).status,
+  ).toBe(503);
+  await db.exec("INSERT INTO catalog_control(workspace) VALUES('mixed')");
+  expect((await health(config)).status).toBe(503);
+  await db.exec("DELETE FROM catalog_control WHERE workspace='mixed'");
+  await transition(c, "d1", "paused");
+  expect((await health(config)).status).toBe(503);
+  await expect(tick(config)).rejects.toThrow("Scheduled operation failed");
+  expect((await worker.fetch(chat("/pick", 505), config)).status).toBe(503);
+  expect(messages).toHaveLength(6);
+});
+test("optional channels preserve provisional quotas, upgrades and watch period deduplication", async () => {
+  const { messages, seed, shadow } = await fixture("channels");
+  const c = await start(shadow, seed);
+  const row = sample(16, Date.now()).inventory[11];
+  const config: Env = {
+    ...selected(c),
+    PROMISING: "on",
+    PROMISING_CAP: "1",
+    PROMISING_FLOOR: "1",
+    AVAILABILITY: "on",
+    WATCH_WORKSPACE: c.workspace,
+    WATCH_RECONCILED: "yes",
+    EMAIL_REVIEW_UTC: "10:00",
+  };
+  await persist(
+    c,
+    { expected: 0, actor: "staff", replay: "pending", row },
+    false,
+    "d1",
+  );
+  await tick(config);
+  await tick(config);
+  expect(messages).toHaveLength(1);
+  expect(
+    await db.prepare("SELECT count(*) n FROM promising_alerts").first("n"),
+  ).toBe(1);
+  row.properties.Score.number = 90;
+  await persist(
+    c,
+    { expected: 1, actor: "staff", replay: "verified", row },
+    false,
+    "d1",
+  );
+  await tick(config);
+  await tick(config);
+  expect(messages).toHaveLength(2);
+  const opening = {
+    watch: "one",
+    provider: listing,
+    home: page,
+    building: "Main",
+    unit: "3A",
+    proof: "primary",
+    observed: Date.now() - 10000,
+    url: home(page, listing).properties.URL.url!,
+    status: "unavailable",
+    rent: 1000,
+    fees: 30,
+    parking: 10,
+    pets: "yes",
+    beds: 2,
+  } as const;
+  await observeOpening(c, opening, "seed");
+  await observeOpening(
+    c,
+    { ...opening, observed: Date.now(), status: "available" },
+    "observe",
+  );
+  await tick(config);
+  await tick(config);
+  expect(messages).toHaveLength(3);
+  expect(
+    await db.prepare("SELECT count(*) n FROM availability_claim").first("n"),
+  ).toBe(1);
 });

@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { defaultPolicy } from "@rentswoop/housing";
+import { alertFor, defaultPolicy } from "@rentswoop/housing";
 import { compareReport } from "../scripts/catalog-shadow.ts";
 import { sample } from "./catalog-capacity.ts";
 
@@ -97,6 +97,39 @@ test.each([32, 1000])(
         medianMs: timings[2],
         dailyMs: Math.round(timings[2] * 288),
       }),
+    );
+  },
+);
+
+import { collect } from "../src/evidence.ts";
+test.each([32, 1000, 1600])(
+  "regular decision CPU by window at %i homes",
+  (size) => {
+    const source = sample(size, now);
+    const timings: Record<string, number> = {};
+    for (const [name, count] of [
+      ["idle", 0],
+      ["burst", 8],
+      ["backlog", 64],
+      ["recovery", size],
+    ] as const) {
+      const rows = source.inventory.slice(0, count);
+      const reviews = source.reviews.slice(0, count);
+      const run = () => {
+        const evidence = collect(rows, reviews, now);
+        return rows.filter((r) => alertFor(r, since) && !evidence.held(r));
+      };
+      expect(run().length).toBeLessThanOrEqual(count);
+      timings[name] = Array.from({ length: 7 }, () => {
+        const begin = process.cpuUsage();
+        run();
+        const used = process.cpuUsage(begin);
+        return (used.user + used.system) / 1000;
+      }).sort((a, b) => a - b)[3];
+    }
+    console.info(
+      "Regular decision CPU",
+      JSON.stringify({ size, medianMs: timings }),
     );
   },
 );
