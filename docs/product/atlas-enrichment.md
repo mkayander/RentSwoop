@@ -1,14 +1,14 @@
 # Reading the Atlas map
 
-The public demo and private viewer share three views. Homes in the demo are synthetic. Location and cost enrichment apply to the private catalog.
+The public demo and private viewer share one full-width map. Demo homes are synthetic. Location and cost enrichment apply to the private catalog.
 
-Use **City** to explore Greater Barcelona from Castelldefels and Gavà through Barcelona to Badalona, Montgat and El Masnou. Open **Barcelona** to jump to a town or landmark. Choose **Fit visible homes** to frame the filtered locations together. Use the target button to return to the selected home. Selecting a located home from the list centers it on the map. Approximate locations retain their uncertainty halo.
+Choose **Fit homes** to see all filtered locations on a north-up regional map. Scroll, pinch or use **+** and **−**. As you zoom in, the camera tilts and buildings rise into view where detailed tiles are available. Zoom out to flatten the map. Choose **2D** to keep the camera overhead, then **3D** to restore automatic tilt. Without WebGL the map stays flat.
 
-Zoom in for buildings and local streets. The [map overview and neighborhood tiles](../../apps/website/README.md) are bundled with Atlas. Building heights and trees are illustrative. The train button toggles a translucent metro layer. Each line follows mapped track geometry. The renderer puts the tracks and station nodes 18 m below the surface and dims them under buildings. This depth is illustrative. Actual depths vary, and some sections run above ground. The flat map also supports the overlay.
+Open **Barcelona** to jump to a town or landmark. The target button returns to the selected home. Selecting a located home from the list centers it on the map. Nearby homes can share a price marker. Select the group to see its homes. Approximate locations retain their uncertainty halo. Homes beyond the [detailed tile coverage](../../apps/website/README.md) remain on the flat regional map. Building heights and trees are illustrative.
 
-Use **Region** for a full-width overview, including homes outside the city model. The train button switches **Metro** on or off in both views. The setting carries over between views. Toggling the layer in Region keeps the same position, zoom, homes and available driving paths.
+The train button shows or hides Metro without moving the camera. Tracks and stations follow mapped routes. In 3D, the tracks appear at an illustrative depth of 18 m and dim under buildings. Actual depths vary and some sections run above ground.
 
-In Region, choose **All** to frame the complete metro network or select a line and then a station. Choose **Fit region** to return to the filtered homes. A nearby station measured from an approximate area can differ from the closest station to the actual home. Check entrances, accessibility and walking routes separately.
+Open **Lines** for station names. Choose **All** to frame the complete network, or select a line and then a station. Close the panel to keep the current framing. **Fit homes** returns to the filtered homes. A nearby station measured from an approximate area can differ from the closest station to the actual home. Check entrances, accessibility and walking routes separately.
 
 ## Interpreting estimates
 

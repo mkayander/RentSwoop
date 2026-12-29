@@ -1,4 +1,4 @@
-// Both views use the same public overview. Keep the mutable tile and
+// Share the public overview between mounts. Keep mutable tile and
 // renderer state local to each viewer instance.
 let overview;
 export function loadOverview() {

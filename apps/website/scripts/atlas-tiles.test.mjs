@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tiles, nearby, detailCache } from "../atlas/tiles.mjs";
+import { unpack } from "../atlas/city.js";
+import { tiles, nearby, detailCache, fadeIn } from "../atlas/tiles.mjs";
 import { readTile } from "./atlas-tiles.mjs";
 import { cities } from "../atlas/extent.mjs";
 
@@ -88,4 +89,65 @@ await test("failed detail leaves overview usable and retries only after leaving 
   cache.update(point, 4000);
   assert.equal(requests, 2);
   cache.dispose();
+});
+
+await test("detail loads in advance of the transition and stays local to the city", () => {
+  const view = { x: 0, z: 0 };
+  assert.equal(nearby(view, 24001).length, 0);
+  assert.equal(nearby(view, 24000).length, 4);
+  assert.deepEqual(nearby({ x: 37000, z: 0 }, 12000), []);
+});
+
+await test("a failed overview leaves regional ground available and can be retried", async (t) => {
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status: 503 }),
+  );
+  assert.deepEqual(await unpack(), { overview: null });
+  fetch.mock.mockImplementation(async () =>
+    Response.json([[], [], [], [], []]),
+  );
+  assert.deepEqual(await unpack(), { overview: [[], [], [], [], []] });
+});
+
+await test("late tiles share one fade frame, respect zoom-out and reduced motion, and cancel cleanly", () => {
+  let now = 0,
+    reduced = false,
+    redraws = 0,
+    next = 0;
+  const frames = new Map();
+  const fades = fadeIn(() => redraws++, {
+    performance: { now: () => now },
+    matchMedia: () => ({ matches: reduced }),
+    requestAnimationFrame(fn) {
+      frames.set(++next, fn);
+      return next;
+    },
+    cancelAnimationFrame(id) {
+      frames.delete(id);
+    },
+  });
+  const a = {},
+    b = {};
+  assert.equal(fades.strength(a, 0), 0);
+  assert.equal(frames.size, 0);
+  assert.equal(fades.strength(a, 1), 0);
+  assert.equal(fades.strength(b, 1), 0);
+  assert.equal(frames.size, 1);
+  const paint = frames.get(next);
+  frames.delete(next);
+  now = 100;
+  paint();
+  assert.equal(redraws, 1);
+  assert.equal(fades.strength(a, 0.5), 0.25);
+  assert.equal(fades.strength(b, 1), 0.5);
+  assert.equal(fades.strength(a, 0), 0);
+  now = 200;
+  assert.equal(fades.strength(a, 1), 1);
+  assert.equal(fades.strength(a, 0.5), 0.5);
+  reduced = true;
+  assert.equal(fades.strength({}, 0.75), 0.75);
+  fades.dispose();
+  assert.equal(frames.size, 0);
 });

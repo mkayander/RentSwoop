@@ -7,28 +7,49 @@ export const extent = {
   step: 5000,
 };
 
-// Leave room for surrounding streets when the camera focuses an edge home.
-const margin = 1800;
-export function inCity(x, z) {
+// The local road and location indexes extend beyond the 3D tiles.
+export const region = {
+  left: -45090,
+  right: 38410,
+  top: -38364,
+  bottom: 26132,
+};
+export function inRegion(x, z) {
   return (
     Number.isFinite(x) &&
     Number.isFinite(z) &&
-    x >= extent.left + margin &&
-    x <= extent.right - margin &&
-    z >= extent.top + margin &&
-    z <= extent.bottom - margin
+    x >= region.left &&
+    x <= region.right &&
+    z >= region.top &&
+    z <= region.bottom
   );
+}
+function edgeDistance(x, z) {
+  return Math.min(
+    x - extent.left,
+    extent.right - x,
+    z - extent.top,
+    extent.bottom - z,
+  );
+}
+export function inCity(x, z) {
+  return Number.isFinite(x) && Number.isFinite(z) && edgeDistance(x, z) >= 1800;
+}
+
+function smooth(value) {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
+}
+
+// Orbit radius is independent of aspect ratio at the same ground scale.
+// Ease the camera and geometry together, including at the tile boundary.
+export function detailAt({ x, z }, distance) {
+  return smooth((22000 - distance) / 10000) * smooth(edgeDistance(x, z) / 2400);
 }
 
 export function constrain(view, minZoom) {
-  view.x = Math.min(
-    extent.right - margin,
-    Math.max(extent.left + margin, view.x),
-  );
-  view.z = Math.min(
-    extent.bottom - margin,
-    Math.max(extent.top + margin, view.z),
-  );
+  view.x = Math.min(region.right, Math.max(region.left, view.x));
+  view.z = Math.min(region.bottom, Math.max(region.top, view.z));
   view.zoom = Math.max(minZoom, Math.min(4.8, view.zoom));
 }
 
@@ -41,9 +62,11 @@ export function framing(width, height, scale) {
   const zRoom = (Math.max(height - 288, height * 0.54) * groundHeight) / height;
   const zoomFor = (w, h) => Math.min(1.25, xRoom / w, zRoom / h);
   return {
-    minZoom: zoomFor(extent.right - extent.left, extent.bottom - extent.top),
+    minZoom: zoomFor(region.right - region.left, region.bottom - region.top),
     fit(homes) {
-      const points = homes.filter((h) => h.placed);
+      const points = homes.filter(
+        (h) => h.placed !== false && inRegion(h.x, h.z),
+      );
       if (!points.length) return;
       const xs = points.map((h) => h.x),
         zs = points.map((h) => h.z);
@@ -56,7 +79,6 @@ export function framing(width, height, scale) {
         z: (top + bottom) / 2,
         zoom: zoomFor(right - left, bottom - top),
         bearing: 0,
-        tilt: 0,
       };
     },
   };

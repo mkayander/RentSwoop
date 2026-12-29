@@ -35,32 +35,35 @@ export async function atlas(page, origin, mobile, desktop) {
     await page.$eval(".tunnel-toggle", (el) => el.getAttribute("aria-pressed")),
     "false",
   );
-  assert.deepEqual(
-    await page.$$eval(".map-switch button", (buttons) =>
-      buttons.map((b) => b.innerText),
-    ),
-    ["City", "Region"],
-  );
-  await click(".map-switch button:last-child");
+  await click('[aria-label="Metro layer"]');
+  assert.equal(await page.$(".map-switch"), null);
+  const surface = await page.$(".map canvas");
+  await page.emulateMediaFeatures([
+    { name: "prefers-reduced-motion", value: "reduce" },
+  ]);
   const checkFrame = async () => {
     await page.waitForFunction(() => {
       const rect = (selector) =>
         document.querySelector(selector)?.getBoundingClientRect();
-      const svg = rect(".region-map"),
+      const svg = rect(".metro-overlay"),
         map = rect(".map"),
         card = rect(".homecard"),
-        price = rect('.region-price[aria-pressed="true"]'),
+        price = rect(".marker.active"),
         rail = rect(".rail-info"),
-        tools = rect(".region-controls");
+        tools = rect(".map-tools"),
+        actions = rect(".map-actions"),
+        zones = rect(".zones"),
+        canvas = rect(".map canvas");
       return (
         svg?.left === 0 &&
         svg.width === innerWidth &&
-        document.querySelector(".region-map").viewBox.baseVal.width ===
-          svg.width &&
-        document.querySelector(".region-map").viewBox.baseVal.height ===
-          svg.height &&
         svg.height === map.height &&
-        price &&
+        canvas.left === 0 &&
+        canvas.width === innerWidth &&
+        canvas.height === map.height &&
+        actions.right < zones.left &&
+        document.querySelector(".marker.active")?.style.visibility ===
+          "visible" &&
         price.left > (innerWidth >= 760 ? card.right : 0) &&
         price.right < map.right &&
         price.top > map.top &&
@@ -71,8 +74,18 @@ export async function atlas(page, origin, mobile, desktop) {
       );
     });
   };
-  await page.waitForSelector(".region-streets");
-  assert.equal(await page.$(".rail-info"), null);
+  const zoomState = async (level) =>
+    page.waitForFunction(
+      (level) => {
+        const { detail, pitch } = document.querySelector(".map canvas").dataset;
+        if (level === "street") return +detail === 1 && +pitch === 49;
+        if (level === "transition")
+          return +detail > 0 && +detail < 1 && +pitch > 0 && +pitch < 49;
+        return +detail === 0 && +pitch === 0;
+      },
+      {},
+      level,
+    );
   for (const viewport of [
     { width: 1111, height: 1252 },
     { width: 1536, height: 1080 },
@@ -81,32 +94,52 @@ export async function atlas(page, origin, mobile, desktop) {
     desktop,
   ]) {
     await page.setViewport(viewport);
+    await click(".map-actions button:first-child");
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+    await zoomState("overview");
     await checkFrame();
-    const transform = () =>
-      page.$eval(".region-map > g", (el) => el.getAttribute("transform"));
+    const transform = () => page.$eval(".origin", (el) => el.style.transform);
     const before = await transform();
-    await click(".region-controls .tunnel-toggle");
+    await click('[aria-label="Metro lines"]');
     await page.waitForSelector(".rail-chips button:nth-child(2)");
     await checkFrame();
     assert.equal(await transform(), before);
-    await click(".region-controls .tunnel-toggle");
+    if (viewport === desktop) {
+      const names = await page.$$eval(".station-label", (labels) =>
+        labels.map((el) => el.textContent),
+      );
+      assert.ok(names.length > 0);
+      assert.equal(new Set(names).size, names.length);
+      await screenshot("metro");
+    }
+    await click(".rail-close");
     assert.equal(await transform(), before);
   }
   await screenshot("region");
-  await click(".region-controls .tunnel-toggle");
-  const stopNames = await page.$$eval(".station-label", (labels) =>
-    labels.map((el) => el.textContent),
+  await click('[aria-label="Zoom in"]');
+  await zoomState("transition");
+  await screenshot("transition");
+  await click('[aria-label="Zoom in"]');
+  await click('[aria-label="Zoom in"]');
+  await zoomState("street");
+  await click('[aria-label="Keep map in 2D"]');
+  await page.waitForFunction(
+    () => +document.querySelector("canvas").dataset.pitch === 0,
   );
-  assert.ok(stopNames.length > 0);
-  assert.equal(new Set(stopNames).size, stopNames.length);
-  await screenshot("metro");
-  await click(".map-switch button:first-child");
-  assert.equal(
-    await page.$eval(".map-tools .tunnel-toggle", (el) =>
-      el.getAttribute("aria-pressed"),
+  await click('[aria-label="Enable automatic 3D"]');
+  await zoomState("street");
+  assert.ok(
+    await surface.evaluate(
+      (el) => el === document.querySelector(".map canvas"),
     ),
-    "true",
   );
+  await expect("Marina loft");
+  await page.emulateMediaFeatures([]);
   await click('[aria-label="Night mode"]');
   await screenshot("night");
   await click('[aria-label="Barcelona landmarks"]');

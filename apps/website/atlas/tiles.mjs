@@ -16,7 +16,8 @@ for (let x = left; x < right; x += step) {
 // Draw at most four detailed tiles. The overview remains underneath while
 // moving, at regional scales and when a detail request fails.
 export function nearby(view, distance) {
-  if (distance > 17500) return [];
+  // Fetch before the camera starts lifting buildings at 22 km.
+  if (distance > 24000) return [];
   const radius = Math.min(step / 2, distance * 0.66);
   const gap = (t) =>
     Math.hypot(
@@ -60,6 +61,33 @@ export function detailCache(load, create, redraw) {
     update,
     dispose() {
       for (const [tile, entry] of active) remove(tile, entry);
+    },
+  };
+}
+
+// A tile may finish decoding after the camera has already zoomed in.
+// Ease it into the current frame. The camera, not elapsed time, sets
+// the upper bound so a zoom-out never leaves ghost buildings behind.
+export function fadeIn(redraw, env = window) {
+  let frame = 0;
+  function paint() {
+    frame = 0;
+    redraw();
+  }
+  return {
+    strength(tile, detail) {
+      if (!detail) return 0;
+      tile.ready ||= env.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (tile.ready) return detail;
+      const now = env.performance.now();
+      tile.start ??= now;
+      const t = Math.min(1, (now - tile.start) / 200);
+      tile.ready = t >= 1;
+      if (!tile.ready && !frame) frame = env.requestAnimationFrame(paint);
+      return detail * t * t * (3 - 2 * t);
+    },
+    dispose() {
+      if (frame) env.cancelAnimationFrame(frame);
     },
   };
 }

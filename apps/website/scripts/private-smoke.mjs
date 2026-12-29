@@ -121,11 +121,11 @@ export async function privateSmoke(browser) {
       page.locator("::-p-aria(" + name + '[role="button"])').click();
     await press("Metro layer");
     await press("Metro layer");
-    await press("Region");
+    await press("Metro lines");
     await page.waitForSelector(".station-dot");
     assert.ok(
       await page.$eval(
-        ".region-map",
+        ".metro-overlay",
         (el) => el.clientWidth >= 380 && el.clientHeight > 300,
       ),
     );
@@ -138,12 +138,11 @@ export async function privateSmoke(browser) {
     );
     await press("Metro layer");
     await page.waitForSelector(".rail-info", { hidden: true });
-    await page.waitForSelector(".region-map");
+    await page.waitForSelector(".metro-overlay");
     await press("Metro layer");
     assert.ok(await page.$eval(".rail-summary select", (el) => el.value));
-    await press("Fit region");
-    await page.waitForSelector(".region-price");
-    await press("City");
+    await press("Close Metro lines");
+    await press("Center selected home");
     await historySmoke(page);
     const link = await atlasLink(
       { ATLAS_KEY: telegram.secret, ATLAS_BOT: "ExampleBot/atlas" },

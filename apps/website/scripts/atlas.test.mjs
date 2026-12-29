@@ -87,6 +87,9 @@ await test("areas never become building pins, unknown homes stay off map and clu
   const groups = clusters(dense, 82);
   assert.equal(groups.length, 1);
   assert.equal(groups[0][0].id, 82);
+  const neighbors = [dense[0], { ...dense[1], x: 185 }];
+  assert.deepEqual(clusters(neighbors, 1, 512), [[neighbors[1], neighbors[0]]]);
+  assert.equal(clusters(neighbors, 1, 40).length, 2);
 });
 
 import { parseAreas, networkModes } from "../atlas/areas.mjs";
@@ -265,6 +268,15 @@ await test("a private center stays approximate, estimates leave confirmed costs 
       center: { longitude: 2, latitude: 41, radius: 0 },
     }),
     h,
+  );
+});
+
+import { railPath } from "../atlas/metro-projection.mjs";
+await test("Metro projection preserves crossings without joining clipped track segments", () => {
+  const path = [[-30, 10], [130, 10], [140, 10], null, [40, 20], [60, 20]];
+  assert.equal(
+    railPath([path], (point) => point, 100, 100),
+    "M-30.0 10.0L130.0 10.0M40.0 20.0L60.0 20.0",
   );
 });
 

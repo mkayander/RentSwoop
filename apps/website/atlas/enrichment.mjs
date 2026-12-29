@@ -1,4 +1,4 @@
-import { inCity } from "./extent.mjs";
+import { inRegion } from "./extent.mjs";
 // A route contains only supplied segments, never a link from an approximate
 // center to a destination. The server removes the private end of each journey.
 function local([lon, lat]) {
@@ -44,7 +44,7 @@ export function enrich(home, data) {
       x,
       z,
       precision: "area",
-      placed: inCity(x, z),
+      placed: inRegion(x, z),
       uncertainty: center.radius,
     });
   }
@@ -92,14 +92,6 @@ export function enrich(home, data) {
       beach: routePoints(routes.beach),
       gym: routePoints(routes.gym),
     };
-  if (
-    (result.placed || result.precision === "building" || result.uncertainty) &&
-    result.x >= -45090 &&
-    result.x <= 38410 &&
-    result.z >= -38364 &&
-    result.z <= 26132
-  )
-    result.regional = true;
   return result;
 }
 export function projections(home, places) {

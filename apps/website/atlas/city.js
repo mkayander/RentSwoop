@@ -1,11 +1,20 @@
 import * as T from "three";
 import earcut from "earcut";
 import { monuments } from "./monuments.js";
-import { extent } from "./extent.mjs";
-import { detailCache } from "./tiles.mjs";
+import { extent, region } from "./extent.mjs";
+import { detailCache, fadeIn } from "./tiles.mjs";
 import { load, loadOverview } from "./map-data.mjs";
+import {
+  regionalMap,
+  seaColor,
+  feather,
+  backdrop,
+  haze,
+} from "./region-ground.mjs";
 export async function unpack() {
-  return { overview: await loadOverview() };
+  // The regional ground and independent tiles remain available when
+  // the intermediate layer cannot be fetched or decoded.
+  return { overview: await loadOverview().catch(() => null) };
 }
 function dice(seed = 74) {
   return () =>
@@ -48,7 +57,7 @@ export function basemap(
     size = overview ? (mobile ? 2048 : 4096) : mobile ? 1280 : 2048;
   canvas.width = size;
   canvas.height = Math.round((size * depth) / width);
-  const c = canvas.getContext("2d", { alpha: false });
+  const c = canvas.getContext("2d", { alpha: overview });
   c.scale(size / width, canvas.height / depth);
   c.translate(-bounds.left, -bounds.top);
   c.fillStyle = night ? "#263247" : "#ead9bd";
@@ -101,14 +110,20 @@ export function basemap(
       c.stroke();
     }
   }
-  const sea = c.createLinearGradient(-400, -800, 4200, 4900);
-  for (const [a, day, n] of [
-    [0, "#83decd", "#15435a"],
-    [0.25, "#58cbd1", "#114062"],
-    [0.58, "#47b8cd", "#0c304b"],
-    [1, "#3197be", "#0c233c"],
-  ])
-    sea.addColorStop(a, night ? n : day);
+  const sea = seaColor(c, night);
+  // Fill the ocean as one shape before painting separate coastal details.
+  // Antialiased edges of adjacent polygons otherwise leak lines of sand.
+  if (overview) {
+    c.beginPath();
+    for (const [kind, ...rings] of water)
+      if (kind === "ocean")
+        for (const ring of rings) {
+          path(c, ring);
+          c.closePath();
+        }
+    c.fillStyle = sea;
+    c.fill("evenodd");
+  }
   for (const ob of water) {
     area(
       ob,
@@ -185,6 +200,7 @@ export function basemap(
       c.lineWidth = 1.5;
       c.stroke();
     }
+  if (overview) feather(c, extent);
   return canvas;
 }
 // Use the opaque pass to draw the overview, detail, then roofs and walls.
@@ -193,9 +209,11 @@ export function basemap(
 const blend = {
   blending: T.CustomBlending,
   blendSrc: T.SrcAlphaFactor,
+  blendSrcAlpha: T.OneFactor,
   blendDst: T.OneMinusSrcAlphaFactor,
 };
-const fade = "1.0 - smoothstep(1900.0, 2480.0, distance(localPoint, focus))";
+const fade = `(1.0 - smoothstep(1900.0, 2480.0, distance(localPoint, focus)))
+ * smoothstep(0.0, 2400.0, min(min(localPoint.x - (${extent.left}.0), ${extent.right}.0 - localPoint.x), min(localPoint.y - (${extent.top}.0), ${extent.bottom}.0 - localPoint.y)))`;
 // Batch each miniature into a single draw call. Day and night tints share geometry.
 export function miniature(payload) {
   const [houses, , roads, greens, , faces] = payload;
@@ -391,7 +409,11 @@ export function miniature(payload) {
     new T.BufferAttribute(night.subarray(0, count * 3), 3, true),
   );
   geo.setIndex(new T.BufferAttribute(idx.subarray(0, n), 1));
-  const uniforms = { dusk: { value: 0 }, focus: { value: new T.Vector2() } };
+  const uniforms = {
+    amount: { value: 1 },
+    dusk: { value: 0 },
+    focus: { value: new T.Vector2() },
+  };
   const mat = new T.ShaderMaterial({
     ...blend,
     side: T.DoubleSide,
@@ -400,17 +422,18 @@ export function miniature(payload) {
  void main(){ tint=mix(lightColor,darkColor,dusk);
  localPoint=position.xz;
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader: `varying vec3 tint;varying vec2 localPoint;uniform vec2 focus;
- void main(){float alpha=${fade}; if(alpha<=0.)discard;gl_FragColor=vec4(tint,alpha);}`,
+    fragmentShader: `varying vec3 tint;varying vec2 localPoint;uniform vec2 focus;uniform float amount;
+ void main(){float alpha=amount*(${fade}); if(alpha<=0.)discard;gl_FragColor=vec4(tint,alpha);}`,
   });
   return new T.Mesh(geo, mat);
 }
-function paint(ctx, canvas, bounds, project) {
+function paint(ctx, canvas, bounds, project, amount = 1) {
   const { left: x, top: z, right, bottom } = bounds;
   const [a, b] = project({ x, z }),
     [u, v] = project({ x: right, z }),
     [m, n] = project({ x, z: bottom });
   ctx.save();
+  ctx.globalAlpha = amount;
   ctx.transform(
     (u - a) / canvas.width,
     (v - b) / canvas.width,
@@ -421,6 +444,11 @@ function paint(ctx, canvas, bounds, project) {
   );
   ctx.drawImage(canvas, 0, 0);
   ctx.restore();
+}
+
+// Soften the transition from municipal roads to parks and city streets.
+function overviewOpacity(distance) {
+  return 1 - 0.8 * T.MathUtils.smoothstep(distance, 34000, 110000);
 }
 
 export function drawFlat(ctx, city, night, project, view, distance, redraw) {
@@ -436,22 +464,66 @@ export function drawFlat(ctx, city, night, project, view, distance, redraw) {
       }),
       redraw,
     );
-    city.dispose = () => city.cache.dispose();
+    city.fade = fadeIn(redraw);
+    city.dispose = () => {
+      city.fade.dispose();
+      city.cache.dispose();
+    };
   }
   ctx.fillStyle = night ? "#12223e" : "#f1dfca";
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  if (city.night !== night || !city.paper) {
+  if (city.night !== night || !city.region) {
     city.night = night;
-    city.paper = basemap(city.overview, night, true, true);
+    city.haze = haze(night);
+    city.region = regionalMap(night, true);
+    if (city.overview) city.paper = basemap(city.overview, night, true, true);
   }
-  paint(ctx, city.paper, extent, project);
-  for (const item of city.cache.update(view, distance)) {
+  paint(ctx, city.haze, backdrop, project);
+  paint(ctx, city.region, region, project);
+  if (city.paper)
+    paint(ctx, city.paper, extent, project, overviewOpacity(distance));
+  const items = city.cache.update(view, distance);
+  if (!items.length || !view.detail) return;
+  // Composite the local tiles together before softening the outer edge,
+  // so adjacent tiles never get a transparent border between them.
+  const layer = (city.layer ??= document.createElement("canvas"));
+  const { width, height } = ctx.canvas;
+  if (layer.width !== width) layer.width = width;
+  if (layer.height !== height) layer.height = height;
+  const local = layer.getContext("2d");
+  local.clearRect(0, 0, width, height);
+  for (const item of items) {
     if (item.night !== night) {
       item.night = night;
       item.paper = basemap(item.data, night, true, true, item.bounds);
     }
-    paint(ctx, item.paper, item.bounds, project);
+    paint(
+      local,
+      item.paper,
+      item.bounds,
+      project,
+      city.fade.strength(item, view.detail),
+    );
   }
+  const [x, y] = project(view),
+    [u, v] = project({ ...view, x: view.x + 1 });
+  const scale = Math.hypot(u - x, v - y);
+  const mask = local.createRadialGradient(
+    x,
+    y,
+    1900 * scale,
+    x,
+    y,
+    2480 * scale,
+  );
+  mask.addColorStop(0, "black");
+  mask.addColorStop(1, "transparent");
+  local.save();
+  local.globalCompositeOperation = "destination-in";
+  local.fillStyle = mask;
+  local.fillRect(0, 0, width, height);
+  local.restore();
+  ctx.drawImage(layer, 0, 0);
 }
 
 export function createScene(renderer, city, mobile, redraw) {
@@ -459,10 +531,10 @@ export function createScene(renderer, city, mobile, redraw) {
   const ground = new T.Group(),
     buildings = new T.Group();
   scene.add(ground, buildings);
-  let night = false,
-    flat = false;
+  let night = false;
+  const arrival = fadeIn(redraw);
   const focus = { value: new T.Vector2() };
-  function surface(bounds, data) {
+  function surface(bounds, render, order = -1) {
     const { left, top, right, bottom } = bounds;
     const mesh = new T.Mesh(
       new T.PlaneGeometry(right - left, bottom - top),
@@ -470,14 +542,15 @@ export function createScene(renderer, city, mobile, redraw) {
     );
     mesh.rotation.x = -Math.PI * 0.5;
     mesh.position.set((left + right) / 2, -1, (top + bottom) / 2);
-    // One overview depth surface. Overpaint its color only, in a fixed
-    // order before the buildings, so coplanar details never fight for depth.
-    mesh.renderOrder = bounds === extent ? -2 : -1;
-    if (bounds !== extent) {
-      Object.assign(mesh.material, blend, {
-        depthTest: false,
-        depthWrite: false,
-      });
+    // The full region owns the ground depth. Paint the feathered overview
+    // and local detail over it in a fixed order, without writing depth.
+    mesh.renderOrder = order;
+    Object.assign(mesh.material, blend, {
+      depthTest: bounds === region,
+      depthWrite: bounds === region,
+    });
+    if (order < -1) mesh.material.onBeforeCompile = preserveAlpha;
+    else {
       mesh.material.onBeforeCompile = (shader) => {
         shader.uniforms.focus = focus;
         shader.vertexShader =
@@ -490,22 +563,23 @@ export function createScene(renderer, city, mobile, redraw) {
           "varying vec2 localPoint;uniform vec2 focus;\n" +
           shader.fragmentShader.replace(
             "#include <colorspace_fragment>",
-            "#include <colorspace_fragment>\n gl_FragColor.a=" + fade + ";",
+            "#include <colorspace_fragment>\n gl_FragColor.a=opacity*(" +
+              fade +
+              ");",
           );
       };
     }
     ground.add(mesh);
     function paintGround() {
       mesh.material.map?.dispose();
-      const tex = new T.CanvasTexture(
-        basemap(data, night, flat, mobile, bounds),
-      );
+      const tex = new T.CanvasTexture(render());
       tex.colorSpace = T.SRGBColorSpace;
       tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
       mesh.material.map = tex;
       mesh.material.needsUpdate = true;
     }
     return {
+      material: mesh.material,
       paintGround,
       dispose() {
         ground.remove(mesh);
@@ -515,12 +589,18 @@ export function createScene(renderer, city, mobile, redraw) {
       },
     };
   }
-  const overview = surface(extent, city.overview);
+  const background = surface(backdrop, () => haze(night), -4);
+  const base = surface(region, () => regionalMap(night, mobile), -3);
+  const overview =
+    city.overview &&
+    surface(extent, () => basemap(city.overview, night, true, mobile), -2);
   const cache = detailCache(
     load,
     (bounds, data) => {
       const mesh = miniature(data);
-      const land = surface(bounds, data);
+      const land = surface(bounds, () =>
+        basemap(data, night, true, mobile, bounds),
+      );
       Object.assign(mesh.material, {
         stencilWrite: true,
         stencilRef: 1,
@@ -542,21 +622,36 @@ export function createScene(renderer, city, mobile, redraw) {
   );
   function update(view, camera, distance) {
     focus.value.set(view.x, view.z);
-    flat = view.tilt < 4;
-    buildings.visible = !flat;
+    if (overview) overview.material.opacity = overviewOpacity(distance);
+    const lift = view.tilt / 49;
+    // Keep a finite separation between roof planes as their geometry
+    // fades into the painted footprints. Never squash onto a single plane.
+    const height = Math.max(0.2, lift);
+    const relief = T.MathUtils.smoothstep(lift, 0, 0.4);
+    buildings.scale.y = landmarks.scale.y = height;
+    buildings.visible = landmarks.visible = relief > 0 && view.detail > 0;
+    landmarks.traverse((o) => {
+      if (o.isMesh) o.material.opacity = relief * view.detail;
+    });
     for (const entry of cache.update(view, distance)) {
-      if (entry.night !== night || entry.flat !== flat) {
-        entry.flat = flat;
+      if (entry.night !== night) {
         entry.land.paintGround();
         entry.night = night;
         entry.mesh.material.uniforms.dusk.value = +night;
       }
+      const amount = arrival.strength(entry, view.detail);
+      entry.land.material.opacity = amount;
+      entry.mesh.material.uniforms.amount.value = amount * relief;
+      entry.mesh.visible = amount > 0;
       entry.mesh.material.uniforms.focus.value.set(view.x, view.z);
     }
   }
   function dispose() {
+    arrival.dispose();
     cache.dispose();
-    overview.dispose();
+    background.dispose();
+    base.dispose();
+    overview?.dispose();
     landmarks.traverse((o) => {
       if (o.isMesh) {
         o.geometry.dispose();
@@ -564,7 +659,19 @@ export function createScene(renderer, city, mobile, redraw) {
       }
     });
   }
+  // Three normally forces alpha to one in its opaque draw list. Retain
+  // the map mask and landmark opacity while keeping stencil draw order.
+  function preserveAlpha(shader) {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      "#undef OPAQUE\n#include <opaque_fragment>",
+    );
+  }
   const landmarks = monuments();
+  landmarks.traverse((o) => {
+    if (o.isMesh)
+      Object.assign(o.material, blend, { onBeforeCompile: preserveAlpha });
+  });
   scene.add(landmarks);
   const ambient = new T.HemisphereLight(0xfff6e5, 0xfed2c0, 2.1);
   const sun = new T.DirectionalLight(0xffefdf, 2.1);
@@ -572,7 +679,9 @@ export function createScene(renderer, city, mobile, redraw) {
   scene.add(ambient, sun);
   function lighting(dark) {
     night = dark;
-    overview.paintGround();
+    background.paintGround();
+    base.paintGround();
+    overview?.paintGround();
     scene.background = new T.Color(night ? 0x16213a : 0xf9e8d7);
     ambient.color.set(night ? 0x7584ec : 0xfff6e5);
     ambient.groundColor.set(night ? 0x9888ae : 0xfed2c0);

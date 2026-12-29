@@ -1,5 +1,6 @@
-import { cities, inCity } from "./extent.mjs";
-import { ModeSwitch, MetroToggle, RegionMap, rail } from "./Metro.jsx";
+import { cities, inRegion } from "./extent.mjs";
+import { MetroExplorer, MetroToggle, rail } from "./Metro.jsx";
+import regionData from "./assets/metro.json";
 import { JourneyDetails, JourneyLayers } from "./Journeys.jsx";
 import { projections } from "./enrichment.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -27,6 +28,7 @@ import {
   BedDouble,
   Bath,
   Maximize,
+  TrainFront,
   Footprints,
   Bike,
   CarFront,
@@ -99,7 +101,7 @@ function Evidence({ h }) {
   return (
     <p>
       {h.tier} · {h.confidence ?? "demo"} confidence ·{" "}
-      {h.placed || h.regional
+      {h.placed
         ? h.method?.startsWith("Address match")
           ? "address match · unconfirmed"
           : h.precision
@@ -139,6 +141,12 @@ const districts = [
 const labels = [
   ["BARCELONA", -1079, 1381, "overview"],
   ...cities.map(([name, x, z]) => [name.toUpperCase(), x, z, "city"]),
+  ...regionData.labels
+    .filter(
+      ([name]) =>
+        name !== "Barcelona" && !cities.some(([town]) => town === name),
+    )
+    .map(([name, x, z]) => [name.toUpperCase(), x, z, "city"]),
   ...districts.map((point) => [...point, "district"]),
 ];
 const landmarks = [
@@ -214,7 +222,8 @@ function App({ catalog, controls }) {
       () => __PRIVATE__ && matchMedia("(prefers-color-scheme: dark)").matches,
     ),
     [subway, showSubway] = useState(true),
-    [style, setStyle] = useState("City"),
+    [explore, exploreMetro] = useState(false),
+    [cell, setCell] = useState(40),
     [flat, flatten] = useState(false),
     [saved, save] = useState(demo ? ["1", "4"] : []),
     [filter, limit] = useState(initial),
@@ -255,7 +264,8 @@ function App({ catalog, controls }) {
     lost,
     viable,
   } = scenario(filtered, original, dest);
-  const markers = clusters(filtered, chosen);
+  const markers = clusters(filtered, chosen, cell);
+  const exploring = explore && subway && moving === null;
   const preferenceCount = dest.filter(
     (d) => d.enabled && d.priority === "preferred",
   ).length;
@@ -276,19 +286,12 @@ function App({ catalog, controls }) {
         );
   const targets = dest.map((d) => destination(current, d));
   const lines = demo ? [] : projections(current, dest);
-  const mapped = (d) => demo || (current?.placed && inCity(d.x, d.z));
-  const regionSites = targets.filter(
-    (d) =>
-      d.enabled &&
-      !d.personal &&
-      Number.isFinite(d.x) &&
-      Number.isFinite(d.z) &&
-      d.key !== "work",
-  );
+  const mapped = (d) => demo || (current?.placed && inRegion(d.x, d.z));
   snapshot.current = {
     demo,
     rail,
     subway,
+    exploring,
     lines,
     areas,
     night,
@@ -301,24 +304,9 @@ function App({ catalog, controls }) {
   useEffect(() => {
     const launched =
       catalog?.key && catalog.homes.find((h) => h.key === catalog.key);
-    show(launched && !launched.placed && !launched.regional ? "All homes" : "");
+    show(launched && !launched.placed ? "All homes" : "");
     move(null);
   }, [catalog]);
-  const autoRegion = useRef(false);
-  useEffect(() => {
-    if (current?.regional && !current.placed && style === "City") {
-      autoRegion.current = true;
-      setStyle("Region");
-    } else if (current?.placed && autoRegion.current) {
-      autoRegion.current = false;
-      setStyle("City");
-    }
-  }, [current]);
-  function changeStyle(mode) {
-    autoRegion.current = false;
-    setStyle(mode);
-  }
-  const regional = style !== "City";
   // One anonymous history entry lets the system Back button dismiss the sheet.
   useEffect(() => {
     if (!__PRIVATE__) return;
@@ -359,30 +347,16 @@ function App({ catalog, controls }) {
       view.current?.go({ x: homes[id].x, z: homes[id].z, zoom: 1.26 });
   }
   function focusHome() {
-    if (current?.regional && !current.placed) {
-      autoRegion.current = true;
-      setStyle("Region");
-      return;
-    }
-    changeStyle("City");
     view.current?.reset(current);
-    flatten(ready === false);
   }
   function reset() {
     if (!demo) return focusHome();
-    changeStyle("City");
     view.current?.reset();
-    flatten(ready === false);
   }
   function fitHomes() {
     show("");
-    if (filtered.some((h) => h.regional && !h.placed)) {
-      changeStyle("Region");
-      return;
-    }
-    changeStyle("City");
+    exploreMetro(false);
     view.current?.fit(filtered);
-    flatten(true);
   }
   function visit([name, x, z, zoom]) {
     return (
@@ -391,15 +365,12 @@ function App({ catalog, controls }) {
         key={name}
         onClick={() => {
           show("");
-          changeStyle("City");
           view.current?.go({
             x,
             z: zoom > 1 ? z - 210 : z,
             zoom: zoom ?? 1.5,
-            tilt: ready ? 49 : 0,
             bearing: 18,
           });
-          flatten(!ready);
         }}
       >
         <MapPin />
@@ -424,6 +395,7 @@ function App({ catalog, controls }) {
     import("./viewport.js")
       .then(({ makeView }) =>
         makeView(host.current, (kind, data) => {
+          if (kind === "cell") setCell(data);
           if (kind === "ready") {
             started(data);
             flatten(!data);
@@ -641,34 +613,36 @@ function App({ catalog, controls }) {
         </div>
       </header>
       <main ref={host} className={moving !== null ? "moving" : ""}>
-        <div className={"map" + (regional ? " has-regional" : "")}>
-          <ModeSwitch
-            mode={style}
-            setMode={(mode) => {
-              changeStyle(mode);
-              if (mode === "City" && current?.placed) {
-                view.current?.reset(current);
-                flatten(ready === false);
-              }
-            }}
-          />
-          {regional && (
-            <RegionMap
-              network={subway}
-              toggleNetwork={() => showSubway(!subway)}
-              current={current}
-              homes={filtered}
-              lines={lines}
-              sites={regionSites}
-              choose={select}
-              details={() => open("Home details")}
-              cluster={(members) => {
-                setGroup(members);
-                open("Nearby homes");
+        <div className={"map" + (exploring ? " exploring" : "")}>
+          <div className="map-actions">
+            <button
+              type="button"
+              onClick={fitHomes}
+              disabled={ready == null || !filtered.some((h) => h.placed)}
+              aria-label="Fit visible homes"
+            >
+              <Maximize /> Fit homes
+            </button>
+            <button
+              type="button"
+              aria-label="Metro lines"
+              aria-expanded={exploring}
+              onClick={() => {
+                showSubway(true);
+                exploreMetro(!exploring);
+                if (!exploring) zoning(false);
               }}
-            />
-          )}
-          <canvas aria-label="Greater Barcelona city model. Drag to pan, scroll or pinch to zoom, shift-drag to rotate." />
+            >
+              <TrainFront /> Lines <ChevronDown />
+            </button>
+          </div>
+          <MetroExplorer
+            current={current}
+            view={view}
+            open={exploring}
+            onClose={() => exploreMetro(false)}
+          />
+          <canvas aria-label="Greater Barcelona map. Drag to pan, scroll or pinch to zoom, shift-drag to rotate." />
           <div className="haze" />
           {ready == null && (
             <div className="loader" role="status">
@@ -855,6 +829,7 @@ function App({ catalog, controls }) {
               aria-pressed={zone}
               className="zonetoggle"
               onClick={() => {
+                exploreMetro(false);
                 zoning(!zone);
                 if (!zone) {
                   reset();
@@ -933,7 +908,7 @@ function App({ catalog, controls }) {
               </div>
             )}
           </div>
-          {demo && (
+          {demo && !exploring && (
             <div className="modes" role="group" aria-label="Travel mode">
               {modes.map((m, i) => {
                 const Icon = transport[i];
@@ -961,7 +936,7 @@ function App({ catalog, controls }) {
             </Btn>
             {ready && (
               <Btn
-                label={flat ? "View in 3D" : "View in 2D"}
+                label={flat ? "Enable automatic 3D" : "Keep map in 2D"}
                 onClick={() => {
                   view.current?.go({ tilt: flat ? 49 : 0 });
                   flatten(!flat);
@@ -1017,11 +992,7 @@ function App({ catalog, controls }) {
               </div>
               <button className="title" onClick={() => open("Home details")}>
                 {current.name} <i /> {current.area ?? "No area"}
-                {current.placed
-                  ? ""
-                  : current.regional
-                    ? " · Region"
-                    : " · Unplaced"}
+                {!current.placed && " · Unplaced"}
               </button>
               <Specs h={current} />
               {!demo && catalog.signal?.(current)}
@@ -1114,7 +1085,7 @@ function App({ catalog, controls }) {
             })}
           {modal === "Barcelona" && (
             <>
-              {filtered.some((h) => h.placed || h.regional) && (
+              {filtered.some((h) => h.placed) && (
                 <button className="cta" onClick={fitHomes}>
                   <Maximize /> Fit visible homes
                 </button>
@@ -1307,7 +1278,7 @@ function App({ catalog, controls }) {
                     status,
                 )
                 .join(" · ")}{" "}
-              · {list.filter((h) => !h.placed && !h.regional).length} unplaced
+              · {list.filter((h) => !h.placed).length} unplaced
             </p>
           )}
           {(modal === "Nearby homes" ||
@@ -1336,8 +1307,8 @@ function App({ catalog, controls }) {
                         {h.name}
                       </b>
                       <small>
-                        {h.placed || h.regional ? h.precision : "Unplaced"} ·{" "}
-                        {h.tier} · {limiter(h, dest)}
+                        {h.placed ? h.precision : "Unplaced"} · {h.tier} ·{" "}
+                        {limiter(h, dest)}
                       </small>
                       <small>
                         {h.area} · {money(h)}{" "}
@@ -1524,10 +1495,11 @@ function App({ catalog, controls }) {
               )}
               <p>
                 Drag or pinch to explore. Shift-drag or right-drag to turn the
-                city. Open Barcelona to jump to a town or landmark, or to fit
-                the homes matching your filters. The target button returns to
-                your selected home. Buildings are simplified and landmarks
-                exaggerated.
+                map. Zoom out for the region and in for 3D streets where
+                available. Use 2D to keep the map flat. Fit homes frames your
+                filtered locations. The target button returns to the selected
+                home. Choose Lines to explore metro stations. Buildings are
+                simplified and landmarks exaggerated.
               </p>
               <p>
                 Gyms, beaches, regional boundaries and Metro data ©
