@@ -6,7 +6,60 @@ import {
   type SourcePage,
   transition,
 } from "../src/catalog.ts";
+import { sameEntry } from "../lib/journal.ts";
+import { journalStore } from "./journal-store.ts";
+import { latest, unpack } from "../src/operations.ts";
 import { history } from "./catalog-view.ts";
+
+async function journalReady(c: Catalog, checks: Checks) {
+  const expected = checks.journal;
+  const workspaces = await c.db
+    .prepare("SELECT workspace FROM rental_backups GROUP BY workspace LIMIT 2")
+    .all<{ workspace: string }>();
+  if (!workspaces.success) return false;
+  if (!expected)
+    return (
+      !workspaces.results.length &&
+      !(await c.db.prepare("SELECT 1 FROM rental_journal LIMIT 1").first())
+    );
+  if (
+    workspaces.results.length !== 1 ||
+    workspaces.results[0].workspace !== expected.workspace
+  )
+    return false;
+  const b = await latest(c.db, expected.workspace);
+  if (!b || b.revision !== expected.revision || b.digest !== expected.digest)
+    return false;
+  const snapshot = await unpack(expected.workspace, b);
+  if (snapshot.queue.some((q) => q.state === "Working" || q.state === "Queued"))
+    return false;
+  if (
+    await c.db
+      .prepare("SELECT 1 FROM rental_journal WHERE workspace<>? LIMIT 1")
+      .bind(expected.workspace)
+      .first()
+  )
+    return false;
+  const events = await journalStore(c.db, expected.workspace).read();
+  if (!events.complete || events.rows.length !== snapshot.rows.length)
+    return false;
+  const observed = new Map(events.rows.map((row) => [row.Event, row]));
+  if (!snapshot.rows.every((row) => sameEntry(row, observed.get(row.Event))))
+    return false;
+  const queue = new Map(snapshot.queue.map((q) => [q.request, q]));
+  const claims = await c.db
+    .prepare(
+      "SELECT batch||':'||page AS request,listing,terminal FROM verification_requests WHERE submitted IS NOT NULL OR terminal IS NOT NULL",
+    )
+    .all<{ request: string; listing: string; terminal: string | null }>();
+  return (
+    claims.success &&
+    claims.results.every((claim) => {
+      const entry = queue.get(claim.request);
+      return entry?.listing === claim.listing && entry.state === claim.terminal;
+    })
+  );
+}
 
 export async function preflight(c: Catalog, checks: Checks) {
   const state = await control(c);
@@ -50,6 +103,7 @@ export async function preflight(c: Catalog, checks: Checks) {
     .first<number>("n");
   return blockers({
     ...checks,
+    restore: checks.restore === true && (await journalReady(c, checks)),
     fenced: owners === 1 && state?.epoch === c.epoch && checks.fenced,
     schema: schema === 1 && checks.schema,
     mapping: drift === 0 && !mapping.unresolved && checks.mapping,

@@ -105,7 +105,14 @@ const required = [
   "fenced",
   "reconciled",
 ] as const;
-export type Checks = Partial<Record<(typeof required)[number], boolean>>;
+export type JournalFence = {
+  workspace: string;
+  revision: number;
+  digest: string;
+};
+export type Checks = Partial<Record<(typeof required)[number], boolean>> & {
+  journal?: JournalFence;
+};
 export const blockers = (checks: Checks) =>
   required.filter((k) => checks[k] !== true);
 export async function transition(
@@ -123,9 +130,20 @@ export async function transition(
       !blockers(checks).length)
   ))
     throw Error("Hold");
+  // A journal can advance independently of the catalog watermark. Gate the
+  // final handoff in the same statement, including a late first checkpoint.
+  const journal = checks.journal;
+  const guard =
+    expectedHead === undefined
+      ? ""
+      : ` AND NOT EXISTS(SELECT 1 FROM verification_requests WHERE terminal IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM votes WHERE done IS NOT 1)
+ AND NOT EXISTS(SELECT 1 FROM verification_batches b WHERE b.completed IS NULL AND EXISTS(SELECT 1 FROM verification_requests r WHERE r.batch=b.batch))
+ AND NOT EXISTS(SELECT 1 FROM catalog_reviews WHERE workspace=catalog_control.workspace AND state IN ('Queued','Working'))
+ AND ${journal ? "NOT EXISTS(SELECT 1 FROM rental_backups WHERE workspace<>? OR revision>?) AND EXISTS(SELECT 1 FROM rental_backups WHERE workspace=? AND revision=? AND digest=?)" : "NOT EXISTS(SELECT 1 FROM rental_backups) AND NOT EXISTS(SELECT 1 FROM rental_journal)"}`;
   const result = await c.db
     .prepare(
-      "UPDATE catalog_control SET epoch=epoch+1,mode=? WHERE workspace=? AND epoch=? AND mode=? AND NOT EXISTS (SELECT 1 FROM catalog_cursor h WHERE h.workspace=catalog_control.workspace AND h.stream LIKE 'hold:%') AND (? IS NULL OR (SELECT COALESCE(MAX(seq),0) FROM catalog_events WHERE workspace=catalog_control.workspace)=?) RETURNING epoch",
+      `UPDATE catalog_control SET epoch=epoch+1,mode=? WHERE workspace=? AND epoch=? AND mode=? AND NOT EXISTS (SELECT 1 FROM catalog_cursor h WHERE h.workspace=catalog_control.workspace AND h.stream LIKE 'hold:%') AND (? IS NULL OR (SELECT COALESCE(MAX(seq),0) FROM catalog_events WHERE workspace=catalog_control.workspace)=?) ${guard} RETURNING epoch`,
     )
     .bind(
       to,
@@ -134,6 +152,15 @@ export async function transition(
       from,
       expectedHead ?? null,
       expectedHead ?? null,
+      ...(expectedHead !== undefined && journal
+        ? [
+            journal.workspace,
+            journal.revision,
+            journal.workspace,
+            journal.revision,
+            journal.digest,
+          ]
+        : []),
     )
     .first<{ epoch: number }>();
   if (!result) throw Error("Fenced");
