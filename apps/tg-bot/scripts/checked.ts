@@ -251,7 +251,7 @@ type Context = {
   policy: SearchPolicy;
   limit: number;
   details: boolean;
-  source: "fixture" | "notion";
+  source: "fixture" | "notion" | "d1";
   mode: string;
   complete: boolean;
   busy: Set<string>;

@@ -49,23 +49,29 @@ async function setup() {
     "INSERT INTO catalog_control(workspace,mode) VALUES('local','d1')",
   );
   const grants = await Promise.all(
-    ["housing", "operator", "mail", "photo", "reviewer", "reviewer"].map(
-      async (role, i) => {
-        const bytes = await crypto.subtle.digest(
-          "SHA-256",
-          new TextEncoder().encode(token(i)),
-        );
-        return {
-          actor: "actor" + i,
-          role,
-          digest: Array.from(new Uint8Array(bytes), (b) =>
-            b.toString(16).padStart(2, "0"),
-          ).join(""),
-          expires: Date.now() + 60000,
-          revoked: false,
-        };
-      },
-    ),
+    [
+      "housing",
+      "operator",
+      "mail",
+      "photo",
+      "reviewer",
+      "reviewer",
+      "analysis",
+    ].map(async (role, i) => {
+      const bytes = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(token(i)),
+      );
+      return {
+        actor: "actor" + i,
+        role,
+        digest: Array.from(new Uint8Array(bytes), (b) =>
+          b.toString(16).padStart(2, "0"),
+        ).join(""),
+        expires: Date.now() + 60000,
+        revoked: false,
+      };
+    }),
   );
   const cfg = { ...target, origin, ratingProperty: "My rating", grants };
   const send = (
@@ -328,5 +334,17 @@ test("storage-independent contract uses the same receipt and rejects unauthorize
   expect(await execute(store, "housing", read)).toMatchObject({ total: 0 });
   expect(await execute(store, "mail", intake)).toEqual({
     receipt: { page: base.page, replay: "one", version: 1 },
+  });
+});
+test("analysis grant can read inventory and evidence without writes, owners or receipts", async () => {
+  const { send } = await setup();
+  expect((await send(2, intake)).status).toBe(200);
+  expect((await send(6, read)).status).toBe(200);
+  expect((await send(6, { op: "queue", after: "" })).status).toBe(200);
+  expect((await send(6, intake)).status).toBe(403);
+  expect((await send(6, { op: "receipt", replay: "one" })).status).toBe(403);
+  expect(await (await send(6, { op: "capabilities" })).json()).toMatchObject({
+    operations: ["read", "queue"],
+    receipts: false,
   });
 });

@@ -60,3 +60,15 @@ The release pipeline serves the viewer shell at /atlas/ on the bot Worker. The s
 6. Remove ATLAS_BOT and ATLAS_KEY to stop new card buttons and private reads. Revoke ATLAS_PASSWORD and clear local files on shared devices. The viewer can still open a local snapshot without accounts. No webhook or pairing change is required.
 
 See [personal places and network areas](../../apps/website/README.md), [neighborhood evidence](atlas-extras.md) and [local decision history](atlas-history.md). Atlas decisions are scoped to a local history file. They never write the paired account's Telegram decisions.
+
+## Isolated D1 reads and enrichment plans
+
+Keep existing installations unchanged. For an isolated trial, use the [private catalog](catalog-api.md) with a dedicated short-lived `analysis` grant. This role can read the assessment fields, notes, photos, configured rating and verification results. It cannot change data, request receipts or see queue owners. Handle snapshots like private operator data.
+
+The local installation profile must specify an explicit `CATALOG_SELECTION` with `mode` equal to `d1`, the target workspace and a positive integer epoch. Match the private rating column. Supply the trusted HTTPS origin through `RENTSWOOP_CATALOG_ORIGIN`, the target through `RENTSWOOP_INSTALLATION` and `RENTSWOOP_HOUSEHOLD`, and the scoped credential through the private process environment as `RENTSWOOP_ANALYSIS_TOKEN`. Never save a token in the installation profile. Profiles without a selector retain the prior Notion path. Other explicit selectors block local tools until the operator reconciles the installation.
+
+- Local Atlas preview and export, assistant reports and enrichment preview read every inventory and queue page with one matching event watermark. They stop on mismatches, invalid evidence, missing permissions or a request budget breach. The ceiling is 201 private calls including capability discovery. The public fixtures remain independent.
+- D1 enrichment can plan cost and route changes. The existing geocoder and road data must be installed locally. Enrichment apply, schema upgrade and the legacy location writer stop before Notion access. The API lacks an approved operation for writing assessed evidence and preserving manual changes. Keep scheduled writes fenced until backup, compare-and-set, readback and rollback have been tested.
+- Confirm the actual scheduler uses the new profile. Retire old processes with stale credentials before any switch. Clear private exports and local viewer state under the household's retention policy. The selector alone cannot invalidate another machine's old installation.
+
+Run `pnpm test catalog-analysis.node catalog-api.worker` for mocked CLI and local D1 grant checks. No external installation or scheduled access has been validated.
