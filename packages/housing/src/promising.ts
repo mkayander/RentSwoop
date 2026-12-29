@@ -124,7 +124,8 @@ export function promising(
     .sort(
       (a, b) =>
         b.x.score - a.x.score ||
-        a.deadline - b.deadline ||
+        (Number.isFinite(a.deadline) ? a.deadline : Infinity) -
+          (Number.isFinite(b.deadline) ? b.deadline : Infinity) ||
         a.x.id.localeCompare(b.x.id, "en"),
     );
 }

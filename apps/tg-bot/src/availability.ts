@@ -1,3 +1,4 @@
+import { snapshot, type BoundCatalog } from "./catalog-read.ts";
 import { newMetrics, trackSend } from "./metrics.ts";
 import {
   availabilityCard,
@@ -82,6 +83,51 @@ type Watch = {
   home: string | null;
   observed: number;
 };
+// Watches change independently of catalog_events. A regular scan window
+// may contain no watched listings, so resolve all aliases by indexed home
+// and provider keys and reload just their evidence at the same watermark.
+async function watchEvidence(c: BoundCatalog, watches: Watch[], now: number) {
+  const { watermark } = await c.read();
+  const ids = await c.db
+    .prepare(
+      `SELECT page FROM json_each(?2) k CROSS JOIN catalog_listings l INDEXED BY catalog_home ON l.workspace=?1 AND l.home=k.value
+ UNION SELECT page FROM json_each(?3) k CROSS JOIN catalog_listings l ON l.workspace=?1 AND l.listing=k.value LIMIT 2001`,
+    )
+    .bind(
+      c.workspace,
+      JSON.stringify(watches.map((w) => w.home)),
+      JSON.stringify(
+        watches.map((w) => (JSON.parse(w.payload) as Opening).provider),
+      ),
+    )
+    .all<{ page: string }>();
+  if (!ids.success || ids.results.length > 2000)
+    throw Error("Incomplete watches");
+  const selected = await snapshot(
+    c,
+    now,
+    ids.results.map((r) => r.page),
+  );
+  if (
+    selected.watermark !== watermark ||
+    selected.rows.length !== ids.results.length
+  )
+    throw Error("Fenced");
+  return selected;
+}
+async function legacyEvidence(e: Env, workspace: string, now: number) {
+  const reviews = await e.DB.prepare(
+    "SELECT payload FROM catalog_reviews WHERE workspace=? LIMIT 2001",
+  )
+    .bind(workspace)
+    .all<{ payload: string }>();
+  if (reviews.results.length > 2000) throw Error("Incomplete reviews");
+  return collect(
+    [],
+    reviews.results.map((r) => JSON.parse(r.payload) as SourcePage),
+    now,
+  );
+}
 export async function openings(
   e: Env,
   now = Date.now(),
@@ -104,28 +150,36 @@ export async function openings(
     .bind(workspace, now - 86400000, e.CHAT)
     .all<Watch>();
   if (!results.length) return counts;
-  if (e.catalog && results.some((w) => w.epoch !== e.catalog!.epoch))
-    throw Error("Fenced");
-  const reviews = await e.DB.prepare(
-    "SELECT payload FROM catalog_reviews WHERE workspace=? LIMIT 2001",
+  if (
+    e.catalog &&
+    (workspace !== e.catalog.workspace ||
+      results.some((w) => w.epoch !== e.catalog!.epoch))
   )
-    .bind(workspace)
-    .all<{ payload: string }>();
-  if (reviews.results.length > 2000) throw Error("Incomplete reviews");
-  const evidence = collect(
-    [],
-    reviews.results.map((r) => JSON.parse(r.payload) as SourcePage),
-    now,
-  );
+    throw Error("Fenced");
+  const selected = e.catalog
+    ? await watchEvidence(e.catalog, results, now)
+    : undefined;
+  const evidence =
+    selected?.evidence ?? (await legacyEvidence(e, workspace, now));
   const policy = e.SEARCH_POLICY ?? defaultPolicy;
   for (const w of results) {
     const o = JSON.parse(w.payload) as Opening;
-    const homes = await e.DB.prepare(
-      "SELECT payload,listing,page,home FROM catalog_listings WHERE workspace=? AND (home=? OR listing=?)",
-    )
-      .bind(workspace, w.home, o.provider)
-      .all<{ payload: string; listing: string; page: string; home: string }>();
-    const aliases = homes.results;
+    const aliases = selected
+      ? selected.listings.filter(
+          (r) => (w.home && w.home === r.home) || r.listing === o.provider,
+        )
+      : (
+          await e.DB.prepare(
+            "SELECT payload,listing,page,home FROM catalog_listings WHERE workspace=? AND (home=? OR listing=?)",
+          )
+            .bind(workspace, w.home, o.provider)
+            .all<{
+              payload: string;
+              listing: string;
+              page: string;
+              home: string;
+            }>()
+        ).results;
     const unsafe = aliases.some((r) => {
       const row = JSON.parse(r.payload) as SourcePage;
       const p = row.properties;
@@ -172,9 +226,18 @@ export async function openings(
  ON a.listing=l.listing WHERE l.workspace=w.workspace AND l.home=w.home AND a.created>=w.period
  ) THEN 'covered' ELSE 'sending' END
  FROM availability_watch w JOIN catalog_control c ON c.workspace=w.workspace
- WHERE c.mode='d1' AND c.epoch=? AND w.workspace=? AND w.watch=? AND w.observed=? AND w.status='available' RETURNING state`,
+ WHERE c.mode='d1' AND c.epoch=? AND w.workspace=? AND w.watch=? AND w.observed=? AND w.status='available'
+ ${selected ? "AND (SELECT COALESCE(MAX(seq),0) FROM catalog_events WHERE workspace=?)=?" : ""} RETURNING state`,
     )
-      .bind(...key, e.CHAT, w.epoch, workspace, w.watch, w.observed)
+      .bind(
+        ...key,
+        e.CHAT,
+        w.epoch,
+        workspace,
+        w.watch,
+        w.observed,
+        ...(selected ? [workspace, selected.watermark] : []),
+      )
       .first<string>("state");
     if (claim !== "sending") {
       channel.suppressed++;

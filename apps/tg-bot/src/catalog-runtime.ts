@@ -56,6 +56,9 @@ async function catalogScan(c: Catalog, e: Env, m: ScanMetrics) {
       checked = true;
     }
     if (!(await claimRegular(e, row, listings[i].listing))) {
+      // A watch can lift its reservation without a catalog event. Keep the
+      // withheld regular card until its claim succeeds or eligibility expires.
+      if (e.AVAILABILITY === "on") pending.push(listings[i].page);
       channel.suppressed++;
       continue;
     }
@@ -65,7 +68,7 @@ async function catalogScan(c: Catalog, e: Env, m: ScanMetrics) {
     }
   }
   if (e.AVAILABILITY) await openings(e, Date.now(), m.availability);
-  if (e.PROMISING === "on") await scanPromising(e, m);
+  if (window.rankPromising) await scanPromising(e, m);
   await window.finish?.(pending);
 }
 

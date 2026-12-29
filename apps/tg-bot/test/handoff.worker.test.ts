@@ -78,6 +78,9 @@ async function fixture(workspace: string) {
   await db.exec(schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim());
   await db.exec(
     [
+      "DELETE FROM availability_claim",
+      "DELETE FROM availability_watch",
+      "DELETE FROM promising_alerts",
       "DELETE FROM verification_requests",
       "DELETE FROM verification_batches",
       "DELETE FROM votes",
@@ -682,4 +685,50 @@ test("optional channels preserve provisional quotas, upgrades and watch period d
   expect(
     await db.prepare("SELECT count(*) n FROM availability_claim").first("n"),
   ).toBe(1);
+});
+test("a watch reservation can lift between scans with no new catalog revision", async () => {
+  const { messages, seed, shadow } = await fixture("reservation");
+  const c = await start(shadow, seed);
+  const row = home(page, listing);
+  Object.assign(row.properties, confirmed);
+  await persist(
+    c,
+    { row, expected: 1, actor: "staff", replay: "verified" },
+    false,
+    "d1",
+  );
+  const config: Env = {
+    ...selected(c),
+    AVAILABILITY: "on",
+    WATCH_WORKSPACE: c.workspace,
+    WATCH_RECONCILED: "yes",
+  };
+  const opening = {
+    watch: "pending",
+    home: page,
+    provider: listing,
+    building: "Main",
+    unit: "3A",
+    proof: "primary",
+    observed: Date.now() - 2,
+    url: row.properties.URL.url!,
+    status: "unavailable",
+    rent: 5000,
+    fees: 30,
+    parking: 10,
+    pets: "yes",
+    beds: 2,
+  } as const;
+  await observeOpening(c, opening, "seed");
+  await observeOpening(
+    c,
+    { ...opening, status: "available", observed: Date.now() - 1 },
+    "observe",
+  );
+  await tick(config);
+  expect(messages).toHaveLength(0);
+  await observeOpening(c, { ...opening, observed: Date.now() }, "observe");
+  await tick(config);
+  await tick(config);
+  expect(messages).toHaveLength(1);
 });

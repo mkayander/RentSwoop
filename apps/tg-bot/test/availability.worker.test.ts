@@ -10,6 +10,7 @@ import {
   validOpening,
 } from "@rentswoop/housing/verified";
 import { defaultPolicy } from "@rentswoop/housing";
+import { snapshot } from "../src/catalog-read.ts";
 import { persist } from "../src/catalog.ts";
 const db = (env as { DB: D1Database }).DB;
 const run = (sql: string) =>
@@ -73,12 +74,14 @@ async function fixture(workspace: string) {
     WATCH_RECONCILED: "yes",
   } as const;
   const sends: string[] = [];
-  const state = { timeout: false };
+  const state = { timeout: false, beforeClaim: async () => {} };
   vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
     if (url.endsWith("/getChatMemberCount"))
       return Response.json({ ok: true, result: 2 });
-    if (url.endsWith("/getChat"))
+    if (url.endsWith("/getChat")) {
+      await state.beforeClaim();
       return Response.json({ ok: true, result: { type: "group", id: -4 } });
+    }
     if (!url.endsWith("/sendMessage")) throw Error("unexpected");
     sends.push(JSON.parse(init.body).text);
     if (state.timeout) throw Error("timeout");
@@ -261,4 +264,53 @@ test("two units in one building have independent claims and aliases share the ca
   );
   await openings(e, now);
   expect(sends).toHaveLength(2);
+});
+test("an idle delta still checks watched aliases and fences a rating arriving during the group check", async () => {
+  const { c, e, row, sends, state } = await fixture("watchDelta");
+  const alias = "d".repeat(32);
+  const other = {
+    ...row,
+    id: alias,
+    properties: {
+      ...row.properties,
+      "Listing ID": { rich_text: [{ plain_text: "demo:alias" }] },
+      Rating: { number: 4 },
+    },
+  };
+  await persist(
+    c,
+    { row: other, actor: "seed", expected: 0, replay: "alias", home },
+    false,
+    "d1",
+  );
+  await observeOpening(
+    c,
+    { ...sample, status: "unavailable", observed: now - 1 },
+    "seed",
+    now,
+  );
+  await observeOpening(c, sample, "observe", now);
+  const idle = await snapshot(c, now, []);
+  const bound = { ...e, catalog: { ...c, read: async () => idle } };
+  state.beforeClaim = async () => {
+    other.properties.Rating.number = 1;
+    await persist(
+      c,
+      { row: other, actor: "operator", expected: 1, replay: "reject", home },
+      false,
+      "d1",
+    );
+  };
+  expect((await openings(bound, now)).eligible).toBe(1);
+  expect(sends).toHaveLength(0);
+  await expect(openings(bound, now)).rejects.toThrow("Fenced");
+  expect(
+    (
+      await openings(
+        { ...e, catalog: { ...c, read: () => snapshot(c, now, []) } },
+        now,
+      )
+    ).deferred,
+  ).toBe(1);
+  expect(sends).toHaveLength(0);
 });
