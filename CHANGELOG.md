@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.26.0](https://github.com/mkayander/RentSwoop/compare/v1.25.1...v1.26.0) (2026-12-29)
+
+
+### Features
+
+* **worker:** authenticate private journal calls and commit direct D1 revisions ([#206](https://github.com/mkayander/RentSwoop/issues/206)) ([6b33071](https://github.com/mkayander/RentSwoop/commit/6b330716744a47b2827c48f7cbf7c94c2b3be563)), refs [#201](https://github.com/mkayander/RentSwoop/issues/201) [#202](https://github.com/mkayander/RentSwoop/issues/202) [#203](https://github.com/mkayander/RentSwoop/issues/203) [#204](https://github.com/mkayander/RentSwoop/issues/204) [#205](https://github.com/mkayander/RentSwoop/issues/205)
+
 ## [1.25.1](https://github.com/mkayander/RentSwoop/compare/v1.25.0...v1.25.1) (2026-12-28)
 
 
