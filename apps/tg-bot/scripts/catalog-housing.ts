@@ -1,7 +1,14 @@
-import type { remoteCatalog } from "./catalog-remote.ts";
-// Rehearsal only. No credentials, scheduler, writes or dashboard transport.
+import { remoteCatalog } from "./catalog-remote.ts";
+// Rehearsal only. No installed scheduler or dashboard adapter.
+import type { Target } from "../lib/catalog-api.ts";
+
 import type { catalogCall } from "../src/catalog-client.ts";
-import { compact, keyOf, type SourcePage } from "../src/catalog.ts";
+import {
+  compact,
+  keyOf,
+  fingerprint,
+  type SourcePage,
+} from "../src/catalog.ts";
 
 type Guard = { source: "notion" | "d1"; revision: number; generation: number };
 type Read = (input: {
@@ -125,7 +132,8 @@ export async function housingShadow(
       if (
         !Number.isSafeInteger(state.revision) ||
         !Number.isSafeInteger(state.generation) ||
-        !reference.complete ||
+        reference.complete !== true ||
+        !Number.isSafeInteger(reference.captured) ||
         !Number.isFinite(age) ||
         age < 0 ||
         age > maxAge ||
@@ -197,43 +205,13 @@ export async function remoteHousingShadow(
 ) {
   try {
     const start = { ...(await guard()) };
-    if ((await client.capabilities()).role !== "housing")
-      throw Error("Invalid role");
-    const capture = await client.inventory();
-    const rows: RecordRow[] = capture.rows.map((item) => {
-      const { page: id, listing, home, fields } = item;
-      if (
-        item.inactive ||
-        !/^([a-f0-9]{32})$/.test(home) ||
-        fields["Listing ID"] !== listing
-      )
-        throw Error("Invalid identity");
-      const text = (key: string) => {
-        const v = fields[key];
-        if (v == null) return null;
-        if (typeof v !== "string") throw Error("Expected text");
-        return v;
-      };
-      const number = (key: string) => {
-        const v = fields[key];
-        if (v == null) return null;
-        if (typeof v !== "number" || !Number.isFinite(v) || v < 0)
-          throw Error("Invalid number");
-        return v;
-      };
-      const date = (key: string) => {
-        const v = text(key);
-        if (v !== null && !Number.isFinite(Date.parse(v)))
-          throw Error("Invalid date");
-        return v;
-      };
-      return { id, listing, home, fields: fromFields(text, number, date) };
-    });
+    const { rows, watermark } = await readHousing(client);
     const report = compare(reference.rows, rows);
     const state = await guard(),
       age = Date.now() - reference.captured;
     if (
-      !reference.complete ||
+      reference.complete !== true ||
+      !Number.isSafeInteger(reference.captured) ||
       !Number.isFinite(age) ||
       age < 0 ||
       age > maxAge ||
@@ -249,9 +227,258 @@ export async function remoteHousingShadow(
       report,
       rows,
       expected: start,
-      watermark: capture.watermark,
+      watermark,
     };
   } catch {
     return { state: "stale" as const };
+  }
+}
+
+async function readHousing(client: ReturnType<typeof remoteCatalog>) {
+  if ((await client.capabilities()).role !== "housing")
+    throw Error("Invalid role");
+  const capture = await client.inventory();
+  if (capture.watermark < 0) throw Error("Invalid watermark");
+  const rows: RecordRow[] = capture.rows.map((item) => {
+    const { page: id, listing, home, fields } = item;
+    if (
+      item.inactive !== false ||
+      !/^([a-f0-9]{32})$/.test(home) ||
+      fields["Listing ID"] !== listing
+    )
+      throw Error("Invalid identity");
+    const text = (key: string) => {
+      const v = fields[key];
+      if (v == null) return null;
+      if (typeof v !== "string") throw Error("Expected text");
+      return v;
+    };
+    const number = (key: string) => {
+      const v = fields[key];
+      if (v == null) return null;
+      if (typeof v !== "number" || !Number.isFinite(v) || v < 0)
+        throw Error("Invalid number");
+      return v;
+    };
+    const date = (key: string) => {
+      const v = text(key);
+      if (v !== null && !Number.isFinite(Date.parse(v)))
+        throw Error("Invalid date");
+      return v;
+    };
+    return { id, listing, home, fields: fromFields(text, number, date) };
+  });
+
+  return { rows, watermark: capture.watermark };
+}
+
+// A Site adapter owns the revision, source and imported partition. Manual
+// cards, private notes and other tasks are deliberately absent from the write.
+type Selection = Guard & { origin: string; target: Target };
+type Card = { home: string; sources: RecordRow[] };
+type Import = { generation: number; watermark: number; cards: Card[] };
+type State = { selection: Selection; imported?: Import };
+export type HousingTrial = {
+  access: Parameters<typeof remoteCatalog>[0];
+  transport: typeof fetch;
+  site: {
+    read: () => Promise<State>;
+    replaceImported: (expected: Selection, next: Import) => Promise<boolean>;
+  };
+};
+type Parity = {
+  expected: Selection;
+  captured: number;
+  watermark: number;
+  digest: string;
+};
+const bound = (a: Target, b: Target) =>
+  a.workspace === b.workspace &&
+  a.installation === b.installation &&
+  a.household === b.household &&
+  a.epoch === b.epoch;
+function same(a: Selection, b: Selection) {
+  return (
+    bound(a.target, b.target) &&
+    a.origin === b.origin &&
+    a.generation === b.generation &&
+    a.source === b.source &&
+    a.revision === b.revision
+  );
+}
+async function startRun(
+  { access, transport, site }: HousingTrial,
+  source: Guard["source"],
+) {
+  const config = structuredClone(access);
+  const { selection, imported } = structuredClone(await site.read());
+  const { target, generation, revision } = selection;
+  if (
+    typeof transport !== "function" ||
+    config.role !== "housing" ||
+    config.origin !== selection.origin ||
+    !bound(config.target, target) ||
+    !Number.isSafeInteger(target.epoch) ||
+    target.epoch < 1 ||
+    ![target.workspace, target.household, target.installation].every(
+      (v) => typeof v === "string" && v.length > 0,
+    ) ||
+    selection.source !== source ||
+    !Number.isSafeInteger(generation) ||
+    generation < 1 ||
+    !Number.isSafeInteger(revision) ||
+    revision < 0
+  )
+    throw Error("Stale selection");
+  async function guard() {
+    const { selection: current } = await site.read();
+    if (!same(selection, current)) throw Error("Selection changed");
+    return selection;
+  }
+  return {
+    selection,
+    site,
+    imported,
+    guard,
+    client: remoteCatalog(config, 202, transport),
+  };
+}
+const stale = { state: "stale" } as const;
+
+// Re-read both sources. A repeated reference or a changed watermark cannot
+// establish parity even when the exposed fields happen to match.
+export async function rehearseHousing(
+  trial: HousingTrial,
+  reference: () => Promise<Feed>,
+  source: Guard["source"] = "notion",
+) {
+  try {
+    const { selection, guard, client } = await startRun(trial, source);
+    let first: Parity | undefined;
+    for (let pass = 0; pass < 2; pass++) {
+      const current = structuredClone(await reference());
+      const result = await remoteHousingShadow(client, current, guard);
+      if (result.state !== "shadow") return stale;
+      const { report, rows, watermark } = result;
+      if (
+        report.aliasesChanged ||
+        report.missing ||
+        report.extra ||
+        Object.keys(report.fields).length
+      )
+        return { state: "different" as const, report };
+      const proof = {
+        expected: selection,
+        captured: current.captured,
+        watermark,
+        digest: await fingerprint(rows),
+      };
+      if (first) {
+        if (
+          current.captured <= first.captured ||
+          Date.now() - first.captured > maxAge ||
+          first.watermark !== watermark ||
+          first.digest !== proof.digest
+        )
+          return stale;
+        await guard();
+        return { state: "equal" as const, proof: first };
+      }
+      first = proof;
+    }
+  } catch {
+    return stale;
+  }
+  return stale;
+}
+
+function cards(rows: RecordRow[]) {
+  index(rows);
+  const groups = new Map<string, RecordRow[]>();
+  for (const row of rows) {
+    const group = groups.get(row.home) ?? [];
+    group.push(row);
+    groups.set(row.home, group);
+  }
+  return [...groups].map(([home, sources]) => ({ home, sources }));
+}
+
+// The existing job must atomically match the *entire* selection and bump
+// revision once. An unknown write is reconciled by an independent read.
+export async function scheduledHousing(trial: HousingTrial, parity?: Parity) {
+  try {
+    const began = Date.now();
+    const { site, selection, imported, guard, client } = await startRun(
+      trial,
+      "d1",
+    );
+    const { rows, watermark } = await readHousing(client);
+    const next: Import = {
+      generation: selection.generation,
+      watermark,
+      cards: cards(rows),
+    };
+    if (selection.revision >= Number.MAX_SAFE_INTEGER) return stale;
+    if (!imported) {
+      if (
+        !parity ||
+        parity.expected.source !== "notion" ||
+        !same(selection, {
+          ...parity.expected,
+          generation: parity.expected.generation + 1,
+          source: "d1",
+        }) ||
+        !Number.isSafeInteger(parity.captured) ||
+        parity.captured > began ||
+        Date.now() - parity.captured > maxAge ||
+        parity.watermark !== watermark ||
+        parity.digest !== (await fingerprint(rows))
+      )
+        return stale;
+    } else {
+      if (
+        imported.generation !== selection.generation ||
+        !Number.isSafeInteger(imported.watermark) ||
+        imported.watermark < 0 ||
+        watermark < imported.watermark
+      )
+        return stale;
+      const before = imported.cards.flatMap((c) => c.sources);
+      compare(before, rows);
+      if (imported.watermark === watermark) {
+        if ((await fingerprint(imported)) !== (await fingerprint(next)))
+          return stale;
+        await guard();
+        if (Date.now() - began > maxAge) return stale;
+        return { state: "unchanged" as const, revision: selection.revision };
+      }
+    }
+    await guard();
+    if (Date.now() - began > maxAge) return stale;
+    const digest = await fingerprint(next);
+    let uncertain = false;
+    try {
+      if (!(await site.replaceImported(structuredClone(selection), next)))
+        return stale;
+    } catch {
+      uncertain = true;
+    }
+    const current = await site.read();
+    if (
+      !same(current.selection, {
+        ...selection,
+        revision: selection.revision + 1,
+      }) ||
+      !current.imported ||
+      (await fingerprint(current.imported)) !== digest
+    )
+      return stale;
+    return {
+      state: "confirmed" as const,
+      revision: current.selection.revision,
+      reconciled: uncertain,
+    };
+  } catch {
+    return stale;
   }
 }
