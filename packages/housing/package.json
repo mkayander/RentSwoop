@@ -2,7 +2,7 @@
   "name": "@rentswoop/housing",
   "private": true,
   "type": "module",
-  "version": "1.29.1",
+  "version": "1.30.0",
   "exports": {
     ".": "./src/index.ts",
     "./recovery": "./src/recovery.ts",

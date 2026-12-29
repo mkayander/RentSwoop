@@ -2,7 +2,7 @@
   "name": "@rentswoop/website",
   "private": true,
   "type": "module",
-  "version": "1.29.1",
+  "version": "1.30.0",
   "scripts": {
     "dev": "astro dev",
     "build": "node --test scripts/demo.test.mjs scripts/atlas.test.mjs scripts/atlas-extent.test.mjs scripts/atlas-tiles.test.mjs scripts/atlas-graphhopper.test.mjs scripts/history.test.mjs && astro build && node scripts/atlas.mjs --demo && node scripts/check.mjs",
