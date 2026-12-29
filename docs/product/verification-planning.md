@@ -49,3 +49,19 @@ The six-home cohort in `packages/housing/test/planner.test.ts` holds inventory, 
 | Verified regular matches           |      1 |     1 |
 
 These are fixture results. For a live comparison, use private aggregate counts from the same cohort and report missing evidence separately.
+
+## Household agent budget
+
+The Worker handles matching, claims and delivery. Local rules handle identity, holds, evidence age, ranking, deduplication and reservation. Only the household's authorized agent should investigate the selected gaps. The optional helper never calls a model or creates a schedule. It requires the installed Linux CLI and persistent local storage shared by **one household and one reviewer**. Never share a ledger across accounts, machines or fixtures. Hosts without durable state should use manual checks. Keep the file in a private directory outside the checkout. Back it up with the household state. After loss, pause and reconcile before initializing another.
+
+```bash
+umask 077
+tool=apps/tg-bot/scripts/agent-budget.ts
+node "$tool" preview "$LEDGER" --live --history "$HISTORY" --minutes 360 --batch 3 --daily 6
+```
+
+Use absolute paths. Preview initializes the local ledger and reports counts. Omit live and history for a separate fixture preview. The defaults allow at most four batches per 24 hours and six home reviews per UTC day. Set daily to zero or use --offline to pause. These are review attempts, not API requests or a provider spending cap. Model calls per review, tokens, subscription allowances and cost remain unknown. Hosting is separate. No API credit, maintainer key, paid fallback or additional scheduler is assumed.
+
+After approval use reserve with the same options and capture stdout privately. Live history is required. Process only returned jobs after refreshing identity, holds and deadline. Keep each ticket next to the private result. Pipe the ticket alone to the helper's done command with the ledger path after confirmed result readback. Use retry only for a known failed attempt. Both consume a daily slot. An uncertain attempt stays blocked across restarts. Capture pending with the ledger path privately to reconcile outstanding tickets and timestamps with the original assignment. Never automatically retry a lost response. Incomplete reads, quota or denial leave inputs upstream. Report asOf, the reset time and pending work. Continue manual comparison of current evidence, preserve explicit stops and rerun after recovery.
+
+Completed attempts suppress identical work until the earlier of the evidence deadline or 24 hours. Changes to page identity, terms, policy or review inputs invalidate reuse. The cache stores fingerprints and outcomes only. Never treat a cached decision or travel estimate as verified evidence. Run the synthetic comparison with pnpm test agent-budget.node. Duplicate input A,A,B,C with a two-home batch yields A and B, then C while A is cached and B unresolved. There are zero network or model calls in this fixture. A changed A competes for the next slot. Unresolved outcomes require manual reconciliation. Pending homes can expire before quota returns, so this is no guarantee against missed rentals.

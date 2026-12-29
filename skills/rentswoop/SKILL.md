@@ -21,6 +21,8 @@ Report Queued and Working separately from terminal states and from Pending or Bl
 
 ## Choose operations
 
+For an explicitly enabled household review budget, follow [the budget protocol](../../docs/product/verification-planning.md#household-agent-budget) before costly checks. Preview workload, preserve holds and settle only confirmed outcomes. Pause on unavailable state or quota.
+
 - For configured durable journals, history or quality metrics use `docs/product/rental-journal.md`. Keep historical reconciliation separate from live attempts and preserve existing writer ownership.
 
 - For enabled post-import checks, shortlist refreshes, garage searches, routes and intake audits follow `docs/product/rental-checks.md`. Keep private observations separate from measured facts.
