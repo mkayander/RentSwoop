@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { unpack } from "../atlas/city.js";
-import { tiles, nearby, detailCache, fadeIn } from "../atlas/tiles.mjs";
+import { neighborhood, unpack } from "../atlas/city.js";
+import {
+  tiles,
+  nearby,
+  detailCache,
+  fadeIn,
+  blockId,
+  blocksInView,
+  visibleTiles,
+} from "../atlas/tiles.mjs";
 import { readTile } from "./atlas-tiles.mjs";
 import { cities } from "../atlas/extent.mjs";
 
@@ -150,4 +158,115 @@ await test("late tiles share one fade frame, respect zoom-out and reduced motion
   assert.equal(fades.strength({}, 0.75), 0.75);
   fades.dispose();
   assert.equal(frames.size, 0);
+});
+
+import * as T from "three";
+import { skyline } from "../atlas/skyline-data.mjs";
+import { skylineMesh } from "../atlas/skyline.js";
+
+await test("the tilted view keeps distant buildings beyond the old radius and culls off-screen blocks", () => {
+  const view = { x: 500, z: 500 };
+  const tile = tiles.find((t) => t.left === 0 && t.top === 0);
+  const hit = (t) =>
+    t.left < 8000 && t.right > 0 && t.top < 3500 && t.bottom > 0;
+  const visible = visibleTiles(view, 10000, hit);
+  assert.equal(visible.length, 2);
+  assert.ok(visible.some((t) => t.left === 5000));
+  assert.deepEqual(visibleTiles(view, 23000, hit), []);
+  const mask = blocksInView(tile, hit, view, true, 0, false);
+  assert.ok(mask.visible & (1 << 4));
+  assert.ok(!(mask.detail & (1 << 4)));
+  assert.ok(!(mask.visible & (1 << 24)));
+  assert.ok(mask.detail & 1);
+  assert.equal(blockId(tile, -1, 5001), 20);
+  const shifted = { x: 2650, z: 500 };
+  assert.ok(
+    blocksInView(tile, hit, shifted, true, mask.detail, false).detail & 1,
+  );
+  assert.equal(blocksInView(tile, hit, shifted, true, 0, false).detail & 1, 0);
+  assert.equal(
+    blocksInView(tile, hit, view, false, mask.detail, false).detail,
+    0,
+  );
+});
+
+await test("each visible building has one level of detail and leaving a block releases its mesh", () => {
+  const tile = { left: 0, top: 0 };
+  const houses = [
+    [12, [990, 0, 1010, 20, 1000, 30, 980, 10]],
+    [20, [3000, 0, 3050, 0, 3050, 15, 3000, 15]],
+    [10, [3000, 0, 3050, 0, 3050, 15, 3000, 15]],
+  ];
+  const faces = { tops: [12000, 20000, 0], walls: [null, null, null] };
+  const packed = skyline(houses, faces.tops, tile);
+  assert.equal(packed[0][4], 45);
+  assert.equal(packed.flat().length, 14);
+  const low = skylineMesh(packed, {}, Array(12).fill(0xffcc88), { value: 0 });
+  low.show(-1);
+  assert.equal(low.mesh.material.uniforms.count.value, 2);
+  const group = new T.Group();
+  const near = neighborhood([houses, [], [], [], [], faces], tile, group, {});
+  near.show(1, 1, false);
+  low.show(~1);
+  assert.equal(group.children.length, 1);
+  assert.equal(low.mesh.material.uniforms.count.value, 1);
+  const first = group.children[0];
+  let disposed = false;
+  first.geometry.addEventListener("dispose", () => {
+    disposed = true;
+  });
+  near.show(1, 1, true);
+  assert.equal(group.children[0], first);
+  assert.equal(first.material.uniforms.dusk.value, 1);
+  near.show(8, 1, true);
+  assert.ok(disposed);
+  assert.equal(group.children.length, 1);
+  near.dispose();
+  low.show(0);
+  assert.equal(group.children.length, 0);
+  assert.equal(low.mesh.visible, false);
+  low.mesh.geometry.dispose();
+  low.mesh.material.dispose();
+});
+
+await test("bounded skyline downloads reuse local detail and ignore stale network completions", async () => {
+  const pending = [];
+  let disposed = 0;
+  const cache = detailCache(
+    (file, signal) =>
+      new Promise((resolve) => pending.push({ file, signal, resolve })),
+    (_, name) => ({ name, dispose: () => disposed++ }),
+    () => {},
+  );
+  const update = () => cache.update({}, 9000, tiles.slice(0, 4), 2);
+  update();
+  assert.equal(pending.length, 2);
+  cache.seed(tiles[0], () => "local");
+  assert.ok(pending[0].signal.aborted);
+  pending[0].resolve("obsolete");
+  await Promise.resolve();
+  assert.equal(update()[0].name, "local");
+  assert.equal(pending.length, 3);
+  cache.seed(tiles[0], () => assert.fail("should reuse the active tile"));
+  cache.dispose();
+  assert.equal(disposed, 1);
+  assert.ok(pending.every((p) => p.signal.aborted));
+});
+
+await test("skyline batches fit 128 houses per row and release their data texture", () => {
+  const packed = Array.from({ length: 25 }, () => []);
+  for (let i = 0; i < 129; i++) packed[0].push(i, i, 7, 10, 90, 201, 0);
+  const low = skylineMesh(packed, {}, [0xf5dec8], { value: 0 });
+  low.show(1);
+  assert.equal(low.mesh.geometry.instanceCount, 2);
+  const texture = low.mesh.material.uniforms.blocks.value;
+  assert.equal(texture.image.height, 2);
+  assert.equal(texture.image.data[128 * 8 + 3], 0xf5dec8);
+  let freed = false;
+  texture.addEventListener("dispose", () => {
+    freed = true;
+  });
+  low.mesh.geometry.dispose();
+  low.mesh.material.dispose();
+  assert.ok(freed);
 });

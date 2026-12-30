@@ -1,3 +1,4 @@
+import { skyline } from "../atlas/skyline-data.mjs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { readFile, writeFile } from "node:fs/promises";
 import { buildingFaces } from "./atlas-buildings.mjs";
@@ -79,6 +80,7 @@ export async function buildCity(directory) {
     const end = start + data[0].length;
     data.push({ tops: tops.slice(start, end), walls: walls.slice(start, end) });
     await write(tile.file, data);
+    await write("lod-" + tile.file, skyline(data[0], data[5].tops, tile));
     start = end;
   }
 }
