@@ -21,3 +21,9 @@ export function call(
 declare const site: { fetch(req: Request, env: SiteEnv): Promise<Response> };
 export default site;
 export function outcome(name: string, result?: object): string;
+export function rpcRequest(
+  req: Request,
+  env: SiteEnv,
+  authorized: boolean,
+  server: string,
+): Promise<Response>;

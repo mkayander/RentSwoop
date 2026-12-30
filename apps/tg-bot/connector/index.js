@@ -193,75 +193,81 @@ export default {
     if (req.method === "GET" && path === "/") return page(!!env.RS_ORIGIN);
     if (req.method !== "POST" || path !== "/mcp")
       return new Response(null, { status: 404 });
-    let id = null,
-      operation;
-    const rpc = (body) =>
-      Response.json({ jsonrpc: "2.0", id, ...body }, { headers });
-    try {
-      if (
-        !req.headers.get("content-type")?.includes("application/json") ||
-        Number(req.headers.get("content-length")) > 100000
-      )
-        return new Response(null, { status: 400 });
-      const msg = await req.json();
-      id = msg.id ?? null;
-      if (msg.method === "notifications/initialized")
-        return new Response(null, { status: 202 });
-      const identity = { name: "rentswoop-direct", version: "1.0.0" };
-      if (msg.method === "server/discover")
-        return rpc({
-          result: {
-            supportedVersions: ["2026-07-28"],
-            capabilities: { tools: {} },
-            serverInfo: identity,
-          },
-        });
-      if (msg.method === "initialize")
-        return rpc({
-          result: {
-            protocolVersion: "2025-06-18",
-            capabilities: { tools: {} },
-            serverInfo: identity,
-          },
-        });
-      if (msg.method === "tools/list") return rpc({ result: { tools } });
-      if (msg.method !== "tools/call")
-        return rpc({ error: { code: -32601, message: "Method not found" } });
-      if (
-        !env.RS_OWNER ||
-        !req.headers.get("oai-authenticated-user-id") ||
-        req.headers.get("oai-authenticated-user-email")?.toLowerCase() !==
-          env.RS_OWNER.toLowerCase()
-      )
-        return rpc({
-          error: { code: -32001, message: "Owner access required" },
-        });
-      operation = msg.params.name;
-      const result = await call(
-        env,
-        msg.params.name,
-        msg.params.arguments ?? {},
-      );
-      await record(env, operation, result);
-      return rpc({
-        result: {
-          content: [{ type: "text", text: JSON.stringify(result) }],
-          isError: !!result.error || result.paired === false,
-        },
-      });
-    } catch {
-      if (operation) await record(env, operation);
-      return rpc({
-        result: {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: "Unable to confirm. Read status and reconcile original keys before retrying.",
-            },
-          ],
-        },
-      });
-    }
+    return rpcRequest(
+      req,
+      env,
+      !!env.RS_OWNER &&
+        !!req.headers.get("oai-authenticated-user-id") &&
+        req.headers.get("oai-authenticated-user-email")?.toLowerCase() ===
+          env.RS_OWNER.toLowerCase(),
+    );
   },
 };
+export async function rpcRequest(
+  req,
+  env,
+  authorized,
+  server = "rentswoop-direct",
+) {
+  let id = null,
+    operation;
+  const rpc = (body) =>
+    Response.json({ jsonrpc: "2.0", id, ...body }, { headers });
+  try {
+    if (
+      !req.headers.get("content-type")?.includes("application/json") ||
+      Number(req.headers.get("content-length")) > 100000
+    )
+      return new Response(null, { status: 400 });
+    const msg = await req.json();
+    id = msg.id ?? null;
+    if (msg.method === "notifications/initialized")
+      return new Response(null, { status: 202 });
+    const identity = { name: server, version: "1.0.0" };
+    if (msg.method === "server/discover")
+      return rpc({
+        result: {
+          supportedVersions: ["2026-07-28"],
+          capabilities: { tools: {} },
+          serverInfo: identity,
+        },
+      });
+    if (msg.method === "initialize")
+      return rpc({
+        result: {
+          protocolVersion: "2025-06-18",
+          capabilities: { tools: {} },
+          serverInfo: identity,
+        },
+      });
+    if (msg.method === "tools/list") return rpc({ result: { tools } });
+    if (msg.method !== "tools/call")
+      return rpc({ error: { code: -32601, message: "Method not found" } });
+    if (!authorized)
+      return rpc({
+        error: { code: -32001, message: "Owner access required" },
+      });
+    operation = msg.params.name;
+    const result = await call(env, msg.params.name, msg.params.arguments ?? {});
+    await record(env, operation, result);
+    return rpc({
+      result: {
+        content: [{ type: "text", text: JSON.stringify(result) }],
+        isError: !!result.error || result.paired === false,
+      },
+    });
+  } catch {
+    if (operation) await record(env, operation);
+    return rpc({
+      result: {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: "Unable to confirm. Read status and reconcile original keys before retrying.",
+          },
+        ],
+      },
+    });
+  }
+}

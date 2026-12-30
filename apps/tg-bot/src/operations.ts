@@ -148,6 +148,7 @@ export async function commitOperations(
   b: Backup,
   restore = false,
   expectedRevision?: number,
+  grant?: { client: string; mode: string },
 ) {
   const next = await unpack(workspace, b),
     previous = await latest(db, workspace);
@@ -172,13 +173,19 @@ export async function commitOperations(
     const statements = [
       db
         .prepare(
-          "INSERT INTO rental_backups(workspace,revision,created,digest,payload) VALUES(?,?,?,?,?)",
+          // A rotated grant must abort the whole journal batch, including in-flight writes.
+          "INSERT INTO rental_backups(workspace,revision,created,digest,payload) VALUES(?,?,?,?," +
+            (grant
+              ? "CASE WHEN EXISTS (SELECT 1 FROM rental_access WHERE workspace=? AND client=? AND mode=? AND expires>unixepoch('subsec')*1000) THEN ? END"
+              : "?") +
+            ")",
         )
         .bind(
           workspace,
           revision,
           Date.now(),
           b.digest,
+          ...(grant ? [workspace, grant.client, grant.mode] : []),
           blocks?.payload ?? b.payload,
         ),
     ];

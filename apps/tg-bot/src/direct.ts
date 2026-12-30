@@ -129,6 +129,7 @@ async function run(
   cmd: Command,
   now: number,
   chunked: boolean,
+  trial: boolean,
 ) {
   const prior = await latest(db, workspace);
   requireValid(prior);
@@ -164,6 +165,19 @@ async function run(
       cmd.rows.length > 0 &&
       cmd.rows.length <= 25,
   );
+  if (trial) {
+    const [candidate] = cmd.rows;
+    const saved = snapshot.rows.find((r) => r.Event === candidate?.Event);
+    if (
+      cmd.rows.length !== 1 ||
+      !candidate ||
+      Object.keys(candidate).length !== 6 ||
+      saved?.Basis !== "Live" ||
+      JSON.stringify(plain(candidate)) !== JSON.stringify(plain(saved))
+    )
+      return fail(403);
+    return json({ ...receipt, added: 0 });
+  }
   const rows = mergeRows(snapshot.rows, cmd.rows, now);
   const result = await commitOperations(
     db,
@@ -171,6 +185,7 @@ async function run(
     await backup({ ...snapshot, rows }, chunked),
     false,
     prior.revision,
+    access,
   );
   return json({ ...result, mode: access.mode });
 }
@@ -198,6 +213,7 @@ export async function direct(req: Request, e: Env, now = Date.now()) {
   )
     return fail(401);
   if (Number(req.headers.get("content-length")) > 65536) return fail(413);
+  let trial = false;
   let access: Access | null, raw: string;
   try {
     raw = await bounded(req);
@@ -216,15 +232,25 @@ export async function direct(req: Request, e: Env, now = Date.now()) {
       nonce,
       raw,
     ].join("\n");
-    if (
-      !(await crypto.subtle.verify(
+    const verify = async (client: string) =>
+      crypto.subtle.verify(
         { name: "ECDSA", hash: "SHA-256" },
-        await key(access.client),
+        await key(client),
         decode(signature),
         encoder.encode(message),
-      ))
-    )
-      return fail(401);
+      );
+    if (!(await verify(access.client))) {
+      const pair = e.JOURNAL_TRIAL?.split(":");
+      if (
+        access.mode !== "direct" ||
+        pair?.length !== 2 ||
+        pair[0] !== access.client ||
+        !pair[1] ||
+        !(await verify(pair[1]))
+      )
+        return fail(401);
+      trial = true;
+    }
     const claim = await e.DB.prepare(
       "INSERT OR IGNORE INTO rental_nonces(workspace,nonce,expires) SELECT workspace,?,? FROM rental_access WHERE workspace=? AND client=? AND mode=? AND expires>?",
     )
@@ -242,6 +268,7 @@ export async function direct(req: Request, e: Env, now = Date.now()) {
       JSON.parse(raw),
       now,
       e.JOURNAL_CHECKPOINTS === "parts-v2",
+      trial,
     );
   } catch {
     return fail(409);
