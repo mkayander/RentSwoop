@@ -4,7 +4,7 @@ The public demo and private viewer share one full-width map. Demo homes are synt
 
 Choose **Fit homes** to see all filtered locations on a north-up regional map. Scroll, pinch or use **+** and **−**. As you zoom in, the camera tilts and buildings rise into view where detailed tiles are available. Zoom out to flatten the map. Choose **2D** to keep the camera overhead, then **3D** to restore automatic tilt. Without WebGL the map stays flat.
 
-Open **Barcelona** to jump to a town or landmark. The target button returns to the selected home. Selecting a located home from the list centers it on the map. Nearby homes can share a price marker. Select the group to see its homes. Approximate locations retain their uncertainty halo. Homes beyond the [detailed tile coverage](../../apps/website/README.md) remain on the flat regional map. Building heights and trees are illustrative.
+Open **Barcelona** to jump to a town or landmark. The target button returns to the selected home. Selecting a located home from the list centers it on the map. Nearby homes can share a price marker. Select the group to see its homes. Approximate locations retain their uncertainty halo. Homes beyond the [detailed tile coverage](../../apps/website/README.md) remain on the flat regional map. Distant buildings use simplified shapes. Zoom closer to see detailed roofs, courtyards and trees. Building heights and trees are illustrative.
 
 The train button shows or hides Metro without moving the camera. Tracks and stations follow mapped routes. In 3D, the tracks appear at an illustrative depth of 18 m and dim under buildings. Actual depths vary and some sections run above ground.
 

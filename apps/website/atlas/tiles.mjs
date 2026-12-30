@@ -13,6 +13,32 @@ for (let x = left; x < right; x += step) {
   }
 }
 
+// Use the same ownership rule for both meshes. A footprint belongs to
+// exactly one kilometre block even if it straddles a delivery tile edge.
+export function blockId(tile, x, z) {
+  const cell = (delta) => Math.min(4, Math.max(0, Math.floor(delta / 1000)));
+  return cell(x - tile.left) + 5 * cell(z - tile.top);
+}
+
+export function blocksInView(t, intersects, view, full, previous, mobile) {
+  let visible = 0,
+    detail = 0;
+  for (let id = 0; id < 25; id++) {
+    const left = t.left + (id % 5) * 1000,
+      top = t.top + Math.floor(id / 5) * 1000;
+    if (!intersects({ left, top, right: left + 1000, bottom: top + 1000 }))
+      continue;
+    const bit = 1 << id;
+    visible |= bit;
+    // Keep a block for an extra 300 m on the way out so a small pan
+    // around the refinement boundary doesn't churn its geometry.
+    const threshold = (mobile ? 1500 : 2000) + (previous & bit ? 300 : 0);
+    if (full && Math.hypot(left + 500 - view.x, top + 500 - view.z) < threshold)
+      detail |= bit;
+  }
+  return { visible, detail };
+}
+
 // Draw at most four detailed tiles. The overview remains underneath while
 // moving, at regional scales and when a detail request fails.
 export function nearby(view, distance) {
@@ -27,38 +53,64 @@ export function nearby(view, distance) {
   return tiles.filter((t) => gap(t) < radius).sort((a, b) => gap(a) - gap(b));
 }
 
+// A tilted, off-center view can include tiles well beyond the camera target.
+// Test volumes, not ground centers. Account for roofs across ownership edges.
+export function visibleTiles(view, distance, intersects) {
+  if (distance >= 22000) return [];
+  const gap = (t) =>
+    Math.hypot(
+      (t.left + t.right) / 2 - view.x,
+      (t.top + t.bottom) / 2 - view.z,
+    );
+  return tiles.filter(intersects).sort((a, b) => gap(a) - gap(b));
+}
+
 export function detailCache(load, create, redraw) {
   const active = new Map();
   function remove(tile, entry) {
     active.delete(tile);
-    entry.request.abort();
+    entry.request?.abort();
     entry.value?.dispose();
   }
-  function update(view, distance) {
-    const wanted = nearby(view, distance);
+  function update(view, distance, wanted = nearby(view, distance), limit = 4) {
     for (const [tile, entry] of active) {
       if (!wanted.includes(tile)) remove(tile, entry);
     }
+    let pending = 0;
+    for (const entry of active.values()) if (entry.pending) pending++;
     for (const tile of wanted) {
       if (active.has(tile)) continue;
+      if (pending >= limit) break;
       const request = new AbortController();
-      const entry = { request };
+      const entry = { request, pending: true };
+      pending++;
       active.set(tile, entry);
       load(tile.file, request.signal)
         .then((data) => {
           if (request.signal.aborted) return;
           entry.value = create(tile, data);
+          entry.pending = false;
           redraw();
         })
         .catch(() => {
-          // Retain the overview on network failure. Leaving the tile and
-          // returning retries it without a request loop on every redraw.
+          if (request.signal.aborted) return;
+          entry.pending = false;
+          redraw();
+          // Keep the failed entry until departure to avoid retry loops.
         });
     }
     return Array.from(active.values(), (e) => e.value).filter(Boolean);
   }
   return {
     update,
+    has: (tile) => active.has(tile),
+    pending: (tile) => active.get(tile)?.pending,
+    seed(tile, build) {
+      const entry = active.get(tile);
+      if (entry?.value) return;
+      entry?.request?.abort();
+      active.set(tile, { value: create(tile, build()) });
+    },
     dispose() {
       for (const [tile, entry] of active) remove(tile, entry);
     },

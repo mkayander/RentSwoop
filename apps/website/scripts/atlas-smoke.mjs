@@ -25,6 +25,11 @@ export async function atlas(page, origin, mobile, desktop) {
   await expect("Marina loft");
   assert.equal(await page.$("input[type=file]"), null);
   await page.waitForSelector(".loader", { hidden: true, timeout: 30000 });
+  await page.waitForFunction(() =>
+    performance
+      .getEntriesByType("resource")
+      .some((r) => r.name.includes("/assets/lod-") && r.decodedBodySize > 0),
+  );
   await screenshot("day");
   await click(".homecard .trips-head .link");
   await expect("Eurofitness Estació del Nord");

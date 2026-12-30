@@ -1,8 +1,17 @@
+import { skyline } from "./skyline-data.mjs";
 import * as T from "three";
 import earcut from "earcut";
 import { monuments } from "./monuments.js";
 import { extent, region } from "./extent.mjs";
-import { detailCache, fadeIn } from "./tiles.mjs";
+import { skylineMesh } from "./skyline.js";
+import {
+  blockId,
+  blocksInView,
+  detailCache,
+  fadeIn,
+  nearby,
+  visibleTiles,
+} from "./tiles.mjs";
 import { load, loadOverview } from "./map-data.mjs";
 import {
   regionalMap,
@@ -212,13 +221,93 @@ const blend = {
   blendSrcAlpha: T.OneFactor,
   blendDst: T.OneMinusSrcAlphaFactor,
 };
-const fade = `(1.0 - smoothstep(1900.0, 2480.0, distance(localPoint, focus)))
- * smoothstep(0.0, 2400.0, min(min(localPoint.x - (${extent.left}.0), ${extent.right}.0 - localPoint.x), min(localPoint.y - (${extent.top}.0), ${extent.bottom}.0 - localPoint.y)))`;
-// Batch each miniature into a single draw call. Day and night tints share geometry.
-export function miniature(payload) {
+function foliage(roads, greens, tree) {
+  const r = dice();
+  for (const [cl, points] of greens) {
+    if (cl === "sand" || cl === "rock") continue;
+    const xs = [],
+      zs = [];
+    for (let i = 0; i < points.length; i += 2) {
+      xs.push(points[i]);
+      zs.push(points[i + 1]);
+    }
+    let minX = Math.min(...xs),
+      minZ = Math.min(...zs),
+      w = Math.max(...xs) - minX,
+      h = Math.max(...zs) - minZ;
+
+    for (let j = 0; j < Math.min(450, (w * h) / 620); j++) {
+      const x = minX + w * r(),
+        z = minZ + h * r();
+      let inside = false;
+      for (let a = 0, b = xs.length - 1; a < xs.length; b = a++) {
+        if (
+          zs[a] > z !== zs[b] > z &&
+          x < ((xs[b] - xs[a]) * (z - zs[a])) / (zs[b] - zs[a]) + xs[a]
+        )
+          inside = !inside;
+      }
+      if (inside) tree(x, z, 7 + r() * 8);
+    }
+  }
+  for (const [cl, p] of roads) {
+    if (!["minor", "tertiary", "primary", "secondary"].includes(cl)) continue;
+    const offset = cl === "minor" ? 7 : 11;
+    for (let i = 2; i < p.length; i += 2) {
+      let x = p[i - 2],
+        z = p[i - 1],
+        dx = p[i] - x,
+        dz = p[i + 1] - z,
+        len = Math.hypot(dx, dz);
+      for (let l = 13; l < len - 5; l += 33 + r() * 21) {
+        const a = l / len,
+          b = ((r() > 0.5 ? -1 : 1) * offset) / len;
+        if (r() < 0.7)
+          tree(x + a * dx - b * dz, z + a * dz + b * dx, 6 + r() * 4);
+      }
+    }
+  }
+}
+
+// Keep the full face table for cross-block walls, but allocate geometry
+// and upload vertices only for the streets that need the highest LOD.
+export function neighborhood(data, bounds, group, stencil) {
+  const blocks = Array.from({ length: 25 }, () => ({ houses: [], trees: [] }));
+  for (const [i, [, ring]] of data[0].entries())
+    blocks[blockId(bounds, ring[0], ring[1])].houses.push(i);
+  foliage(data[2], data[3], (x, z, r) =>
+    blocks[blockId(bounds, x, z)].trees.push(x, z, r),
+  );
+  const active = new Map();
+  function show(mask, amount, dark) {
+    for (const [id, mesh] of active) {
+      if (mask & (1 << id)) continue;
+      group.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      active.delete(id);
+    }
+    for (const [id, block] of blocks.entries()) {
+      if (!(mask & (1 << id)) || (!block.houses.length && !block.trees.length))
+        continue;
+      let mesh = active.get(id);
+      if (!mesh) {
+        mesh = miniature(data, block);
+        Object.assign(mesh.material, stencil);
+        group.add(mesh);
+        active.set(id, mesh);
+      }
+      mesh.material.uniforms.amount.value = amount;
+      mesh.material.uniforms.dusk.value = +dark;
+      mesh.visible = amount > 0;
+    }
+  }
+  return { show, dispose: () => show(0, 0, false) };
+}
+export function miniature(payload, block) {
   const [houses, , roads, greens, , faces] = payload;
   const r = dice();
-  let sz = Math.max(2048, houses.length * 26);
+  let sz = Math.max(2048, (block?.houses.length ?? houses.length) * 26);
   let pts = new Float32Array(sz * 3),
     day = new Uint8Array(sz * 3),
     night = new Uint8Array(sz * 3),
@@ -277,7 +366,8 @@ export function miniature(payload) {
   function shade(x, z) {
     return 0.82 + (-x * 0.81 + z * 0.55) * 0.17;
   }
-  for (const [i, f] of houses.entries()) {
+  for (const i of block?.houses ?? houses.keys()) {
+    const f = houses[i];
     const h = height(f, i, faces),
       w = pick(wallTints, i),
       roof = pick(roofs, i),
@@ -349,50 +439,10 @@ export function miniature(payload) {
       tri(a + 1, a + 2 + j, a + 2 + ((j + 1) % 5));
     }
   }
-  for (const [cl, points] of greens) {
-    if (cl === "sand" || cl === "rock") continue;
-    const xs = [],
-      zs = [];
-    for (let i = 0; i < points.length; i += 2) {
-      xs.push(points[i]);
-      zs.push(points[i + 1]);
-    }
-    let minX = Math.min(...xs),
-      minZ = Math.min(...zs),
-      w = Math.max(...xs) - minX,
-      h = Math.max(...zs) - minZ;
-
-    for (let j = 0; j < Math.min(450, (w * h) / 620); j++) {
-      const x = minX + w * r(),
-        z = minZ + h * r();
-      let inside = false;
-      for (let a = 0, b = xs.length - 1; a < xs.length; b = a++) {
-        if (
-          zs[a] > z !== zs[b] > z &&
-          x < ((xs[b] - xs[a]) * (z - zs[a])) / (zs[b] - zs[a]) + xs[a]
-        )
-          inside = !inside;
-      }
-      if (inside) tree(x, z, 7 + r() * 8);
-    }
-  }
-  for (const [cl, p] of roads) {
-    if (!["minor", "tertiary", "primary", "secondary"].includes(cl)) continue;
-    const offset = cl === "minor" ? 7 : 11;
-    for (let i = 2; i < p.length; i += 2) {
-      let x = p[i - 2],
-        z = p[i - 1],
-        dx = p[i] - x,
-        dz = p[i + 1] - z,
-        len = Math.hypot(dx, dz);
-      for (let l = 13; l < len - 5; l += 33 + r() * 21) {
-        const a = l / len,
-          b = ((r() > 0.5 ? -1 : 1) * offset) / len;
-        if (r() < 0.7)
-          tree(x + a * dx - b * dz, z + a * dz + b * dx, 6 + r() * 4);
-      }
-    }
-  }
+  if (block) {
+    for (let i = 0; i < block.trees.length; i += 3)
+      tree(block.trees[i], block.trees[i + 1], block.trees[i + 2]);
+  } else foliage(roads, greens, tree);
   if (count > sz || n > idx.length)
     throw Error("City mesh capacity exceeded " + count + " " + n);
   const geo = new T.BufferGeometry();
@@ -412,18 +462,16 @@ export function miniature(payload) {
   const uniforms = {
     amount: { value: 1 },
     dusk: { value: 0 },
-    focus: { value: new T.Vector2() },
   };
   const mat = new T.ShaderMaterial({
     ...blend,
     side: T.DoubleSide,
     uniforms,
-    vertexShader: `attribute vec3 lightColor; attribute vec3 darkColor; uniform float dusk; varying vec2 localPoint; varying vec3 tint;
+    vertexShader: `attribute vec3 lightColor; attribute vec3 darkColor; uniform float dusk; varying vec3 tint;
  void main(){ tint=mix(lightColor,darkColor,dusk);
- localPoint=position.xz;
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader: `varying vec3 tint;varying vec2 localPoint;uniform vec2 focus;uniform float amount;
- void main(){float alpha=amount*(${fade}); if(alpha<=0.)discard;gl_FragColor=vec4(tint,alpha);}`,
+    fragmentShader: `varying vec3 tint;uniform float amount;
+ void main(){gl_FragColor=vec4(tint,amount);}`,
   });
   return new T.Mesh(geo, mat);
 }
@@ -484,46 +532,19 @@ export function drawFlat(ctx, city, night, project, view, distance, redraw) {
     paint(ctx, city.paper, extent, project, overviewOpacity(distance));
   const items = city.cache.update(view, distance);
   if (!items.length || !view.detail) return;
-  // Composite the local tiles together before softening the outer edge,
-  // so adjacent tiles never get a transparent border between them.
-  const layer = (city.layer ??= document.createElement("canvas"));
-  const { width, height } = ctx.canvas;
-  if (layer.width !== width) layer.width = width;
-  if (layer.height !== height) layer.height = height;
-  const local = layer.getContext("2d");
-  local.clearRect(0, 0, width, height);
   for (const item of items) {
     if (item.night !== night) {
       item.night = night;
       item.paper = basemap(item.data, night, true, true, item.bounds);
     }
     paint(
-      local,
+      ctx,
       item.paper,
       item.bounds,
       project,
       city.fade.strength(item, view.detail),
     );
   }
-  const [x, y] = project(view),
-    [u, v] = project({ ...view, x: view.x + 1 });
-  const scale = Math.hypot(u - x, v - y);
-  const mask = local.createRadialGradient(
-    x,
-    y,
-    1900 * scale,
-    x,
-    y,
-    2480 * scale,
-  );
-  mask.addColorStop(0, "black");
-  mask.addColorStop(1, "transparent");
-  local.save();
-  local.globalCompositeOperation = "destination-in";
-  local.fillStyle = mask;
-  local.fillRect(0, 0, width, height);
-  local.restore();
-  ctx.drawImage(layer, 0, 0);
 }
 
 export function createScene(renderer, city, mobile, redraw) {
@@ -533,7 +554,19 @@ export function createScene(renderer, city, mobile, redraw) {
   scene.add(ground, buildings);
   let night = false;
   const arrival = fadeIn(redraw);
-  const focus = { value: new T.Vector2() };
+  const frustum = new T.Frustum(),
+    matrix = new T.Matrix4(),
+    box = new T.Box3();
+  const dusk = { value: 0 };
+  // Several tiles may resolve in one turn. Render their upload together.
+  let frame = 0;
+  function schedule() {
+    if (!frame)
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        redraw();
+      });
+  }
   function surface(bounds, render, order = -1) {
     const { left, top, right, bottom } = bounds;
     const mesh = new T.Mesh(
@@ -549,26 +582,7 @@ export function createScene(renderer, city, mobile, redraw) {
       depthTest: bounds === region,
       depthWrite: bounds === region,
     });
-    if (order < -1) mesh.material.onBeforeCompile = preserveAlpha;
-    else {
-      mesh.material.onBeforeCompile = (shader) => {
-        shader.uniforms.focus = focus;
-        shader.vertexShader =
-          "varying vec2 localPoint;\n" +
-          shader.vertexShader.replace(
-            "#include <begin_vertex>",
-            "#include <begin_vertex>\n localPoint=(modelMatrix*vec4(position,1.)).xz;",
-          );
-        shader.fragmentShader =
-          "varying vec2 localPoint;uniform vec2 focus;\n" +
-          shader.fragmentShader.replace(
-            "#include <colorspace_fragment>",
-            "#include <colorspace_fragment>\n gl_FragColor.a=opacity*(" +
-              fade +
-              ");",
-          );
-      };
-    }
+    mesh.material.onBeforeCompile = preserveAlpha;
     ground.add(mesh);
     function paintGround() {
       mesh.material.map?.dispose();
@@ -594,34 +608,66 @@ export function createScene(renderer, city, mobile, redraw) {
   const overview =
     city.overview &&
     surface(extent, () => basemap(city.overview, night, true, mobile), -2);
-  const cache = detailCache(
-    load,
-    (bounds, data) => {
-      const mesh = miniature(data);
-      const land = surface(bounds, () =>
-        basemap(data, night, true, mobile, bounds),
-      );
-      Object.assign(mesh.material, {
-        stencilWrite: true,
-        stencilRef: 1,
-        stencilZPass: T.ReplaceStencilOp,
-      });
+  const stencil = {
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilZPass: T.ReplaceStencilOp,
+  };
+  const coarse = detailCache(
+    (file, signal) => load("lod-" + file, signal),
+    (bounds, packed) => {
+      const { mesh, show } = skylineMesh(packed, blend, roofs, dusk);
+      Object.assign(mesh.material, stencil);
       buildings.add(mesh);
       return {
+        bounds,
         mesh,
-        land,
+        show,
         dispose() {
           buildings.remove(mesh);
           mesh.geometry.dispose();
           mesh.material.dispose();
+        },
+      };
+    },
+    schedule,
+  );
+  const cache = detailCache(
+    load,
+    (bounds, data) => {
+      const mesh = neighborhood(data, bounds, buildings, stencil);
+      // A near tile already carries the footprints. Reuse them for its
+      // lower level, including when zooming back out to the skyline.
+      coarse.seed(bounds, () => skyline(data[0], data[5].tops, bounds));
+      const land = surface(bounds, () =>
+        basemap(data, night, true, mobile, bounds),
+      );
+
+      return {
+        bounds,
+        mesh,
+        land,
+        dispose() {
+          mesh.dispose();
           land.dispose();
         },
       };
     },
-    redraw,
+    schedule,
   );
   function update(view, camera, distance) {
-    focus.value.set(view.x, view.z);
+    frustum.setFromProjectionMatrix(
+      matrix.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    function intersects(t) {
+      box.min.set(t.left - 250, -1, t.top - 250);
+      box.max.set(t.right + 250, 350, t.bottom + 250);
+      return frustum.intersectsBox(box);
+    }
+    const visible = visibleTiles(view, distance, intersects);
     if (overview) overview.material.opacity = overviewOpacity(distance);
     const lift = view.tilt / 49;
     // Keep a finite separation between roof planes as their geometry
@@ -633,20 +679,61 @@ export function createScene(renderer, city, mobile, redraw) {
     landmarks.traverse((o) => {
       if (o.isMesh) o.material.opacity = relief * view.detail;
     });
-    for (const entry of cache.update(view, distance)) {
+    const wanted =
+      distance < 14500
+        ? nearby(view, distance).filter((t) => visible.includes(t))
+        : [];
+    const full = cache.update(view, distance, wanted);
+    // Keep an existing skyline while a tile refines. If the high detail
+    // request fails, fetch its small independent skyline instead.
+    const low = coarse.update(
+      view,
+      distance,
+      relief > 0
+        ? visible.filter((t) => coarse.has(t) || !cache.pending(t))
+        : [],
+      mobile ? 3 : 5,
+    );
+    for (const entry of low) {
+      const near = full.find((e) => e.bounds === entry.bounds);
+      const mask = blocksInView(
+        entry.bounds,
+        intersects,
+        view,
+        !!near,
+        entry.detail,
+        mobile,
+      );
+      entry.detail = mask.detail;
+      entry.show(mask.visible & ~mask.detail);
+      entry.mesh.material.uniforms.amount.value =
+        arrival.strength(entry, view.detail) * relief;
+    }
+    for (const entry of full) {
       if (entry.night !== night) {
         entry.land.paintGround();
         entry.night = night;
-        entry.mesh.material.uniforms.dusk.value = +night;
       }
       const amount = arrival.strength(entry, view.detail);
-      entry.land.material.opacity = amount;
-      entry.mesh.material.uniforms.amount.value = amount * relief;
-      entry.mesh.visible = amount > 0;
-      entry.mesh.material.uniforms.focus.value.set(view.x, view.z);
+      entry.land.material.opacity =
+        amount * (1 - T.MathUtils.smoothstep(distance, 12000, 14500));
+      // Swap mesh ownership atomically, never draw two roofs at once.
+      const base = low.find((tile) => tile.bounds === entry.bounds);
+      const mask =
+        base?.detail ??
+        blocksInView(entry.bounds, intersects, view, false, 0, mobile).visible;
+      entry.mesh.show(
+        relief > 0 ? mask : 0,
+        (base
+          ? Math.max(amount, arrival.strength(base, view.detail))
+          : amount) * relief,
+        night,
+      );
     }
   }
   function dispose() {
+    cancelAnimationFrame(frame);
+    coarse.dispose();
     arrival.dispose();
     cache.dispose();
     background.dispose();
@@ -679,6 +766,7 @@ export function createScene(renderer, city, mobile, redraw) {
   scene.add(ambient, sun);
   function lighting(dark) {
     night = dark;
+    dusk.value = +night;
     background.paintGround();
     base.paintGround();
     overview?.paintGround();
