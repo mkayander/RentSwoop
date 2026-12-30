@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.32.0](https://github.com/mkayander/RentSwoop/compare/v1.31.0...v1.32.0) (2026-12-30)
+
+
+### Features
+
+* **capacity:** derive hosted headroom from per-invocation evidence ([c65192f](https://github.com/mkayander/RentSwoop/commit/c65192ff7bf17a936fc594d20e49728567b8b73b))
+* **capacity:** derive hosted headroom from per-invocation evidence ([4d16c2f](https://github.com/mkayander/RentSwoop/commit/4d16c2f6a575da390425cc14de98cdd133b57191))
+* **catalog:** check two complete source captures before a shadow import ([#273](https://github.com/mkayander/RentSwoop/issues/273)) ([0d3c384](https://github.com/mkayander/RentSwoop/commit/0d3c3841158b588c05006dba5e7c497ae13f32bc))
+* **setup:** recover a lost Notion database creation response ([4230f3f](https://github.com/mkayander/RentSwoop/commit/4230f3f4579bdb1b30d009b5dbdba0930ab3f076))
+* **setup:** recover a lost Notion database creation response ([b1c407e](https://github.com/mkayander/RentSwoop/commit/b1c407edf3ffc4853474ea4ae33111671fa67317))
+
+
+### Bug Fixes
+
+* **atlas:** credit OpenStreetMap directly and publish derived data downloads ([#274](https://github.com/mkayander/RentSwoop/issues/274)) ([ea9477f](https://github.com/mkayander/RentSwoop/commit/ea9477fa3b3058529415132ac49077530dc660f6))
+* **connector:** preserve the browser origin on OAuth consent ([#267](https://github.com/mkayander/RentSwoop/issues/267)) ([0f17f1a](https://github.com/mkayander/RentSwoop/commit/0f17f1aea749f4226ec6473bfc5f425bdc59c2cf))
+* **setup:** hold scheduler changes on conflicting receipts and ownership ([2d2a453](https://github.com/mkayander/RentSwoop/commit/2d2a453c844557f2ff0421a3dfb9084d930f8803))
+* **setup:** hold scheduler changes on conflicting receipts and ownership ([92de6cd](https://github.com/mkayander/RentSwoop/commit/92de6cd3a4f90b93aad97cd0472f4ed7b8494fea))
+* **website:** guide preview corrections in the selected language ([fc0e8c4](https://github.com/mkayander/RentSwoop/commit/fc0e8c449bc8f2d6a86ef34b650a3218ad140f7b))
+* **website:** guide preview corrections in the selected language ([4136dbe](https://github.com/mkayander/RentSwoop/commit/4136dbed38ee253bed8457ba275ffe355670000e))
+
 ## [1.31.0](https://github.com/mkayander/RentSwoop/compare/v1.30.1...v1.31.0) (2026-12-30)
 
 
