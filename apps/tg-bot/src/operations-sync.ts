@@ -53,7 +53,7 @@ function readSource(e: Env, source: string, fields: string[]) {
     return rows;
   });
 }
-function request({
+export function request({
   properties: p,
   created_time,
 }: Pick<Page, "properties" | "created_time">): Work {
