@@ -12,6 +12,7 @@
     "release:preview": "node scripts/release.ts"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.5.0",
     "@rentswoop/housing": "workspace:*"
   },
   "devDependencies": {

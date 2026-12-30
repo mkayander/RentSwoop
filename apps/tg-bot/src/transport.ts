@@ -34,6 +34,7 @@ export type Env = {
   PROMISING_FLOOR?: string;
   PROMISING_CAP?: string;
   PROMISING_ZONE?: string;
+  JOURNAL_TRIAL?: string;
   JOURNAL_CHECKPOINTS?: "parts-v2";
   START: string;
 };

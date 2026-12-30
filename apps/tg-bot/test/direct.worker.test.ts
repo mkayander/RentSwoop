@@ -370,3 +370,57 @@ test("owner MCP calls leave only bounded labels and a broken audit cannot fail a
     send.mockRestore();
   }
 });
+test("trial only replays one exact Live event and is pinned to the original writer", async () => {
+  const primary = await setup(),
+    trial = await setup();
+  const config = { ...e, JOURNAL_TRIAL: primary.client + ":" + trial.client };
+  const invoke = (name: string, args = {}) =>
+    call(trial.cfg, "journal_" + name, args, (url, init) =>
+      direct(new Request(url, init), config),
+    );
+  const grant = { mode: "direct" as const, client: primary.client };
+  await provision(db, workspace, { ...grant, mode: "merge" }, Date.now());
+  expect(await invoke("status")).toMatchObject({ error: 401 });
+  await provision(db, workspace, grant, Date.now());
+  const status = await invoke("status");
+  expect(await invoke("read", { revision: 1 })).toMatchObject({
+    ...status,
+    rows: [row],
+  });
+  for (const rows of [
+    [row, row],
+    [mail],
+    [{ ...row, Detail: row.Detail + " " }],
+    [{ ...row, extra: true }],
+    [{ ...row, Basis: "Review" }],
+  ])
+    expect(await invoke("append", { revision: 1, rows })).toMatchObject({
+      error: 403,
+    });
+  expect(await invoke("append", { revision: 2, rows: [row] })).toMatchObject({
+    error: 409,
+  });
+  expect(await invoke("append", { revision: 1, rows: [row] })).toEqual({
+    ...status,
+    added: 0,
+  });
+  expect(await invoke("status")).toEqual(status);
+  await provision(
+    db,
+    workspace,
+    { ...grant, client: (await setup()).client },
+    Date.now(),
+  );
+  expect(await invoke("status")).toMatchObject({ error: 401 });
+  await expect(
+    commitOperations(
+      db,
+      workspace,
+      await backup({ workspace, rows: [row, mail], queue: [] }),
+      false,
+      1,
+      grant,
+    ),
+  ).rejects.toThrow(/NOT NULL/);
+  expect((await latest(db, workspace))?.revision).toBe(1);
+});

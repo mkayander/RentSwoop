@@ -20,6 +20,7 @@ export default defineConfig({
       {
         plugins: [
           cloudflareTest({
+            miniflare: { kvNamespaces: ["OAUTH_KV"] },
             wrangler: { configPath: "./apps/tg-bot/wrangler.json" },
           }),
         ],
