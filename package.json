@@ -25,6 +25,7 @@
     "decision-pilot:demo": "node apps/tg-bot/scripts/household-demo.ts",
     "decision-pilot": "node apps/tg-bot/scripts/decision-pilot.ts",
     "review:check": "node apps/tg-bot/scripts/review-check.ts",
+    "catalog:preflight": "cd apps/tg-bot && node scripts/catalog-preflight.ts",
     "assistant": "cd apps/tg-bot && node scripts/assistant.ts",
     "atlas": "cd apps/tg-bot && node scripts/atlas.ts",
     "sites": "node apps/tg-bot/scripts/sites.ts",
