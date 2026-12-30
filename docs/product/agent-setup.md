@@ -6,6 +6,12 @@ The pilot uses ChatGPT Work with a reviewed copy prompt. One homepage button cop
 
 Expand **Read the prompt** to review and download the versioned preview ZIP. The build pins the canonical HTTPS preview origin and prints the archive SHA-256 for integrity checking. This same-site checksum is not an independent publisher signature. Only one instruction file is included. No scripts, credentials or installer are packaged. Where workspace policy permits, review the ZIP, use Skills → Add → Upload and ask the agent to use rentswoop-setup for a preview. Do not overwrite an existing operator skill. Remove the preview skill from the host to revoke it. Review a new archive before any update. Actual account upload and invocation remain pilot checks.
 
+## Check optional automation during preview
+
+The setup prompt asks for three independent feature descriptions already available in the agent session. With automation selected, **Continue from my agent** accepts the v1 draft alone or wrapped in an object containing exactly `draft` and `capabilities`. The latter contains `gmail`, `clock` and `inventory`, each true, false or null. Inventory means support for listing all tasks including paused ones. It does not assert that a listing was performed. Unknown capabilities prompt manual alternatives. Existing jobs and inbox items remain unchanged.
+
+The browser discards the report on edits or language changes and omits it from downloads and outgoing prompts. Never substitute this advisory display for the private scheduler audit, permissions or original run receipts. The saved v1 file format is unchanged.
+
 ## Capability evidence
 
 | Capability                         | Documented support and limits                                                                                                                                                                                                                                              | Evidence in this change                                                                                                                                                                         |

@@ -296,7 +296,45 @@ try {
       },
     });
   });
+  const draft = { ...block, mode: "automated" };
+  const partial = { gmail: false, clock: true, inventory: null };
+  for (const invalid of [
+    { draft, capabilities: { ...partial, secret: "unexpected" } },
+    { draft, capabilities: { ...partial, gmail: "yes" } },
+    { draft: block, capabilities: partial },
+    { draft, capabilities: partial, token: "unexpected" },
+  ]) {
+    await paste(invalid);
+    assert.match(await label("#pasteError"), /Paste only/);
+  }
+  await paste({ draft, capabilities: partial });
+  assert.match(await label("#features"), /Gmail events — unavailable/);
+  assert.match(
+    await label("#features"),
+    /Timed reviews — agent reports support/,
+  );
+  assert.match(await label("#features"), /saved search/);
+  assert.match(await label("#features"), /paused rules/);
+  assert.deepEqual(
+    Object.keys(
+      JSON.parse(
+        (await page.$eval("#request", (el) => el.value)).split("\n").at(-1),
+      ),
+    ),
+    ["draft", "examples"],
+  );
+  await page.select("#language", "ru");
+  assert.match(await label("#features"), /по расписанию — неизвестно/);
+  await page.click("#transferLabel");
+  await paste({
+    draft,
+    capabilities: { gmail: true, clock: false, inventory: true },
+  });
+  assert.match(await label("#features"), /shortlist manually/);
+  assert.doesNotMatch(await label("#features"), /saved search/);
+  await page.click("#transferLabel");
   await paste(block);
+  assert.equal(await label("#features"), "");
   assert.equal(await label("#plan"), "Your plan");
   assert.equal(await page.$eval("#paste", (el) => el.value), "");
   assert.equal(await page.evaluate(() => window.copied), undefined);

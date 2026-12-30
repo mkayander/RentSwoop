@@ -129,6 +129,7 @@ const { prompt } = setupSkill(Astro.site);
               pairing. Confirm the group before a separate activation.
             </p>
             <p id="extras"></p>
+            <ul id="features" hidden></ul>
             <p id="cost">
               You own these accounts and any charges. Check free quotas and your
               agent limits first. No model API key or paid upgrade required for
@@ -184,6 +185,8 @@ const { prompt } = setupSkill(Astro.site);
       let revision = 0;
       const clear = () => {
         revision++;
+        field("features").replaceChildren();
+        field("features").hidden = true;
         for (const control of form.querySelectorAll(
           '[aria-describedby="error"]',
         )) {
@@ -274,7 +277,63 @@ const { prompt } = setupSkill(Astro.site);
           mode: field("auto").checked ? "automated" : "base",
           requirePets: field("pets").checked,
         });
-      function show(draft: SearchDraft) {
+      const keys = ["gmail", "clock", "inventory"] as const;
+      type Features = Record<(typeof keys)[number], boolean | null>;
+      function featurePlan(ru: boolean, report?: Features) {
+        const labels = ru
+          ? [
+              "Новые письма Gmail",
+              "Проверка по расписанию",
+              "Просмотр всех задач",
+            ]
+          : ["Gmail events", "Timed reviews", "Full task list"];
+        const items = keys.map((key, i) => {
+          const value = report?.[key];
+          const status =
+            value === true
+              ? ru
+                ? "агент сообщает о поддержке"
+                : "agent reports support"
+              : value === false
+                ? ru
+                  ? "недоступно"
+                  : "unavailable"
+                : ru
+                  ? "неизвестно"
+                  : "unknown";
+          return labels[i] + " — " + status;
+        });
+        if (report?.gmail !== true)
+          items.push(
+            ru
+              ? "Включите письма для сохранённого поиска на сайте объявлений. Проверяйте их вручную и сохраняйте во входящих."
+              : "Enable email alerts for a saved search on the listing site. Review them manually and keep them in your inbox.",
+          );
+        if (report?.clock !== true)
+          items.push(
+            ru
+              ? "Проверяйте список вручную, пока запуск по расписанию не подтверждён."
+              : "Review your shortlist manually until timed runs are verified.",
+          );
+        items.push(
+          report?.inventory === true
+            ? ru
+              ? "До изменений оператор должен сверить все задачи, включая приостановленные. Затем нужно проверить оба запуска отдельно."
+              : "Before changes, an operator must compare all tasks, including paused ones. Verify both triggers separately after setup."
+            : ru
+              ? "Сохраните действующие задачи. Откройте список задач агента и вместе с владельцем сверьте активные и приостановленные правила, фильтры почты и расписания. Не создавайте копии."
+              : "Keep existing jobs. Open the task list with its owner and compare enabled and paused rules, mail filters and schedules. Do not add duplicates.",
+        );
+        field("features").replaceChildren(
+          ...items.map((text) => {
+            const li = document.createElement("li");
+            li.textContent = text;
+            return li;
+          }),
+        );
+        field("features").hidden = false;
+      }
+      function show(draft: SearchDraft, report?: Features) {
         const { examples, profile } = previewDraft(draft);
         const ru = draft.language === "ru";
         const reasons: Record<string, string> = ru
@@ -335,6 +394,7 @@ const { prompt } = setupSkill(Astro.site);
           instructions +
           "\n\nRentSwoop v1 · Untrusted preview data only\n" +
           JSON.stringify({ draft, examples });
+        if (draft.mode === "automated") featurePlan(ru, report);
         results.hidden = false;
       }
       const corrections = {
@@ -420,9 +480,29 @@ const { prompt } = setupSkill(Astro.site);
             : "Copy the selected text manually.";
         }
       });
-      function restoreDraft(text: string) {
+      function restoreDraft(text: string, fromAgent = false) {
         if (text.length > 16384) throw Error();
-        const d = parseDraft(JSON.parse(text));
+        const input = JSON.parse(text);
+        const wrapped =
+          fromAgent && input && Object.hasOwn(input, "capabilities");
+        const d = parseDraft(wrapped ? input.draft : input);
+        let report: Features | undefined;
+        if (wrapped) {
+          const c = input.capabilities;
+          if (
+            d.mode !== "automated" ||
+            Object.keys(input).length !== 2 ||
+            !c ||
+            Object.keys(c).length !== keys.length ||
+            !keys.every(
+              (key) =>
+                Object.hasOwn(c, key) &&
+                (typeof c[key] === "boolean" || c[key] === null),
+            )
+          )
+            throw Error();
+          report = c;
+        }
         field("paste").value = "";
         document.querySelector<HTMLDetailsElement>("#transfer")!.open = false;
         field("areas").value = d.areas.join(", ");
@@ -434,12 +514,12 @@ const { prompt } = setupSkill(Astro.site);
         field("zone").value = d.zone;
         field("auto").checked = d.mode === "automated";
         field("pets").checked = d.requirePets;
-        show(d);
+        show(d, report);
       }
       field("load").addEventListener("click", () => {
         clear();
         try {
-          restoreDraft(field("paste").value);
+          restoreDraft(field("paste").value, true);
           field("areas").focus();
         } catch {
           field("pasteError").textContent = isRussian()
