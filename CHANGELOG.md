@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.34.0](https://github.com/mkayander/RentSwoop/compare/v1.33.0...v1.34.0) (2026-12-30)
+
+
+### Features
+
+* **catalog:** combine offline evidence and report outstanding handoff gates ([#285](https://github.com/mkayander/RentSwoop/issues/285)) ([e6c3b14](https://github.com/mkayander/RentSwoop/commit/e6c3b14b088abce4bdf1d5326e2008cf7f217e5c))
+* **setup:** run one approved action through a private agent host ([#282](https://github.com/mkayander/RentSwoop/issues/282)) ([b61def8](https://github.com/mkayander/RentSwoop/commit/b61def80ac40f127b954886b1a1039e3c8159f25))
+
+
+### Bug Fixes
+
+* **handoff:** reject stale rollback checkpoint writes after restart ([#283](https://github.com/mkayander/RentSwoop/issues/283)) ([a9cb41b](https://github.com/mkayander/RentSwoop/commit/a9cb41b3cb30669b62c9a791c715d1720f710da7))
+
 ## [1.33.0](https://github.com/mkayander/RentSwoop/compare/v1.32.0...v1.33.0) (2026-12-30)
 
 
