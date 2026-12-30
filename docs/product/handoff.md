@@ -106,3 +106,9 @@ This read-only consistency check cannot attest provider access, active schedulin
 | Approval                 | Pending.                                                                                                                                                                                                                                  | The operator controls the stop decision. Preserve the existing schedule and source until the final review.              |
 
 Keep receipts private. Re-read all gates before activation. Stop on any unaccounted arrival, unresolved delivery, stale writer, drift or loss of access. Observe at least one full scheduled cycle and an independent receipt for each enabled trigger before retiring any prior path.
+
+### Recheck the installed source
+
+Before importing, run `pnpm catalog:preflight --live` from the checkout. The command pins the Notion sources, reads all stages and the queue twice and compares the two captures in memory. It issues no writes. Keep the aggregate output private. A missing key requires independent identification even when another row shares its URL. Resolve invalid media or evidence separately. Never silently omit a rejected record.
+
+Exit 1 indicates an unavailable check. Exit 2 means hold for a changed or stale capture, invalid identity, unresolved evidence or pending work. Exit 0 confirms source consistency only. The destination, recovery, delivery claims, external actors, capacity and operator approval still require independent checks.
