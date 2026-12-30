@@ -189,9 +189,34 @@ try {
   ]);
   assert.equal(page.url(), origin + "/start/");
   await page.select("#language", "en");
+  const correction = async (id, message) => {
+    await page.click("#preview");
+    assert.equal(await page.evaluate(() => document.activeElement.id), id);
+    assert.equal(
+      await page.$eval('[aria-invalid="true"]', (el) =>
+        el.getAttribute("aria-describedby"),
+      ),
+      "error",
+    );
+    assert.match(await page.$eval("#error", (el) => el.textContent), message);
+    assert(await page.$eval("#results", (el) => el.hidden));
+  };
+  await correction("areas", /different areas/);
   await page.type("#areas", "Demo area");
+  await correction("budget", /whole euros/);
+  await page.select("#language", "ru");
+  await page.type("#budget", "1.5");
+  await correction("budget", /бюджет/);
+  await page.$eval("#budget", (el) => (el.value = ""));
   await page.type("#budget", "1250");
   await page.select("#language", "ru");
+  await page.type("#areas", ", DEMO AREA");
+  await correction("areas", /разных районов/);
+  await page.$eval("#areas", (el) => (el.value = "Demo area"));
+  await page.$eval("#zone", (el) => (el.value = "Fake/City"));
+  await correction("zone", /часовой пояс/);
+  await page.$eval("#zone", (el) => (el.value = "Europe/Madrid"));
+  assert.equal(await page.$eval("#budget", (el) => el.value), "1250");
   await page.click("#pets");
   await page.click('button[type="submit"]');
   await page.waitForSelector("#results:not([hidden])");
@@ -234,10 +259,10 @@ try {
   await page.type("#areas", ", Demo area");
   await page.click('button[type="submit"]');
   assert(await page.$eval("#results", (el) => el.hidden));
-  assert.match(await label("#error"), /районы не повторяются/);
+  assert.match(await label("#error"), /разных районов/);
   await page.select("#language", "en");
   await page.click('button[type="submit"]');
-  assert.match(await label("#error"), /Check distinct area names/);
+  assert.match(await label("#error"), /different areas/);
   stage = "Private agent draft transfer";
   await page.setViewport(mobile);
   await page.click("#transferLabel");

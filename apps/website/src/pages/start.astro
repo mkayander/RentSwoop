@@ -68,7 +68,7 @@ const { prompt } = setupSkill(Astro.site);
             <input
               id="areas"
               required
-              maxlength="1620"
+              maxlength="1638"
               placeholder="Old Town, Riverside"
             />
           </label>
@@ -184,6 +184,12 @@ const { prompt } = setupSkill(Astro.site);
       let revision = 0;
       const clear = () => {
         revision++;
+        for (const control of form.querySelectorAll(
+          '[aria-describedby="error"]',
+        )) {
+          control.removeAttribute("aria-invalid");
+          control.removeAttribute("aria-describedby");
+        }
         request.value = "";
         field("copyNote").textContent = "";
         field("pasteError").textContent = "";
@@ -331,15 +337,61 @@ const { prompt } = setupSkill(Astro.site);
           JSON.stringify({ draft, examples });
         results.hidden = false;
       }
+      const corrections = {
+        areas: [
+          "Enter 1–20 different areas separated by commas, up to 80 characters each. Use names without addresses or links.",
+          "Укажите от 1 до 20 разных районов через запятую, до 80 символов каждый. Не добавляйте адреса и ссылки.",
+        ],
+        budget: [
+          "Enter a monthly budget in whole euros from 1 to 1,000,000.",
+          "Укажите месячный бюджет от 1 до 1 000 000 евро целым числом.",
+        ],
+        office: [
+          "Enter 1–1440 whole minutes to the office or leave blank.",
+          "Укажите до офиса от 1 до 1440 минут целым числом или оставьте поле пустым.",
+        ],
+        beach: [
+          "Enter 1–1440 whole minutes to the beach or leave blank.",
+          "Укажите до пляжа от 1 до 1440 минут целым числом или оставьте поле пустым.",
+        ],
+        zone: [
+          "Enter a time zone such as Europe/Madrid or UTC.",
+          "Укажите часовой пояс, например Europe/Madrid или UTC.",
+        ],
+      };
+      function correct(id: keyof typeof corrections) {
+        const input = field(id);
+        error.textContent = corrections[id][isRussian() ? 1 : 0];
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", "error");
+        input.focus();
+      }
+      // Use the chosen preview language even if the browser UI differs.
+      form.noValidate = true;
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         clear();
+        for (const id of [
+          "areas",
+          "budget",
+          "office",
+          "beach",
+          "zone",
+        ] as const)
+          if (!field(id).validity.valid) return correct(id);
         try {
           show(current());
-        } catch {
+        } catch (reason) {
+          if (
+            reason instanceof RangeError ||
+            (reason instanceof Error && reason.message === "zone")
+          )
+            return correct("zone");
+          if (reason instanceof Error && reason.message === "areas")
+            return correct("areas");
           error.textContent = isRussian()
-            ? "Проверьте, что районы не повторяются, суммы и минуты заданы целыми числами, а часовой пояс указан в формате Europe/Madrid."
-            : "Check distinct area names, whole euros, minutes and a valid time zone such as Europe/Madrid.";
+            ? "Не удалось показать примеры. Проверьте настройки."
+            : "Unable to preview. Check your preferences.";
         }
       });
       field("save").addEventListener("click", () => {
