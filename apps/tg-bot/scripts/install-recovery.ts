@@ -13,8 +13,10 @@ export async function recoverDatabase(
   const request = state.databaseRequest;
   if (
     !request ||
+    typeof request.plan !== "string" ||
+    typeof request.attempt !== "string" ||
     !/^[a-f0-9]{64}$/.test(request.plan) ||
-    !/^[a-f0-9-]{36}$/.test(request.attempt) ||
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(request.attempt) ||
     request.profile !== hash([profile, state.sources]) ||
     state.target !==
       hash([profile.account, profile.bot, profile.installation]) ||

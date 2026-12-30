@@ -26,9 +26,9 @@ import { workspace, type Api } from "./install-workspace.ts";
 import { handoff, type SchedulerCheckpoint } from "./install-handoff.ts";
 import { schedulerStep } from "./install-scheduler.ts";
 import { provision } from "./install-cloud.ts";
-import { recoverDatabase } from "./install-recovery.ts";
 import { credentialStore } from "./credentials.ts";
 import { telegramClient } from "./telegram-setup.ts";
+import { recoverDatabase } from "./install-recovery.ts";
 import { wrangler } from "./wrangler.ts";
 
 const dir = ".rentswoop",
@@ -375,11 +375,11 @@ async function main() {
     },
   });
   if (
-    cmd !== "setup" ||
     (values["recover-db"] &&
       ((action !== "plan" && action !== "resume") ||
         values.demo ||
         values.activate)) ||
+    cmd !== "setup" ||
     (action !== "schedule" &&
       (values.role !== undefined || values.operation !== undefined)) ||
     (action === "schedule" &&
