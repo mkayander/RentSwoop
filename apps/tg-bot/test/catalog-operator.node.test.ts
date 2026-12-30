@@ -38,7 +38,9 @@ test("private operator previews one version, binds confirmation to scope and edi
       page: "a".repeat(32),
       listing: "demo:one",
     };
-    let version = 1,
+    let queueStamp = 7,
+      orphan = false,
+      version = 1,
       writes = 0;
     const transport = vi.fn<typeof fetch>(async (_, init) => {
       const { command } = JSON.parse(init?.body as string);
@@ -52,6 +54,20 @@ test("private operator previews one version, binds confirmation to scope and edi
           pageSize: 20,
           receipts: true,
         });
+      if (command.op === "queue")
+        return Response.json({
+          watermark: queueStamp,
+          after: null,
+          total: 1,
+          items: [
+            {
+              ...edit,
+              page: "b".repeat(32),
+              version,
+              fields: { Apartment: orphan ? "c".repeat(32) : edit.page },
+            },
+          ],
+        });
       if (command.op === "read")
         return Response.json({
           watermark: 7,
@@ -60,6 +76,7 @@ test("private operator previews one version, binds confirmation to scope and edi
           items: [
             {
               ...edit,
+              home: edit.page,
               version,
               fields: { "My rating": version === 1 ? 2 : 4 },
             },
@@ -70,7 +87,7 @@ test("private operator previews one version, binds confirmation to scope and edi
         writes++;
       }
       return Response.json({
-        receipt: { page: edit.page, version, replay: edit.replay },
+        receipt: { page: edit.page, version: 2, replay: edit.replay },
       });
     });
     const run = (mode: string, change = edit, confirmation?: string) =>
@@ -79,6 +96,20 @@ test("private operator previews one version, binds confirmation to scope and edi
         JSON.stringify({ edit: change, confirmation }),
         transport,
       );
+    const ready = () => operator(["readiness", path], "", transport);
+    expect(await ready()).toEqual({
+      mode: "readiness",
+      inventory: 1,
+      queue: 1,
+      operations: roles.operator,
+      projection: false,
+    });
+    queueStamp = 8;
+    await expect(ready()).rejects.toThrow("Catalog drift");
+    queueStamp = 7;
+    orphan = true;
+    await expect(ready()).rejects.toThrow("Unresolved references");
+    orphan = false;
     const plan = await run("preview");
     const key = plan.confirmation;
     expect(key).toMatch(/^[a-f0-9]{64}$/);
@@ -98,6 +129,14 @@ test("private operator previews one version, binds confirmation to scope and edi
       verified: true,
       version: 2,
     });
+    await expect(run("confirm")).rejects.toThrow("Preview required");
+    expect(await run("confirm", edit, key)).toMatchObject({
+      verified: true,
+      version: 2,
+    });
+    expect(writes).toBe(1);
+    version++;
+    await expect(run("confirm", edit, key)).rejects.toThrow("Reconcile newer");
     expect(writes).toBe(1);
     await expect(run("preview")).rejects.toThrow("Stale");
     expect(await operator(["inventory", path, out], "", transport)).toEqual({
