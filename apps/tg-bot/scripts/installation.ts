@@ -247,6 +247,7 @@ export type State = {
   pair?: { chat: string; owner: string; size: string; start: string };
   worker?: boolean;
   pending?: string;
+  sourceRequest?: { role: Role; profile: string; attempt: string };
   databaseRequest?: { plan: string; profile: string; attempt: string };
   verified?: string[];
 };

@@ -1,4 +1,5 @@
 import {
+  hash,
   diff,
   schemas,
   type Profile,
@@ -186,4 +187,122 @@ export async function workspace(
     } else
       step(role, "reuse", "Verified source identity and required properties.");
   }
+}
+
+// The operator supplies a database ID from independent creation evidence.
+// Never search by title, repeat a POST or silently bind a pre-existing table.
+export async function recoverSource(
+  p: Profile,
+  state: State,
+  database: string,
+  api: Api,
+  approval?: string,
+) {
+  const request = state.sourceRequest;
+  const role = request?.role;
+  const valid = (value: string) =>
+    typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+  if (
+    !request ||
+    typeof role !== "string" ||
+    !Object.hasOwn(schemas, role) ||
+    !p.rights ||
+    !p.parent ||
+    !valid(database) ||
+    [
+      p.inventory,
+      p.queue,
+      p.contacts,
+      p.parent,
+      p.journal,
+      ...Object.values(state.sources),
+    ].includes(database) ||
+    (role === "queue" && p.mode !== "automated") ||
+    (role === "contacts" && !p.monitor) ||
+    state.pending !== role ||
+    state.sources[role] ||
+    p[role] ||
+    state.db ||
+    state.worker ||
+    state.pair ||
+    state.databaseRequest ||
+    state.target !== hash([p.account, p.bot, p.installation]) ||
+    typeof request.attempt !== "string" ||
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(request.attempt) ||
+    request.profile !== hash([p, state.sources])
+  )
+    throw Error("No matching interrupted creation");
+  const db = await api<{
+    id: string;
+    in_trash: boolean;
+    parent: { type: string; page_id: string };
+    data_sources: { id: string }[];
+  }>("databases/" + database);
+  if (
+    db.id.replaceAll("-", "") !== database ||
+    db.in_trash !== false ||
+    db.parent.type !== "page_id" ||
+    db.parent.page_id.replaceAll("-", "") !== p.parent ||
+    !Array.isArray(db.data_sources) ||
+    db.data_sources.length !== 1
+  )
+    throw Error("Unexpected database");
+  const id = db.data_sources[0].id.replaceAll("-", "");
+  if (
+    !valid(id) ||
+    [
+      p.inventory,
+      p.queue,
+      p.contacts,
+      p.journal,
+      p.parent,
+      database,
+      ...Object.values(state.sources),
+    ].includes(id)
+  )
+    throw Error("Unexpected source");
+  const source = await api<
+    Source & {
+      in_trash: boolean;
+      parent: { type: string; database_id: string };
+    }
+  >("data_sources/" + id);
+  const desired: Record<string, string> = { ...schemas[role] };
+  if (role === "inventory" && p.mode === "automated")
+    desired.Notes = "rich_text";
+  const { add, conflicts } = diff(desired, source.properties);
+  if (
+    source.id.replaceAll("-", "") !== id ||
+    source.in_trash !== false ||
+    source.parent.type !== "database_id" ||
+    source.parent.database_id.replaceAll("-", "") !== database ||
+    Object.keys(add).length ||
+    conflicts.length ||
+    Object.keys(source.properties).length !== Object.keys(desired).length
+  )
+    throw Error("Unexpected source");
+  const digest = hash({
+    operation: "recover-source",
+    state,
+    database,
+    id,
+    desired,
+  });
+  if (approval === undefined)
+    return {
+      version: 1,
+      exit: 2,
+      next: "recover-source",
+      role,
+      approval: digest,
+      effect:
+        "Confirm the creation audit before binding the verified source locally.",
+    };
+  if (approval !== digest) throw Error("Approval changed");
+  const next = structuredClone(state);
+  next.sources[role] = id;
+  next.verified = [...new Set([...(next.verified ?? []), role])];
+  delete next.pending;
+  delete next.sourceRequest;
+  return { version: 1, exit: 2, next: "plan", checkpoint: next };
 }

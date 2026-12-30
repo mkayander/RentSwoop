@@ -1,3 +1,4 @@
+import { recoverSource, type Api } from "../scripts/install-workspace.ts";
 import { test, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import {
@@ -10,9 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
-import { example, hash } from "../scripts/installation.ts";
+import { example, hash, schemas } from "../scripts/installation.ts";
 import { recoverDatabase } from "../scripts/install-recovery.ts";
-import type { Api } from "../scripts/install-workspace.ts";
 
 const p = { ...example, mode: "base" as const, rights: true };
 const id = "01234567-aaaa-4444-8888-0123456789ab";
@@ -154,5 +154,89 @@ test("private resume CLI only checkpoints an approved readback and cannot replay
     expect(run("resume", "--approve", approval).exit).toBe(1);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an interrupted source create only binds the audited parent, role and original attempt", async () => {
+  const dbId = "a".repeat(32),
+    id = "b".repeat(32);
+  const db = {
+    id: dbId,
+    parent: { type: "page_id", page_id: p.parent },
+    in_trash: false,
+    data_sources: [{ id }],
+  };
+  const source = {
+    id,
+    parent: { type: "database_id", database_id: dbId },
+    in_trash: false,
+    properties: Object.fromEntries(
+      Object.entries(schemas.inventory).map(([field, type]) => [
+        field,
+        { type },
+      ]),
+    ),
+  };
+  const lost = {
+    target: state.target,
+    pending: "inventory",
+    sources: {},
+    sourceRequest: {
+      role: "inventory" as const,
+      profile: hash([p, {}]),
+      attempt: state.databaseRequest.attempt,
+    },
+  };
+  const api =
+    (database: unknown = db, row: unknown = source): Api =>
+    async <T>(path: string, method?: string) => {
+      expect(method).toBeUndefined();
+      if (path === "databases/" + dbId) return database as T;
+      expect(path).toBe("data_sources/" + id);
+      return row as T;
+    };
+  const { approval } = await recoverSource(p, lost, dbId, api());
+  expect(approval).toBeTruthy();
+  const result = await recoverSource(p, lost, dbId, api(), approval);
+  expect(result.checkpoint).toEqual({
+    target: state.target,
+    sources: { inventory: id },
+    verified: ["inventory"],
+  });
+  expect(lost.sources).toEqual({});
+  expect(
+    JSON.stringify(await recoverSource(p, lost, dbId, api())),
+  ).not.toContain(id);
+  for (const changed of [
+    result.checkpoint!,
+    { ...lost, worker: true },
+    { ...lost, target: "other" },
+    { ...lost, sourceRequest: undefined },
+    {
+      ...lost,
+      sourceRequest: {
+        ...lost.sourceRequest,
+        attempt: "01234567-aaaa-4444-8888-0123456789ab",
+      },
+    },
+  ]) {
+    await expect(
+      recoverSource(p, changed, dbId, api(), approval),
+    ).rejects.toThrow(/No matching|Approval changed/);
+  }
+  for (const changed of [
+    api({ ...db, in_trash: true }),
+    api({ ...db, parent: { type: "page_id", page_id: id } }),
+    api({ ...db, data_sources: [{ id }, { id }] }),
+    api(db, { ...source, in_trash: true }),
+    api(db, { ...source, parent: { type: "database_id", database_id: id } }),
+    api(db, { ...source, properties: {} }),
+    async () => {
+      throw Error("denied");
+    },
+  ]) {
+    await expect(
+      recoverSource(p, lost, dbId, changed, approval),
+    ).rejects.toThrow(/Unexpected|denied/);
   }
 });
