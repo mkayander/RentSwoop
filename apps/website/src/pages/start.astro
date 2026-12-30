@@ -28,12 +28,14 @@ import "../styles/home.css";
           <img src="/mark.svg" width="38" height="38" alt="" />
           RentSwoop
         </a>
-        <a href="/docs/setup/">Setup guide</a>
+        <a id="guide" href="/docs/setup/">
+          Setup guide
+        </a>
       </nav>
     </header>
     <main class="wrap">
-      <h1>Preview your search</h1>
-      <p>
+      <h1 id="heading">Preview your search</h1>
+      <p id="privacy">
         Fictional homes only. This page keeps your answers in your browser. Use
         neighbourhoods, never addresses or credentials.
       </p>
@@ -41,7 +43,7 @@ import "../styles/home.css";
       <section>
         <form autocomplete="off">
           <label>
-            Areas (comma separated)
+            <span id="areasLabel">Areas (comma separated)</span>
             <input
               id="areas"
               required
@@ -50,62 +52,63 @@ import "../styles/home.css";
             />
           </label>
           <label>
-            Monthly limit (€)
+            <span id="budgetLabel">Monthly limit (€)</span>
             <input id="budget" type="number" min="1" max="1000000" required />
           </label>
           <label>
-            Office minutes (blank for no limit)
+            <span id="officeLabel">Office minutes (blank for no limit)</span>
             <input id="office" type="number" min="1" max="1440" />
           </label>
           <label>
-            Beach minutes (blank for no limit)
+            <span id="beachLabel">Beach minutes (blank for no limit)</span>
             <input id="beach" type="number" min="1" max="1440" />
           </label>
           <label>
-            Card language
+            <span id="languageLabel">Preview and card language</span>
             <select id="language">
               <option value="en">English</option>
               <option value="ru">Русский</option>
             </select>
           </label>
           <label>
-            Time zone
+            <span id="zoneLabel">Time zone</span>
             <input id="zone" required placeholder="Europe/Madrid" />
           </label>
           <label>
-            <input id="pets" type="checkbox" /> Exclude pet bans
+            <input id="pets" type="checkbox" />
+            <span id="petsLabel">Exclude pet bans</span>
           </label>
           <label>
-            <input id="auto" type="checkbox" /> Plan daily search and email
-            intake
+            <input id="auto" type="checkbox" />
+            <span id="autoLabel">Plan daily search and email intake</span>
           </label>
-          <button class="button" type="submit">
+          <button class="button" id="preview" type="submit">
             Show my preview
           </button>
           <label>
-            Resume a private draft
+            <span id="restoreLabel">Resume a private draft</span>
             <input type="file" id="restore" accept=".json" />
           </label>
         </form>
         <div aria-live="polite">
           <p id="error"></p>
           <div id="results" hidden>
-            <h2>Fictional homes</h2>
+            <h2 id="homes">Fictional homes</h2>
             <p id="summary"></p>
-            <p>
+            <p id="facts">
               All three score 88/100, with parking included and no extra fees.
               Areas guide search only. Review other household needs separately.
             </p>
             <ol id="examples"></ol>
-            <h2>Your plan</h2>
-            <p>
+            <h2 id="plan">Your plan</h2>
+            <p id="consent">
               Preview ready. Alerts off. An operator with private installer
               access needs your consent for a Notion shortlist, Cloudflare
               Worker and D1, then Telegram bot creation, group membership and
               pairing. Confirm the group before a separate activation.
             </p>
             <p id="extras"></p>
-            <p>
+            <p id="cost">
               You own these accounts and any charges. Check free quotas and your
               agent limits first. No model API key or paid upgrade required for
               preview.
@@ -113,7 +116,7 @@ import "../styles/home.css";
             <button class="button" id="save" type="button">
               Save private draft
             </button>
-            <p>
+            <p id="warning">
               The file contains your preferences in plain text. Keep it private.
             </p>
           </div>
@@ -136,7 +139,56 @@ import "../styles/home.css";
         results.hidden = true;
         error.textContent = "";
       };
-      form.addEventListener("input", clear);
+      const russian = {
+        guide: "Инструкция по настройке",
+        heading: "Как будет работать поиск",
+        privacy:
+          "Здесь только вымышленные примеры. Ответы остаются в браузере. Укажите районы без точных адресов и данных для входа.",
+        areasLabel: "Районы через запятую",
+        budgetLabel: "Бюджет в месяц (€)",
+        officeLabel: "До офиса, мин (пусто — без ограничения)",
+        beachLabel: "До пляжа, мин (пусто — без ограничения)",
+        languageLabel: "Язык страницы и карточек",
+        zoneLabel: "Часовой пояс",
+        petsLabel: "Исключить жильё с запретом на животных",
+        autoLabel: "Запланировать ежедневный поиск и обработку писем",
+        preview: "Показать примеры",
+        restoreLabel: "Открыть файл с настройками",
+        homes: "Примеры квартир",
+        facts:
+          "У всех трёх квартир оценка 88 из 100. Парковка включена, доплат нет. Районы влияют только на поиск. Остальные пожелания проверьте отдельно.",
+        plan: "План подключения",
+        consent:
+          "Уведомления выключены. Для подключения нужен оператор с доступом к установщику. С вашего согласия он настроит список в Notion, Cloudflare Worker и D1. Затем нужно создать бота Telegram, добавить его в группу и подтвердить привязку. Уведомления включаются отдельно.",
+        cost: "Вы используете свои аккаунты и оплачиваете их расходы. Проверьте бесплатные квоты и лимиты агента. Для просмотра примеров платный тариф и ключ API модели не нужны.",
+        save: "Сохранить настройки",
+        warning:
+          "Файл содержит ваши настройки в открытом виде. Храните его в безопасном месте.",
+      };
+      const labels = Object.entries(russian).map(([id, ru]) => {
+        const element = field(id);
+        return { element, ru, en: element.textContent };
+      });
+      const isRussian = () => field("language").value === "ru";
+      function localize() {
+        const ru = isRussian();
+        document.documentElement.lang = ru ? "ru" : "en";
+        for (const label of labels)
+          label.element.textContent = ru ? label.ru : label.en;
+        document.title = field("heading").textContent + " · RentSwoop";
+        field("areas").placeholder = ru
+          ? "Старый город, Набережная"
+          : "Old Town, Riverside";
+      }
+      localize();
+      form.addEventListener("input", (event) => {
+        if (event.target !== field("language")) clear();
+      });
+      field("language").addEventListener("change", () => {
+        localize();
+        if (!results.hidden) form.requestSubmit();
+        else clear();
+      });
       const current = () =>
         parseDraft({
           version: 1,
@@ -179,22 +231,26 @@ import "../styles/home.css";
           draft.zone +
           " · €" +
           draft.budget +
-          " · Pending homes up to €" +
+          (ru ? " · Непроверенные варианты до €" : " · Pending homes up to €") +
           profile.policy.earlyBudget +
-          " · Pending beach limit " +
-          (profile.policy.earlyBeachMinutes ?? "off");
+          (ru ? " · До пляжа для непроверенных " : " · Pending beach limit ") +
+          (profile.policy.earlyBeachMinutes == null
+            ? ru
+              ? "без лимита"
+              : "off"
+            : profile.policy.earlyBeachMinutes + (ru ? " мин" : " min"));
         field("examples").replaceChildren(
           ...examples.map((e) => {
             const li = document.createElement("li");
             li.textContent =
               "€" +
               e.rent +
-              " · Office " +
+              (ru ? " · До офиса " : " · Office ") +
               e.office +
-              " min · Beach " +
+              (ru ? " мин · До пляжа " : " min · Beach ") +
               e.beach +
-              " min · Pets " +
-              e.pets +
+              (ru ? " мин · Животные " : " min · Pets ") +
+              (ru ? (e.pets === "Yes" ? "разрешены" : "запрещены") : e.pets) +
               " — " +
               reasons[e.result];
             return li;
@@ -202,8 +258,12 @@ import "../styles/home.css";
         );
         field("extras").textContent =
           draft.mode === "automated"
-            ? "Optional automation needs one Gmail new-mail trigger with read access, a timed reviewer and a private review queue with read and update access. Both triggers remain unverified. No polling."
-            : "Base setup uses your own shortlist. No mail or scheduler access.";
+            ? ru
+              ? "Потребуется доступ к чтению новых писем Gmail, проверка по расписанию и доступ к чтению и обновлению закрытой очереди. Оба запуска ещё нужно проверить. Периодического опроса почты нет."
+              : "Optional automation needs one Gmail new-mail trigger with read access, a timed reviewer and a private review queue with read and update access. Both triggers remain unverified. No polling."
+            : ru
+              ? "В базовом режиме используется ваш список. Доступ к почте и планировщику не нужен."
+              : "Base setup uses your own shortlist. No mail or scheduler access.";
         results.hidden = false;
       }
       form.addEventListener("submit", (event) => {
@@ -212,8 +272,9 @@ import "../styles/home.css";
         try {
           show(current());
         } catch {
-          error.textContent =
-            "Check distinct area names, whole euros, minutes and a valid time zone such as Europe/Madrid.";
+          error.textContent = isRussian()
+            ? "Проверьте, что районы не повторяются, суммы и минуты заданы целыми числами, а часовой пояс указан в формате Europe/Madrid."
+            : "Check distinct area names, whole euros, minutes and a valid time zone such as Europe/Madrid.";
         }
       });
       field("save").addEventListener("click", () => {
@@ -237,13 +298,15 @@ import "../styles/home.css";
           field("office").value = String(d.officeMinutes ?? "");
           field("beach").value = String(d.beachMinutes ?? "");
           field("language").value = d.language;
+          localize();
           field("zone").value = d.zone;
           field("auto").checked = d.mode === "automated";
           field("pets").checked = d.requirePets;
           show(d);
         } catch {
-          error.textContent =
-            "Invalid draft. Select a RentSwoop v1 preferences file.";
+          error.textContent = isRussian()
+            ? "Не удалось открыть файл. Выберите файл настроек RentSwoop v1."
+            : "Invalid draft. Select a RentSwoop v1 preferences file.";
         }
         field("restore").value = "";
       });
