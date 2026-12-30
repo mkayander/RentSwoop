@@ -14,3 +14,17 @@ coverage/
 apps/website/lighthouse-reports/
 .rentswoop/
 apps/website/dist-private/
+
+# Local databases and operator exports
+*.sqlite*
+*.db
+*.db-*
+*.pem
+*.key
+*.har
+*.eml
+*.mbox
+*.tfstate*
+/private/
+/backups/
+/exports/

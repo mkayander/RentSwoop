@@ -1,5 +1,7 @@
 # RentSwoop
 
+See [security guidance](SECURITY.md) before sharing reports and [third-party notices](THIRD_PARTY_NOTICES.md) before redistributing assets.
+
 Turn a Notion rental shortlist into photo alerts in a private Telegram group. Rate a listing from Telegram and see the rating on the original Notion page.
 Use [private Atlas](docs/product/atlas.md#private-atlas-on-cloudflare) in a browser or with /atlas in a paired private chat. Explore personal travel areas, compare approved photos and [save local decision history](docs/product/atlas-history.md).
 Explore metro lines, compare road routes and find the nearest [listed gym and bathing beach](docs/product/sites.md). [Automatic catalog enrichment](docs/product/enrichment.md) can locate homes, estimate driving times and fill documented monthly charges.
@@ -23,7 +25,7 @@ RentSwoop expects **existing Notion records**. You supply listings, scores, trav
 
 ## Try it locally
 
-Running the bot or tests requires access to the private source repository. Use an authorized Linux checkout or Ubuntu on WSL 2. In WSL, keep the checkout under `~/projects` and run every command there. Use Node 26.15.1 and pnpm 12.30.1, pinned in [.nvmrc](.nvmrc) and [package.json](package.json).
+Running the bot or tests requires a local checkout of the source repository. Use a Linux checkout or Ubuntu on WSL 2. In WSL, keep the checkout under `~/projects` and run every command there. Use Node 26.15.1 and pnpm 12.30.1, pinned in [.nvmrc](.nvmrc) and [package.json](package.json).
 
 ```bash
 pnpm install --frozen-lockfile

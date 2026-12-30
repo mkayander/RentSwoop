@@ -33,7 +33,7 @@ pnpm release:preview
 
 Check the target name, D1 binding and Notion source in the preview. The release script downloads the Worker from the successful main run, verifies its SHA-256 digest and runs Wrangler without rebundling. For an intentional release run `pnpm release:live`. That command repeats the checks and publishes the Worker. It does not migrate D1, rotate credentials or re-pair Telegram.
 
-CI runs on pull requests, pushes to main and manual dispatch. Linux coverage is retained for seven days and main bundles for 30 days. Dispatch CI on main again if the bundle expires. Review template changes before carrying new settings into your ignored live config. For older deployments, keep the existing rating column name in `vars.RATING_PROPERTY` and add a full `vars.SEARCH_POLICY` before updating. Legacy owner secrets remain supported.
+CI runs on pull requests, pushes to main and manual dispatch. On successful main checks, Linux coverage is retained for seven days and main bundles for 30 days. Dispatch CI on main again if the bundle expires. Review template changes before carrying new settings into your ignored live config. For older deployments, keep the existing rating column name in `vars.RATING_PROPERTY` and add a full `vars.SEARCH_POLICY` before updating. Legacy owner secrets remain supported.
 
 ## Upgrade the Telegram command menu
 

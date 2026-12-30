@@ -8,7 +8,7 @@ Choose **Copy setup prompt** on the homepage. Review the text and paste it into 
 
 ## Guided quickstart
 
-Use an authorized clone of `mkayander/RentSwoop` on Linux or Ubuntu WSL. Check out the chosen release tag, select the Node version from `.nvmrc` and install the pnpm version pinned in `package.json`.
+Use a clone of `mkayander/RentSwoop` on Linux or Ubuntu WSL. Check out the chosen release tag, select the Node version from `.nvmrc` and install the pnpm version pinned in `package.json`.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -120,7 +120,7 @@ For future distribution without source access, propose a versioned bundle contai
 
 ## Legacy Bash setup
 
-Use this alternative for a first deployment only. Skip it after guided setup. Running the bot requires access to the private source repository. You can read the [schema](notion.md) without signing in. The website demo uses fictional listings in your browser and sends no messages.
+Use this alternative for a first deployment only. Skip it after guided setup. Running the bot requires a local checkout of the source repository. You can read the [schema](notion.md) without signing in. The website demo uses fictional listings in your browser and sends no messages.
 
 This guide creates a live deployment. For an existing installation, use [operations](operations.md).
 

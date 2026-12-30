@@ -82,7 +82,7 @@ for (const href of ["/docs/notion/", "/docs/", "/docs/operations/"]) {
   assert(setup.includes(`href="${href}"`), "Missing setup link " + href);
 }
 for (const html of [guide, setup]) {
-  assert.match(html, /private source repository/);
+  assert.match(html, /local checkout of the source repository/);
   assert(
     !html.includes('href="https://github.com/'),
     "Public setup must work without GitHub access",
