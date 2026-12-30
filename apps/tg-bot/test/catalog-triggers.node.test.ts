@@ -238,6 +238,8 @@ test("denial, loss, throttle, conflict and exhausted budget do not mutate or ret
   const check = (budget = 3) =>
     confirmTrigger(access, run, edit, budget, transport);
   expect(await check(2)).toBeNull();
+  const shadow = { ...access, shadowOnly: true };
+  expect(await confirmTrigger(shadow, run, edit, 3, transport)).toBeNull();
   expect(transport).not.toHaveBeenCalled();
   for (const status of [401, 403, 409, 429]) {
     transport.mockResolvedValueOnce(new Response(null, { status }));

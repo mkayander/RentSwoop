@@ -91,10 +91,12 @@ export async function confirmTrigger(
   transport: typeof fetch,
 ): Promise<Proof | null> {
   try {
-    const { role, origin, target, token } = structuredClone(access);
+    const config = structuredClone(access);
+    const { role, origin, target, token } = config;
     const edit = structuredClone(input);
     run = structuredClone(run);
     if (
+      ("shadowOnly" in config && config.shadowOnly !== false) ||
       !Object.hasOwn(owners, role) ||
       !id(run.id) ||
       (run.source !== "original" && run.source !== "simulated") ||
@@ -113,7 +115,7 @@ export async function confirmTrigger(
       typeof transport !== "function"
     )
       return null;
-    const client = remoteCatalog({ role, origin, target, token }, 3, transport);
+    const client = remoteCatalog(config, 3, transport);
     const { current } = await client.confirm(edit);
     if (!matches(edit, current)) return null;
     return {
