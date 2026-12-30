@@ -588,7 +588,9 @@ test("unfiltered shadow plan requires both schemas and complete pagination, neve
     NOTION_SOURCE: "inventory",
     VERIFICATION_SOURCE: "queue",
   };
-  let broken = false,
+  let truncated = false,
+    duplicate = false,
+    broken = false,
     revoked = false;
   const fake = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
     async (url: string, init: RequestInit) => {
@@ -607,7 +609,12 @@ test("unfiltered shadow plan requires both schemas and complete pagination, neve
                     State: "select",
                     Result: "rich_text",
                   }
-                : { ...scanProperties, Rating: "number" },
+                : {
+                    ...scanProperties,
+                    Rating: "number",
+                    "Location evidence": "rich_text",
+                    "Rental evidence": "rich_text",
+                  },
             ).map(([k, type]) => [k, { type }]),
           ),
         });
@@ -624,6 +631,7 @@ test("unfiltered shadow plan requires both schemas and complete pagination, neve
         });
       return Response.json({
         results: [
+          ...(duplicate && queue ? [review, review] : []),
           queue
             ? review
             : {
@@ -633,10 +641,13 @@ test("unfiltered shadow plan requires both schemas and complete pagination, neve
                     Object.keys(scanProperties).map((k) => [k, {}]),
                   ),
                   ...flat.properties,
+                  "Location evidence": text("area"),
+                  "Rental evidence": text("terms"),
                   Stage: { select: { name: "History" } },
                 },
               },
         ],
+        request_status: { type: truncated ? "incomplete" : "complete" },
         has_more: false,
         next_cursor: null,
       });
@@ -647,6 +658,19 @@ test("unfiltered shadow plan requires both schemas and complete pagination, neve
   expect(snapshot.inventory[0].properties.Stage.select?.name).toBe("History");
   expect(snapshot.reviews).toHaveLength(1);
   expect(fake).toHaveBeenCalledTimes(6);
+  expect(
+    fake.mock.calls.some(
+      ([url]) =>
+        url.includes("Location%20evidence") &&
+        url.includes("Rental%20evidence"),
+    ),
+  ).toBe(true);
+  truncated = true;
+  await expect(sourceSnapshot(e)).rejects.toThrow("Incomplete source");
+  truncated = false;
+  duplicate = true;
+  await expect(sourceSnapshot(e)).rejects.toThrow("Incomplete source");
+  duplicate = false;
   broken = true;
   await expect(sourceSnapshot(e)).rejects.toThrow("Incomplete source");
   revoked = true;
@@ -797,6 +821,22 @@ test("shadow comparison rejects stale inputs, malformed reviews and unsafe chang
   const check = (s: ReturnType<typeof snapshot>) =>
     compare(hold, s, defaultPolicy, started, 0, new Set(["idealista:123"]));
   expect(check(hold)).toBe("equal");
+  for (const change of [
+    { Notes: text("updated") },
+    { Rating: { number: 2 } },
+    { "Location evidence": text("revised") },
+  ]) {
+    const changed = structuredClone(hold);
+    Object.assign(changed.inventory[0].properties, change);
+    expect(check(changed)).toBe("mismatch");
+  }
+  const reordered = structuredClone(hold);
+  Object.assign(reordered.inventory[0], {
+    properties: Object.fromEntries(
+      Object.entries(inventory[0].properties).reverse(),
+    ),
+  });
+  expect(check(reordered)).toBe("equal");
   expect(check({ ...hold, started: 0 })).toBe("stale");
   expect(check(snapshot("RS2:{"))).toBe("invalid");
   expect(check(snapshot("Updated notes"))).toBe("mismatch");

@@ -34,6 +34,156 @@ function standalone(path: string) {
   for (const suffix of ["-wal", "-shm", "-journal"])
     requireValid(!existsSync(path + suffix));
 }
+function projection(
+  total: number,
+  latest: number,
+  cap: number,
+  daily: number | null,
+  increase: number | null,
+  accountRemaining: number | null,
+) {
+  const horizon = (left: number, rate: number | null) =>
+    left <= 0 ? 0 : rate && rate > 0 ? left / rate : null;
+  const storageDays = horizon(free - total, daily),
+    payloadDays = horizon(cap - latest, increase);
+  const accountDays =
+    accountRemaining === null ? null : horizon(accountRemaining, daily);
+  const earliestKnownDays =
+    [storageDays, payloadDays, accountDays]
+      .filter((x) => x !== null)
+      .sort((a, b) => a - b)[0] ?? null;
+  return {
+    total,
+    remaining: free - total,
+    daily,
+    increase,
+    storageDays,
+    payloadDays,
+    accountRemaining,
+    accountDays,
+    earliestKnownDays,
+    warning:
+      latest >= cap * 0.8 ||
+      total >= free * 0.8 ||
+      (accountRemaining !== null && accountRemaining <= 1000000000) ||
+      (earliestKnownDays !== null && earliestKnownDays <= 30),
+    oversized: latest >= cap,
+  };
+}
+
+// Read only sizes and durations. Keep the SQL independent of any operator input.
+export const usageQuery = `WITH recent AS (
+ SELECT revision,created,length(CAST(payload AS BLOB)) AS stored,
+ json_extract(payload,'$.version') AS version,
+ coalesce(json_extract(payload,'$.bytes'),length(CAST(payload AS BLOB))) AS size
+ FROM rental_backups WHERE workspace=(SELECT min(workspace) FROM rental_backups)
+ ORDER BY revision DESC LIMIT 128
+), series AS (
+ SELECT *,lag(created) OVER (ORDER BY revision) AS prior FROM recent
+)
+SELECT (SELECT min(workspace) FROM rental_backups)=(SELECT max(workspace) FROM rental_backups) AS singleWorkspace,
+ count(*) AS samples,max(revision)-min(revision)+1 AS span,
+ max(created)-min(created) AS duration,sum(CASE WHEN created<prior THEN 1 ELSE 0 END) AS backwards,
+ sum(CASE WHEN version=2 THEN 1 ELSE 0 END) AS segmented,
+ sum(CASE WHEN version IN (1,2) THEN 0 ELSE 1 END) AS invalid,
+ sum(stored)-(SELECT stored FROM recent ORDER BY revision LIMIT 1) AS growth,
+ (SELECT size FROM recent ORDER BY revision LIMIT 1) AS initial,
+ (SELECT size FROM recent ORDER BY revision DESC LIMIT 1) AS latest,
+ (SELECT version FROM recent ORDER BY revision DESC LIMIT 1) AS format
+ FROM series`;
+
+type DatabaseSize = { uuid: string; file_size: number };
+export function hostedUsage(
+  stats: Record<string, number>,
+  total: number,
+  binding: string,
+  databases: DatabaseSize[],
+) {
+  const {
+    singleWorkspace,
+    samples,
+    span,
+    duration,
+    backwards,
+    segmented,
+    invalid,
+    growth,
+    initial,
+    latest,
+    format,
+  } = stats;
+  const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
+  requireValid(
+    singleWorkspace === 1 &&
+      invalid === 0 &&
+      [samples, span, total, initial, latest].every(positive) &&
+      samples <= 128 &&
+      [duration, backwards, segmented, growth].every(
+        (x) => Number.isSafeInteger(x) && x >= 0,
+      ) &&
+      (format === 1 || format === 2),
+  );
+  const days = duration / day;
+  const continuous = days > 0 && backwards === 0 && span === samples;
+  const accountKnown =
+    !!binding &&
+    databases.length < 3000 &&
+    databases.some((d) => d.uuid === binding && d.file_size === total) &&
+    new Set(databases.map((d) => d.uuid)).size === databases.length &&
+    databases.every(
+      (d) => !!d.uuid && Number.isSafeInteger(d.file_size) && d.file_size >= 0,
+    );
+  const remaining = accountKnown
+    ? 5000000000 - databases.reduce((n, d) => n + d.file_size, 0)
+    : null;
+  return {
+    samples,
+    days,
+    latest,
+    perDay: continuous ? (samples - 1) / days : null,
+    backupIndexes: null,
+    ...projection(
+      total,
+      latest,
+      format === 2 ? maxBytes : 1750000,
+      continuous && !segmented ? growth / days : null,
+      continuous ? (latest - initial) / days : null,
+      remaining,
+    ),
+  };
+}
+
+async function liveInventory() {
+  const { wrangler } = await import("./wrangler.ts");
+  const { readFileSync } = await import("node:fs");
+  const config = JSON.parse(readFileSync("wrangler.live.json", "utf8"));
+  const binding = config.d1_databases.find(
+    (v: { binding: string }) => v.binding === "DB",
+  ).database_id;
+  const [result] = JSON.parse(
+    wrangler(
+      ["d1", "execute", "DB", "--remote", "--command", usageQuery, "--json"],
+      undefined,
+      30000,
+    ),
+  );
+  requireValid(result.success === true && result.results.length === 1);
+  let databases: DatabaseSize[] = [];
+  try {
+    databases = JSON.parse(
+      wrangler(["d1", "list", "--json"], undefined, 30000),
+    );
+  } catch {
+    // Missing account access leaves account headroom unknown.
+  }
+  return hostedUsage(
+    result.results[0],
+    result.meta.size_after,
+    binding,
+    databases,
+  );
+}
+
 function inspect(db: DatabaseSync) {
   const pages = db
     .prepare(
@@ -77,17 +227,8 @@ function inspect(db: DatabaseSync) {
     ? (stored - Number(first.stored) + partsBytes) / days
     : null;
   const increase = continuous ? (latest - Number(first.size)) / days : null;
-  const horizon = (left: number, rate: number | null) =>
-    left <= 0 ? 0 : rate && rate > 0 ? left / rate : null;
-  const storageDays = horizon(free - total, daily),
-    payloadDays = horizon(cap - latest, increase);
-  const earliestKnownDays =
-    [storageDays, payloadDays]
-      .filter((x) => x !== null)
-      .sort((a, b) => a - b)[0] ?? null;
   return {
-    total,
-    remaining: free - total,
+    ...projection(total, latest, cap, daily, increase, null),
     backupBytes: bytes(/^rental_backups$/),
     backupIndexes: Number(
       pages.find((p) => p.owner === "rental_backups")?.indexes,
@@ -113,17 +254,6 @@ function inspect(db: DatabaseSync) {
     latest,
     count: snapshots.length,
     perDay: continuous ? (snapshots.length - 1) / days : null,
-    daily,
-    increase,
-    storageDays,
-    payloadDays,
-    earliestKnownDays,
-    accountRemaining: null,
-    warning:
-      latest >= cap * 0.8 ||
-      total >= free * 0.8 ||
-      (earliestKnownDays !== null && earliestKnownDays <= 30),
-    oversized: latest >= cap,
   };
 }
 async function verify(db: DatabaseSync, previous = 0) {
@@ -280,7 +410,9 @@ if (import.meta.main) {
     process.umask(0o077);
     const [mode, path, target, count, ...extra] = process.argv.slice(2);
     requireValid(path && !extra.length);
-    if (mode === "inventory" && !target && !count)
+    if (mode === "inventory" && path === "--live" && !target && !count)
+      console.log(JSON.stringify(await liveInventory()));
+    else if (mode === "inventory" && !target && !count)
       console.log(JSON.stringify(await checkpoints(path)));
     else if (mode === "portable" && target && !count) {
       const { readFileSync, writeFileSync } = await import("node:fs");

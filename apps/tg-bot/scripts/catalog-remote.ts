@@ -10,7 +10,13 @@ import {
   type Receipt,
 } from "../lib/catalog-api.ts";
 
-type Access = { origin: string; target: Target; token: string; role: Role };
+type Access = {
+  shadowOnly?: boolean;
+  origin: string;
+  target: Target;
+  token: string;
+  role: Role;
+};
 // A stopped run never takes ownership of pending work. Its caller retains the
 // original replay key and input until both stores have confirmed the outcome.
 export function remoteCatalog(
@@ -18,9 +24,12 @@ export function remoteCatalog(
   requests: number,
   transport = fetch,
 ) {
-  const { origin, target, token, role } = structuredClone(access);
+  const { origin, target, token, role, shadowOnly } = structuredClone(access);
   const url = new URL(origin);
   if (
+    (shadowOnly !== undefined &&
+      (typeof shadowOnly !== "boolean" ||
+        (shadowOnly && role !== "analysis" && role !== "housing"))) ||
     url.protocol !== "https:" ||
     url.origin !== origin ||
     !/^rsc1_[a-f0-9]{64}$/.test(token) ||
@@ -36,6 +45,7 @@ export function remoteCatalog(
     const response = await transport(origin + catalogPath, {
       method: "POST",
       headers: {
+        ...(shadowOnly ? { "x-catalog-mode": "shadow" } : {}),
         authorization: "Bearer " + token,
         "content-type": "application/json",
       },

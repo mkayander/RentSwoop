@@ -1,4 +1,4 @@
-import { collect } from "../src/evidence.ts";
+import { collect, discoverQueue } from "../src/evidence.ts";
 import { notion } from "../src/transport.ts";
 import { validateNotionSchema, scanProperties } from "../src/notion-schema.ts";
 import {
@@ -34,11 +34,12 @@ export type Snapshot = {
   started: number;
 };
 export async function sourceSnapshot(
-  e: { NOTION: string; NOTION_SOURCE: string; VERIFICATION_SOURCE: string },
+  e: { NOTION: string; NOTION_SOURCE: string; VERIFICATION_SOURCE?: string },
   rating = "Rating",
 ): Promise<Snapshot> {
   const started = Date.now();
-  if (compact(e.NOTION_SOURCE) === compact(e.VERIFICATION_SOURCE))
+  const queueSource = e.VERIFICATION_SOURCE ?? (await discoverQueue(e));
+  if (compact(e.NOTION_SOURCE) === compact(queueSource))
     throw Error("Ambiguous source");
   async function load(source: string, queue: boolean) {
     if (!/^[a-zA-Z0-9-]+$/.test(source)) throw Error("Invalid source");
@@ -57,15 +58,19 @@ export async function sourceSnapshot(
           rating,
           "Notes",
           "Housing facts",
+          "Location evidence",
+          "Rental evidence",
           ...(properties.Checked?.type === "date" ? ["Checked"] : []),
           ...(properties.Built?.type === "number" ? ["Built"] : []),
         ].filter((k) => Object.hasOwn(properties, k));
     const all: SourcePage[] = [];
     let cursor: string | undefined;
     const seen = new Set<string>();
+    const pages = new Set<string>();
     for (let i = 0; i < 20; i++) {
       const response: {
         results: SourcePage[];
+        request_status?: { type: string };
         has_more: boolean;
         next_cursor: string | null;
       } = await notion(
@@ -77,9 +82,15 @@ export async function sourceSnapshot(
             .join("&"),
         { page_size: 100, start_cursor: cursor },
       );
-      if (!Array.isArray(response.results) || response.results.length > 100)
+      if (
+        response.request_status?.type === "incomplete" ||
+        !Array.isArray(response.results) ||
+        response.results.length > 100
+      )
         break;
       for (const x of response.results) {
+        if (!x.id || pages.has(compact(x.id))) throw Error("Incomplete source");
+        pages.add(compact(x.id));
         if (!fields.every((k) => Object.hasOwn(x.properties, k)))
           throw Error("Incomplete row");
         all.push({
@@ -110,7 +121,7 @@ export async function sourceSnapshot(
   return {
     started,
     inventory: await load(e.NOTION_SOURCE, false),
-    reviews: await load(e.VERIFICATION_SOURCE, true),
+    reviews: await load(queueSource, true),
   };
 }
 const expired = (snap: Snapshot, now: number) =>
@@ -431,6 +442,15 @@ export function compareReport(
         promisingKeys: provisional.length,
       },
       decisions: {
+        // A rank tie must never hide a lost note, changed vote or evidence.
+        protectedFields: rows.map((r) => [
+          r.id,
+          r.created_time,
+          r.url,
+          Object.entries(r.properties).sort(([a], [b]) =>
+            a.localeCompare(b, "en"),
+          ),
+        ]),
         membership: rows.map((r) => [
           compact(r.id),
           keyOf(r),
@@ -443,6 +463,11 @@ export function compareReport(
         evidence: requests.map((r) => [
           r.id,
           r.created_time,
+          r.archived ?? false,
+          r.in_trash ?? false,
+          r.properties.Batch,
+          r.properties.Apartment,
+          r.properties["Listing ID"],
           r.properties.Request,
           r.properties.State,
           r.properties.Result,

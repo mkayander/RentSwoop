@@ -1,3 +1,4 @@
+import { journalQueue } from "./catalog-read.ts";
 import { provision, type Access } from "./direct.ts";
 import { type Apartment } from "@rentswoop/housing";
 import { ordered, requireValid, type Entry } from "../lib/journal.ts";
@@ -28,7 +29,12 @@ type Page = Apartment & {
   created_time: string;
   parent: { data_source_id: string };
 };
-function readSource(e: Env, source: string, fields: string[]) {
+function readSource(
+  e: Env,
+  source: string,
+  fields: string[],
+  query: object = {},
+) {
   const path =
     "data_sources/" +
     source +
@@ -37,7 +43,7 @@ function readSource(e: Env, source: string, fields: string[]) {
   return readPages<Page>(
     e,
     path,
-    {},
+    query,
     Error("Incomplete operational snapshot"),
     source,
   ).then((rows) => {
@@ -123,17 +129,23 @@ export async function syncOperations(e: Env, now: number) {
     meta.properties[receipt]?.type !== "rich_text"
   )
     return;
-  const pages = await readSource(e, source, [
-    "Request",
-    "Batch",
-    "Apartment",
-    "Listing ID",
-    "State",
-    "Attempts",
-    "Result",
-    marker,
-    receipt,
-  ]);
+  // Under D1 authority the anchor still owns configuration and receipts.
+  // Read only those fields without enumerating the old queue.
+  const pages = e.catalog
+    ? await readSource(e, source, [marker, receipt], {
+        filter: { property: marker, rich_text: { is_not_empty: true } },
+      })
+    : await readSource(e, source, [
+        "Request",
+        "Batch",
+        "Apartment",
+        "Listing ID",
+        "State",
+        "Attempts",
+        "Result",
+        marker,
+        receipt,
+      ]);
   const config = pages.filter((p) => plain(p.properties[marker].rich_text));
   if (!config.length) return provision(e.DB, workspace, null, now);
   requireValid(config.length === 1);
@@ -170,7 +182,7 @@ export async function syncOperations(e: Env, now: number) {
   let stage = "queue";
   try {
     const queue = e.catalog
-      ? (await e.catalog.read()).records.map(request)
+      ? (await journalQueue(e.catalog, Date.now())).map(request)
       : pages.map(request);
     const claims = await parity(e.DB, queue);
     stage = "journal";

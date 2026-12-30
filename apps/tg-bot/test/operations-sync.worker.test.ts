@@ -29,7 +29,8 @@ test("opt in, verify every cursor and D1 request, acknowledge after commit and s
     )
     .bind(page)
     .run();
-  let reads = 0;
+  let reads = 0,
+    selected = false;
   let enabled = false,
     receipt = "",
     truncated = false,
@@ -80,7 +81,15 @@ test("opt in, verify every cursor and D1 request, acknowledge after commit and s
         properties: { "D1 receipt": rich(receipt) },
       });
     }
-    if (url.includes(queue + "/query?"))
+    if (url.includes(queue + "/query?")) {
+      if (selected) {
+        if (
+          !body.filter?.rich_text?.is_not_empty ||
+          body.filter.property !== "RentSwoop D1" ||
+          url.includes("Request")
+        )
+          throw Error("Unexpected Notion catalog read");
+      }
       return Response.json({
         results: [
           {
@@ -92,6 +101,7 @@ test("opt in, verify every cursor and D1 request, acknowledge after commit and s
         ],
         has_more: false,
       });
+    }
     reads++;
     expect(url).toContain(source + "/query?");
     if (!body.start_cursor)
@@ -156,5 +166,58 @@ test("opt in, verify every cursor and D1 request, acknowledge after commit and s
   work.State = select("Manual");
   await expect(run()).rejects.toThrow(/Invalid/);
   expect(receipt).toBe("hold queue");
+
+  // The Notion anchor is still a receipt endpoint. Its stale queue state
+  // cannot override the selected catalog or trigger a full listing capture.
+  const catalog = {
+    workspace,
+    epoch: 1,
+    db,
+    read: vi.fn<() => Promise<never>>(async () => {
+      throw Error("Full catalog read");
+    }),
+  };
+  const item = (id: string, properties: object) =>
+    JSON.stringify({ id, created_time: at, last_edited_time: at, properties });
+  await db
+    .prepare("INSERT INTO catalog_control(workspace,mode) VALUES(?,'d1')")
+    .bind(workspace)
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO catalog_listings VALUES(?,'demo:1',?,?,1,'New',NULL,?)",
+    )
+    .bind(workspace, page, page, item(page, {}))
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO catalog_reviews VALUES(?,?,?,'demo:1',1,NULL,'Done',?)",
+    )
+    .bind(
+      workspace,
+      key,
+      anchor,
+      item(anchor, { ...work, State: select("Done") }),
+    )
+    .run();
+  selected = true;
+  const syncSelected = () => syncOperations({ ...e, catalog }, Date.parse(at));
+  expect(await syncSelected()).toMatchObject({
+    revision: 2,
+    events: 2,
+    added: 0,
+  });
+  expect(catalog.read).not.toHaveBeenCalled();
+  await db
+    .prepare("UPDATE catalog_listings SET page=? WHERE workspace=?")
+    .bind("7".repeat(32), workspace)
+    .run();
+  await expect(syncSelected()).rejects.toThrow("Catalog mismatch");
+  expect(receipt).toBe("hold queue");
+  await db
+    .prepare("UPDATE catalog_control SET epoch=2 WHERE workspace=?")
+    .bind(workspace)
+    .run();
+  await expect(syncSelected()).rejects.toThrow("Incomplete catalog queue");
   expect((await latest(db, workspace))?.revision).toBe(2);
 });

@@ -138,6 +138,7 @@ export async function catalogCall(
   authenticate: (credential: string) => Promise<Grant | null>,
   credential: string,
   input: RequestData,
+  mode: "d1" | "shadow" = "d1",
 ) {
   const grant = await authenticate(credential);
   if (
@@ -158,7 +159,8 @@ export async function catalogCall(
     throw Error("Denied");
   const current = await control(c);
   if (
-    current?.mode !== "d1" ||
+    (mode === "shadow" && input.op !== "read" && input.op !== "queue") ||
+    current?.mode !== mode ||
     current.epoch !== c.epoch ||
     input.epoch !== c.epoch
   )
@@ -171,7 +173,7 @@ export async function catalogCall(
     const [meta, page] = await c.db.batch([
       c.db
         .prepare(
-          `SELECT (SELECT count(*) FROM ${table} WHERE workspace=?${input.exact ? " AND page=?" : ""}) AS total, (SELECT coalesce(max(seq),0) FROM catalog_events WHERE workspace=?) AS watermark FROM catalog_control WHERE workspace=? AND epoch=? AND mode='d1'`,
+          `SELECT (SELECT count(*) FROM ${table} WHERE workspace=?${input.exact ? " AND page=?" : ""}) AS total, (SELECT coalesce(max(seq),0) FROM catalog_events WHERE workspace=?) AS watermark FROM catalog_control WHERE workspace=? AND epoch=? AND mode=?`,
         )
         .bind(
           c.workspace,
@@ -179,6 +181,7 @@ export async function catalogCall(
           c.workspace,
           c.workspace,
           c.epoch,
+          mode,
         ),
       c.db
         .prepare(

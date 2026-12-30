@@ -117,6 +117,8 @@ export async function scanWindow(c: Catalog, e: Env, now: number) {
         )
         .bind(c.workspace, saved.seq),
     ]);
+    if (!head.success || !delta.success)
+      throw Error("Incomplete catalog delta");
     const events = delta.results as {
       seq: number;
       epoch: number;

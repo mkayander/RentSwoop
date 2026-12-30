@@ -73,9 +73,11 @@ async function catalogScan(c: Catalog, e: Env, m: ScanMetrics) {
 }
 
 async function settleBatch(c: Catalog, e: Env, m: ScanMetrics) {
+  // Drive the join from outstanding requests. Starting with catalog_reviews
+  // would visit the entire review history even with nothing to settle.
   const pending = await c.db
     .prepare(
-      `SELECT r.payload,r.version FROM verification_requests v JOIN catalog_reviews r
+      `SELECT r.payload,r.version FROM verification_requests v CROSS JOIN catalog_reviews r
  ON r.workspace=? AND r.request=v.batch||':'||v.page AND r.listing=v.listing
  WHERE v.terminal IS NULL AND r.state NOT IN ('Queued','Working') ORDER BY v.rowid LIMIT 8`,
     )

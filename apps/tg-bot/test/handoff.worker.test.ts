@@ -802,3 +802,64 @@ test("a watch reservation can lift between scans with no new catalog revision", 
   await tick(config);
   expect(messages).toHaveLength(1);
 });
+
+test("selection rejects unsupported schedules and missing channel tables before sending", async () => {
+  const { messages, seed, shadow } = await fixture("dependencies");
+  const c = await start(shadow, seed);
+  const config = selected(c);
+  const watch = {
+    ...config,
+    AVAILABILITY: "on",
+    WATCH_WORKSPACE: c.workspace,
+    WATCH_RECONCILED: "yes",
+  } as const;
+  for (const invalid of [
+    { ...config, PROMISING: "on", PROMISING_ZONE: "invalid/timezone" },
+    { ...config, PROMISING: "on", PROMISING_CAP: "0" },
+    { ...config, EMAIL_REVIEW_UTC: "10:03" },
+    { ...config, PROMISING: "on", VERIFICATION_SOURCE: undefined },
+    { ...watch, WATCH_WORKSPACE: "other" },
+  ] as Env[])
+    expect((await health(invalid)).status).toBe(503);
+  const row = home(page, listing);
+  Object.assign(row.properties, confirmed);
+  await persist(
+    c,
+    { expected: 1, actor: "staff", replay: "verified", row },
+    false,
+    "d1",
+  );
+  await db.exec("DROP TABLE availability_claim");
+  expect((await health(watch)).status).toBe(503);
+  await expect(tick(watch)).rejects.toThrow("Scheduled operation failed");
+  expect(messages).toHaveLength(0);
+  expect((await health({ ...watch, AVAILABILITY: "off" })).ok).toBe(true);
+  await tick({ ...watch, AVAILABILITY: "off" });
+  expect(messages).toHaveLength(1);
+});
+
+test("email review at the configured minute uses D1 only and seals the batch on replay", async () => {
+  const { messages, seed, shadow } = await fixture("scheduledmail");
+  const c = await start(shadow, seed);
+  const config = { ...selected(c), EMAIL_REVIEW_UTC: "10:00" };
+  const row = home("c".repeat(32), "idealista:123456");
+  row.properties.URL = { url: "https://www.idealista.com/inmueble/123456/" };
+  row.properties.Notes = rich("email-only");
+  row.properties.Check = { select: { name: "Pending" } };
+  await persist(
+    c,
+    { expected: 0, actor: "staff", replay: "arrival", row },
+    false,
+    "d1",
+  );
+  await tick(config);
+  await tick(config);
+  expect(
+    (await db.prepare("SELECT batch,listing FROM verification_requests").all())
+      .results,
+  ).toEqual([{ batch: "email20260302", listing: "idealista:123456" }]);
+  expect(
+    await db.prepare("SELECT COUNT(*) AS n FROM catalog_reviews").first("n"),
+  ).toBe(1);
+  expect(messages).toHaveLength(0);
+});
