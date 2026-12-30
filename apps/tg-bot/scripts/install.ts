@@ -3,6 +3,8 @@ import {
   readFileSync,
   writeFileSync,
   renameSync,
+  linkSync,
+  unlinkSync,
   mkdirSync,
   rmdirSync,
   lstatSync,
@@ -33,6 +35,7 @@ import { provision, sameInstallation } from "./install-cloud.ts";
 import { credentialStore } from "./credentials.ts";
 import { telegramClient } from "./telegram-setup.ts";
 import { recoverDatabase } from "./install-recovery.ts";
+import { prepareProfile } from "./install-prepare.ts";
 import { wrangler } from "./wrangler.ts";
 
 const dir = ".rentswoop",
@@ -360,6 +363,77 @@ function build(p: Profile, state: State) {
   }
   return { inspect, result, runs };
 }
+function prepare(approval?: string) {
+  privateDirectory();
+  const lock = dir + "/lock";
+  mkdirSync(lock, { mode: 0o700 });
+  try {
+    if (
+      [
+        checkpoint,
+        live,
+        dir + "/scheduler.json",
+        dir + "/tasks.json",
+        dir + "/templates.json",
+        dir + "/views.json",
+      ].some((path) => existsSync(path))
+    )
+      throw Error("existing installation");
+    const load = (name: string) => {
+      const path = dir + "/" + name + ".json";
+      if (lstatSync(path).size > 16384) throw Error("input");
+      return privateFile(path);
+    };
+    const plan = prepareProfile(
+      load("draft"),
+      load("binding"),
+      process.env.CLOUDFLARE_ACCOUNT_ID,
+    );
+    const ready = {
+      version: 1,
+      exit: 2,
+      status: "prepared",
+      next: "plan",
+      activation: false,
+    };
+    if (!plan.profile.rights)
+      return {
+        version: 1,
+        exit: 2,
+        status: "pending consent",
+        next: "notion access",
+      };
+    if (existsSync(file)) {
+      if (hash(privateFile(file)) !== hash(plan.profile))
+        throw Error("different profile");
+      return ready;
+    }
+    if (approval === undefined)
+      return {
+        version: 1,
+        exit: 2,
+        status: "awaiting approval",
+        next: "prepare",
+        mode: plan.profile.mode,
+        activation: false,
+        approval: plan.approval,
+      };
+    if (approval !== plan.approval) throw Error("approval");
+    const tmp = file + "." + randomUUID();
+    writeFileSync(tmp, JSON.stringify(plan.profile, null, 2) + "\n", {
+      flag: "wx",
+      mode: 0o600,
+    });
+    try {
+      linkSync(tmp, file);
+    } finally {
+      unlinkSync(tmp);
+    }
+    return ready;
+  } finally {
+    rmdirSync(lock);
+  }
+}
 async function main() {
   const {
     positionals: [cmd, action, ...extra],
@@ -384,6 +458,7 @@ async function main() {
         values.demo ||
         values.activate)) ||
     cmd !== "setup" ||
+    (action === "prepare" && (values.demo || values.activate)) ||
     (action === "disconnect" && values.demo) ||
     (action !== "schedule" &&
       (values.role !== undefined || values.operation !== undefined)) ||
@@ -391,16 +466,23 @@ async function main() {
       (!values.role || !values.operation || values.demo || values.activate)) ||
     (values.draft && (action || values.demo || existsSync(file))) ||
     (action &&
-      !["plan", "apply", "resume", "doctor", "schedule", "disconnect"].includes(
-        action,
-      )) ||
+      ![
+        "prepare",
+        "plan",
+        "apply",
+        "resume",
+        "doctor",
+        "schedule",
+        "disconnect",
+      ].includes(action)) ||
     extra.length
   )
     throw Error("arguments");
   const changing =
     action === "apply" ||
     action === "resume" ||
-    (action === "schedule" && values.approve !== undefined);
+    ((action === "schedule" || action === "prepare") &&
+      values.approve !== undefined);
   if (
     (changing && (!values.approve || values.demo)) ||
     (!changing && (values.approve || values.activate))
@@ -414,6 +496,7 @@ async function main() {
     )
   )
     return { version: 1, exit: 1, error: "Use .nvmrc and pinned pnpm" };
+  if (action === "prepare") return prepare(values.approve);
   if (
     values.demo ||
     (!action && !existsSync(file) && !(await wizard(values.draft)))
