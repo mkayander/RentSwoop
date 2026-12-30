@@ -71,6 +71,8 @@ The local installation profile must specify an explicit `CATALOG_SELECTION` with
 - D1 enrichment can plan cost and route changes. The existing geocoder and road data must be installed locally. The legacy scheduled apply command, schema upgrade and location writer stop before Notion access. A separate per-home operation is available only through the private trial below. Keep all actual scheduled writes fenced.
 - Confirm the actual scheduler uses the new profile. Retire old processes with stale credentials before any switch. Clear private exports and local viewer state under the household's retention policy. The selector alone cannot invalidate another machine's old installation.
 
+The local live Atlas CLI pins the installation profile, queue override and catalog grant context for each process. After a profile change or unreadable profile, stop the listener and verify the intended household before restarting. Even reverting the file cannot resume a blocked session. Failed refreshes invalidate cached covers. Each eligible D1 cover request uses one additional capability check before contacting the image host. A rejected grant or source change blocks delivery. Rotate credentials separately and close the previous browser profile when changing households. A running process cannot observe changes to its parent shell environment.
+
 Run `pnpm test catalog-analysis.node catalog-api.worker catalog-enrichment.node` for mocked CLI and local D1 grant checks. No external installation or scheduled access has been validated.
 
 ### Approved enrichment on a disposable D1 installation

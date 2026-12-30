@@ -1,7 +1,7 @@
 import type * as FS from "node:fs";
 import { test, expect, vi, afterEach } from "vitest";
 import { assistant, liveProfile } from "../scripts/assistant.ts";
-import { snapshot } from "../scripts/atlas.ts";
+import { atlasSource, snapshot } from "../scripts/atlas.ts";
 import { runEnrichment } from "../scripts/enrich.ts";
 import { readAnalysis } from "../scripts/catalog-analysis.ts";
 vi.mock("node:fs", async (importOriginal) => ({
@@ -142,4 +142,18 @@ test("drift and missing credentials fail closed without Notion", async () => {
     "D1 catalog unavailable",
   );
   expect(mock).toHaveBeenCalledTimes(3);
+});
+
+test("D1 photo scope is checked without a Notion read and a changed household ends the listener", async () => {
+  const mock = fixture();
+  const guard = atlasSource("k".repeat(32));
+  await guard.authorizePhoto();
+  expect(mock).toHaveBeenCalledTimes(1);
+  mock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+  await expect(guard.authorizePhoto()).rejects.toThrow("403");
+  vi.stubEnv("RENTSWOOP_HOUSEHOLD", "other");
+  await expect(guard.authorizePhoto()).rejects.toThrow("Atlas source changed");
+  vi.stubEnv("RENTSWOOP_HOUSEHOLD", "test");
+  expect(() => guard.check()).toThrow("Atlas source changed");
+  expect(mock).toHaveBeenCalledTimes(2);
 });

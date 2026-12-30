@@ -276,7 +276,12 @@ async function readHousing(client: ReturnType<typeof remoteCatalog>) {
 // cards, private notes and other tasks are deliberately absent from the write.
 type Selection = Guard & { origin: string; target: Target };
 type Card = { home: string; sources: RecordRow[] };
-type Import = { generation: number; watermark: number; cards: Card[] };
+type Import = {
+  scope: string;
+  generation: number;
+  watermark: number;
+  cards: Card[];
+};
 type State = { selection: Selection; imported?: Import };
 export type HousingTrial = {
   access: Parameters<typeof remoteCatalog>[0];
@@ -306,6 +311,15 @@ function same(a: Selection, b: Selection) {
     a.revision === b.revision
   );
 }
+function partitionScope({ origin, target }: Selection) {
+  return fingerprint([
+    origin,
+    target.installation,
+    target.household,
+    target.workspace,
+    target.epoch,
+  ]);
+}
 async function startRun(
   { access, transport, site }: HousingTrial,
   source: Guard["source"],
@@ -324,6 +338,10 @@ async function startRun(
       (v) => typeof v === "string" && v.length > 0,
     ) ||
     selection.source !== source ||
+    (imported !== undefined &&
+      (source !== "d1" ||
+        imported.generation !== generation ||
+        imported.scope !== (await partitionScope(selection)))) ||
     !Number.isSafeInteger(generation) ||
     generation < 1 ||
     !Number.isSafeInteger(revision) ||
@@ -353,7 +371,11 @@ export async function rehearseHousing(
   source: Guard["source"] = "notion",
 ) {
   try {
-    const { selection, guard, client } = await startRun(trial, source);
+    const { selection, guard, client, imported } = await startRun(
+      trial,
+      source,
+    );
+    if (source === "d1" && !imported) return stale;
     let first: Parity | undefined;
     for (let pass = 0; pass < 2; pass++) {
       const current = structuredClone(await reference());
@@ -367,6 +389,13 @@ export async function rehearseHousing(
         Object.keys(report.fields).length
       )
         return { state: "different" as const, report };
+      if (
+        imported &&
+        (imported.watermark !== watermark ||
+          (await fingerprint(imported.cards)) !==
+            (await fingerprint(cards(rows))))
+      )
+        return stale;
       const proof = {
         expected: selection,
         captured: current.captured,
@@ -414,6 +443,7 @@ export async function scheduledHousing(trial: HousingTrial, parity?: Parity) {
     );
     const { rows, watermark } = await readHousing(client);
     const next: Import = {
+      scope: await partitionScope(selection),
       generation: selection.generation,
       watermark,
       cards: cards(rows),
@@ -437,7 +467,6 @@ export async function scheduledHousing(trial: HousingTrial, parity?: Parity) {
         return stale;
     } else {
       if (
-        imported.generation !== selection.generation ||
         !Number.isSafeInteger(imported.watermark) ||
         imported.watermark < 0 ||
         watermark < imported.watermark

@@ -59,11 +59,10 @@ function decode(item: Item, queue: boolean, rating: string) {
     throw Error("Invalid identity");
   return row;
 }
-export async function readAnalysis(
+export async function analysisClient(
   choice: Selection,
   rating = "Rating",
-  now = Date.now(),
-  since?: number,
+  requests = 201,
 ) {
   const {
     RENTSWOOP_CATALOG_ORIGIN: origin,
@@ -85,10 +84,19 @@ export async function readAnalysis(
         epoch: choice.epoch,
       },
     },
-    201,
+    requests,
   );
   if ((await client.capabilities()).ratingProperty !== rating)
     throw Error("Rating mismatch");
+  return client;
+}
+export async function readAnalysis(
+  choice: Selection,
+  rating = "Rating",
+  now = Date.now(),
+  since?: number,
+) {
+  const client = await analysisClient(choice, rating);
   const listings = await client.inventory(),
     queue = await client.inventory("queue");
   if (listings.watermark !== queue.watermark) throw Error("Catalog drift");

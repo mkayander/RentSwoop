@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { defaultPolicy, type Apartment } from "@rentswoop/housing";
 import { rank } from "@rentswoop/housing/ranking";
 import { projectAtlas } from "@rentswoop/housing/atlas";
-import { readAnalysis } from "./catalog-analysis.ts";
+import { readAnalysis, analysisClient } from "./catalog-analysis.ts";
 import { liveProfile } from "./assistant.ts";
 import { credentialStore } from "./credentials.ts";
 import { apartments } from "../src/scan-query.ts";
@@ -65,14 +65,55 @@ export function fixtures(now: number): Apartment[] {
     };
   });
 }
+// A running listener must never follow a profile change into another
+// household with its old browser credentials or Telegram launch secret.
+export function atlasSource(secret: string) {
+  const identity = (profile: ReturnType<typeof liveProfile>) =>
+    mac(
+      secret,
+      JSON.stringify([
+        profile,
+        process.env.VERIFICATION_SOURCE,
+        process.env.RENTSWOOP_CATALOG_ORIGIN,
+        process.env.RENTSWOOP_INSTALLATION,
+        process.env.RENTSWOOP_HOUSEHOLD,
+        process.env.RENTSWOOP_ANALYSIS_TOKEN,
+        process.env.RENTSWOOP_NOTION,
+      ]),
+    );
+  const pinned = identity(liveProfile(true));
+  let stopped = false;
+  function check() {
+    if (stopped) throw Error("Atlas source changed");
+    stopped = true;
+    const profile = liveProfile(true);
+    if (identity(profile) !== pinned) throw Error("Atlas source changed");
+    stopped = false;
+    return profile;
+  }
+  async function authorizePhoto() {
+    const profile = check();
+    if (profile.CATALOG_SELECTION)
+      await analysisClient(
+        profile.CATALOG_SELECTION,
+        profile.RATING_PROPERTY,
+        1,
+      );
+    check();
+  }
+  return { check, authorizePhoto };
+}
 export async function snapshot(
   live: boolean,
   secret: string,
   now = Date.now(),
   extras?: AtlasExtras,
+  sourceGuard?: ReturnType<typeof atlasSource>,
 ) {
   if (secret.length < 32) throw Error("Missing Atlas key");
-  const profile = live ? liveProfile(true) : undefined;
+  const profile = live
+    ? (sourceGuard?.check() ?? liveProfile(true))
+    : undefined;
   const analysis = profile?.CATALOG_SELECTION
     ? await readAnalysis(
         profile.CATALOG_SELECTION,
@@ -121,6 +162,7 @@ export async function snapshot(
     },
     (x) => evidence?.status === "ok" && evidence.held(x.row),
   );
+  sourceGuard?.check();
   extras?.prepare(data, inventory, now, rows);
   return data;
 }
@@ -146,7 +188,8 @@ async function run() {
     positionals[0] === "serve" && (photos || e.ATLAS_INSIGHTS)
       ? new AtlasExtras(photos, e.ATLAS_INSIGHTS)
       : undefined;
-  const load = () => snapshot(live, secret, Date.now(), extras);
+  const source = live ? atlasSource(secret) : undefined;
+  const load = () => snapshot(live, secret, Date.now(), extras, source);
   if (positionals[0] === "export" && values.out) {
     save(values.out, encode(await load()));
     console.log("Atlas export saved.");
@@ -156,6 +199,7 @@ async function run() {
   const server = atlasServer(
     {
       extras,
+      source,
       origin: e.ATLAS_ORIGIN || "http://127.0.0.1:4180",
       user: e.ATLAS_USER ?? "",
       password: e.ATLAS_PASSWORD ?? "",

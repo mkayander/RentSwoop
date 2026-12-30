@@ -95,9 +95,16 @@ export class AtlasExtras {
     }
     return extras;
   }
-  async photo(key: string, now: number) {
+  invalidate() {
+    this.current.clear();
+    this.until = 0;
+  }
+  async photo(key: string, now: number, authorize?: () => Promise<void>) {
     const load = this.current.get(key);
     if (!load || now >= this.until) return;
-    return load();
+    if (authorize) await authorize();
+    if (this.current.get(key) !== load || Date.now() >= this.until) return;
+    const bytes = await load();
+    if (this.current.get(key) === load && Date.now() < this.until) return bytes;
   }
 }
