@@ -123,3 +123,22 @@ Keep receipts private. Re-read all gates before activation. Stop on any unaccoun
 Before importing, run `pnpm catalog:preflight --live` from the checkout. The command pins the Notion sources, reads all stages and the queue twice and compares the two captures in memory. It issues no writes. Keep the aggregate output private. A missing key requires independent identification even when another row shares its URL. Resolve invalid media or evidence separately. Never silently omit a rejected record.
 
 Exit 1 indicates an unavailable check. Exit 2 means hold for a changed or stale capture, invalid identity, unresolved evidence or pending work. Exit 0 confirms source consistency only. The destination, recovery, delivery claims, external actors, capacity and operator approval still require independent checks.
+
+## Offline readiness report
+
+Use the [read-only report](../../apps/tg-bot/scripts/catalog-readiness.ts) from the repository root with a private JSON bundle on stdin. The command never contacts a provider. Supply the original and restored SQLite paths separately from the evidence when available. Keep all inputs outside the checkout with owner-only permissions. Do not include credentials. Never submit the bundle or raw captures to GitHub.
+
+```bash
+node apps/tg-bot/scripts/catalog-readiness.ts actors < "$bundle"
+node apps/tg-bot/scripts/catalog-readiness.ts report < "$bundle"
+node apps/tg-bot/scripts/catalog-readiness.ts report "$original" "$copy" < "$bundle"
+```
+
+Set version to 1, origin to the canonical HTTPS origin, and target to the independent pre-pause installation, household, workspace and epoch. Obtain evidence from trusted owners. The report checks internal consistency and cannot authenticate the exporter. Missing sections remain blocked. See the Bundle type for field names and [synthetic examples](../../apps/tg-bot/test/catalog-readiness.node.test.ts) for the shapes.
+
+- **actors** contains independent [trigger pins](catalog-api.md), scheduler inventory, five confirmTrigger proofs and source set to original or simulated. Use a since timestamp within the last hour. The actors command exits 0 only for matching original evidence. Simulations, missing actors, stale observations or malformed inputs exit 2. Supply only fingerprints of grants.
+- **comparison** repeats target and includes two consecutive complete source snapshots (first, second), shadow snapshot, shadow watermark, Worker policyDigest, complete policy, rating column, since timestamp, delivered key array, Promising floor and cap. The report reruns source validation and decision comparison at one clock. Supply timestamps in UTC milliseconds. Invalid, stale or partial captures cannot satisfy parity.
+- **capacity** repeats target and includes the hosted capacity input as report. Review capacityReasons against the account limits above.
+- **restore** repeats target and includes the restore-pair freeze and current objects. The paused catalog must be one epoch ahead with matching workspace, policy digest, watermark and counts. Require a verified cursor and both independent images. A missing cursor requires a full capture.
+
+The report always exits 2 with a hold. Its blocker list comes from the catalog transition rules. Independently verify mappings, operator access, terminal work, all external locks and final reconciliation. Missing evidence, failed checks and operator approval remain separate. This report cannot switch stores or approve a deployment.
