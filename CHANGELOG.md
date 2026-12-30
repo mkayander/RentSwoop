@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.33.0](https://github.com/mkayander/RentSwoop/compare/v1.32.0...v1.33.0) (2026-12-30)
+
+
+### Features
+
+* **catalog:** inspect operator readiness and confirm uncertain edits without replay ([#275](https://github.com/mkayander/RentSwoop/issues/275)) ([7b7b0b2](https://github.com/mkayander/RentSwoop/commit/7b7b0b2f83b1c610f2ce5e71b6e3e69600fa9ddd))
+* **handoff:** recheck external writer fences across paused replays ([137bd21](https://github.com/mkayander/RentSwoop/commit/137bd21c97f92a1829967b4b8755fe4e73c3cb14))
+* **setup:** plan independent mail and timed fallbacks during preview ([6095133](https://github.com/mkayander/RentSwoop/commit/60951335541fb550051fcdeade1e8bf89863a60c))
+* **setup:** prepare a fresh agent profile without a terminal wizard ([b561abe](https://github.com/mkayander/RentSwoop/commit/b561abe16df9fe8b2d6a22ed934c9b98997bdcba))
+
+
+### Bug Fixes
+
+* **catalog:** pin private viewer sessions and verify Housing rollback state ([cdd2f4e](https://github.com/mkayander/RentSwoop/commit/cdd2f4ea4d08c89acb6070f32f94f5a9abded206))
+
 ## [1.32.0](https://github.com/mkayander/RentSwoop/compare/v1.31.0...v1.32.0) (2026-12-30)
 
 
