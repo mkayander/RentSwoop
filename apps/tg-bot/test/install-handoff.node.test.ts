@@ -429,3 +429,86 @@ test("two household disconnects find retired photo jobs and never change the oth
     disconnectPlan(right.p, right.local, right.data, right.saved, now).exit,
   ).toBe(2);
 });
+
+test("conflicting receipt and unchanged inventory retain the pending request without retry", async () => {
+  const saved = stage(audit).checkpoint!;
+  const original = structuredClone(saved);
+  let writes = 0;
+  for (const outcome of ["applied", "rejected"] as const) {
+    const before = {
+      ...audit,
+      change: {
+        request: saved.pending!.request,
+        revision: "other",
+        task: "unexpected",
+        outcome,
+      },
+    };
+    expect(
+      await submitHandoff(
+        profile,
+        state,
+        saved,
+        {
+          inspect: async () => before,
+          applyOnce: async () => {
+            writes++;
+          },
+        },
+        () => now,
+      ),
+    ).toBe("pending");
+    expect(stage(before, "prepare", saved).approval).toBeUndefined();
+  }
+  expect(writes).toBe(0);
+  expect(saved).toEqual(original);
+});
+
+test("inconsistent ownership blocks preparations and never hides an existing job at disconnect", () => {
+  const task = {
+    id: "review-job",
+    role: "review",
+    installation: profile.installation,
+    trigger: "clock" as const,
+    configuredAt: now,
+    paused: false,
+    digest: hash("older"),
+  };
+  const saved = { account: hash([state.target, audit.principal]) };
+  const owned = { ...audit, tasks: [task], managed: [task.id] };
+  expect(stage(owned).status).toBe("create");
+  expect(() => stage({ ...owned, managed: [] })).toThrow(/held/);
+  expect(() =>
+    stage({
+      ...owned,
+      tasks: [task, { ...task, id: "other" }],
+      managed: [task.id, "other"],
+    }),
+  ).toThrow(/held/);
+  for (const installation of ["", " ", profile.installation + " ", "OTHER"]) {
+    const unsafe = { ...audit, tasks: [{ ...task, installation }] };
+    expect(() => stage(unsafe)).toThrow(/held/);
+    expect(() => disconnectPlan(profile, state, unsafe, saved, now)).toThrow(
+      /held/,
+    );
+  }
+  expect(() => disconnectPlan(profile, state, owned, saved, NaN)).toThrow(
+    /held/,
+  );
+  const conflict = {
+    ...owned,
+    tasks: [
+      task,
+      {
+        ...task,
+        role: "mail",
+        trigger: "gmail" as const,
+        id: "unknown",
+        installation: "",
+      },
+    ],
+  };
+  expect(
+    handoff(profile, state, conflict, saved, "review", "pause", now).approval,
+  ).toBeTruthy();
+});

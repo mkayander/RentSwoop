@@ -90,6 +90,18 @@ function inspectRole(
         ),
       ),
   );
+  // An unrelated household may have its own jobs. Within this installation,
+  // a complete audit must not contradict its own exclusive ownership claim.
+  // Leave an exact pause and pending receipt reconciliation available.
+  if (!pause && !prior?.pending) {
+    const roles = new Set<string>();
+    for (const task of audit.tasks) {
+      check(task.installation);
+      if (task.installation !== p.installation) continue;
+      check(!roles.has(task.role) && audit.managed.includes(task.id));
+      roles.add(task.role);
+    }
+  }
   if (!pause && !p.photos && !prior?.pending)
     check(
       !audit.tasks.some(
@@ -267,6 +279,10 @@ export async function submitHandoff(
   const before = await host.inspect();
   const receipt = handoff(p, state, before, stored, role, operation, now());
   if (receipt.status !== "pending") return receipt.status;
+  // A receipt for this exact request that disagrees with the inventory
+  // needs reconciliation. Even a nominally unchanged revision cannot justify
+  // resubmission when the provider already claims an outcome.
+  if (before.change?.request === pending.request) return "pending";
   const plan = handoff(
     p,
     state,
