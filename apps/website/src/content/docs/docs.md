@@ -9,7 +9,7 @@ RentSwoop turns listings you already collect into Telegram alerts. Add a row by 
 
 [Try the interactive demo](/#demo) without an account. The demo runs in your browser and sends no messages.
 
-Running the bot or local tests requires access to the private source repository. From an authorized Linux or WSL checkout, use the Node version from `.nvmrc` and pnpm from `package.json`.
+Running the bot or local tests requires a local checkout of the source repository. From a Linux or WSL checkout, use the Node version from `.nvmrc` and pnpm from `package.json`.
 
 ```bash
 pnpm install --frozen-lockfile

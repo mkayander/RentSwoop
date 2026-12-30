@@ -81,7 +81,6 @@ jobs:
           if [[ "$PUBLISH" == true ]]; then
             : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare API token}"
             pnpm exec wrangler "${args[@]}" > "$RUNNER_TEMP/deploy.log"
-            grep 'Current Version ID' "$RUNNER_TEMP/deploy.log" || true
           fi
       - name: Check deployed runtime and release
         if: github.event_name == 'release' || inputs.publish
