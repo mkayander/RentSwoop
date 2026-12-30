@@ -68,4 +68,10 @@ The input is a private JSON object with freeze and current fields. Capture freez
 - Exit 2 holds the handoff. A legacy cursor missing an explicit epoch, a pending page or a mismatched position requires a fresh full audit on a separate isolated target. An absent cursor always requires full capture. Reconcile retained work before rebuilding. Repeat both comparisons and take a new freeze. Never overwrite the original.
 - After a matched independent restore, supply the verified journal object as checks.journal to preflight, activate and restore. An installation with operational backups now rejects a bare restore flag. Journal continuity, exact events, settled claims and the last revision are rechecked during handoff. A late commit prevents the final authority change. An installation without journal rows or backups can omit this field.
 
+The paired drill checks the catalog, verification, regular and Promising delivery and vote tables and their required indexes against the checked-in schema in memory. Different core DDL, including extra indexes, triggers, altered partial indexes or noncanonical export formatting, requires manual reconciliation. Inspect the migration history on the isolated copy. Never edit a sealed image to pass this check. Repeat the export and freeze after resolving any drift.
+
+Every saved review must match the independent journal queue by request, listing, state, result, attempt count and creation timestamp. Historical reviews can exist without a delivery claim. Submitted work must have a settled batch and matching terminal evidence. Orphan votes, aliases without a root, missing delivery mappings, pending work, stale ranking pages and event drift block the restore. An unknown delivery outcome remains protected by its original claim.
+
+Run `pnpm test --project setup restore-pair` to rehearse 2,000 synthetic listings and 500 reviews with re-sealed inconsistent images. No hosted resources are used.
+
 This read-only consistency check cannot attest provider access, active scheduling, upstream completeness, a verified Site lock or authorization. Keep every other gate active.
