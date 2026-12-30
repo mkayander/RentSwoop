@@ -55,3 +55,7 @@ Before removing a role or changing modes, refresh the private task inventory and
 - An exit of zero means owned jobs appear paused or absent in that audit. Separately verify in-flight work has drained, check the Worker trigger and revoke grants with the owner's approval. Retain all claims, user data and checkpoints.
 
 The Notion setup path stops on an explicit catalog selector or conflicting installation markers even when the webhook matches. Keep the selected store intact and use the migration runbook. Do not remove a selector to work around setup checks.
+
+Before preparing or enabling any job, verify that each role for this installation has at most one task and that every such task is managed. Mark uncertain ownership with an empty installation. Never substitute whitespace or an invalid slug. Resolve ambiguous tasks in the provider inventory first. You can still pause a uniquely identified owned role when another role is ambiguous.
+
+If the provider reports an outcome for the pending request but its task, digest, pause state or revision disagrees with the inventory, the adapter keeps the request pending without submitting it again. Obtain a fresh full inventory and the original change receipt from the same account. Do not clear the checkpoint or generate a new request to resolve the mismatch.

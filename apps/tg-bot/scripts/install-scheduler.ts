@@ -77,7 +77,9 @@ export function schedulerStep(
     if (
       data.complete !== true ||
       data[trigger] !== true ||
+      !Number.isSafeInteger(now) ||
       !Number.isSafeInteger(data.inspectedAt) ||
+      data.inspectedAt <= 0 ||
       data.inspectedAt > now ||
       now - data.inspectedAt > 3600000
     )
@@ -88,6 +90,8 @@ export function schedulerStep(
       if (
         !entry ||
         typeof entry.installation !== "string" ||
+        (entry.installation !== "" &&
+          !/^[a-z0-9-]{1,32}$/.test(entry.installation)) ||
         !["mail", "review", "photos"].includes(entry.role) ||
         typeof entry.id !== "string" ||
         !entry.id.trim() ||
