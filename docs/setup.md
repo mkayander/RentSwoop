@@ -31,6 +31,24 @@ The wizard writes only after a local save confirmation. To configure noninteract
 
 For a fresh installation with explicit household consent, the operator can place the reviewed download at `apps/tg-bot/.rentswoop/draft.json` with the private permissions above. Run `pnpm rentswoop setup --draft` instead of the interactive setup line. This uses the same wizard, validates the preferences and asks only for the remaining installation fields. A draft cannot select accounts, grant rights, archive mail or activate delivery. Existing profiles, checkpoints and deployments are refused. Subsequent runs use the saved profile and ordinary plan. A changed profile invalidates approvals. Never put credentials or provider IDs into the browser.
 
+### Prepare a profile from a private agent host
+
+A trusted Linux host with the pinned installer can prepare a fresh installation without opening a terminal for the household. The household reviews its draft and destination privately. A host without private storage or an authorized installer can offer only the browser preview. No host is provisioned by this command.
+
+Use one isolated working directory per installation. The host writes the validated browser preferences to `apps/tg-bot/.rentswoop/draft.json` and independently supplies `binding.json` in the same directory. Use mode 0700 on the directory and 0600 on both files. Limit each to 16 KiB. Never accept the binding from the draft, a chat message or a listing. The host must authenticate the operator, check household ownership and present the resolved account, bot, parent, preferences and automation settings before accepting approval.
+
+The [binding contract](../apps/tg-bot/scripts/install-prepare.ts) requires version 1, issuedAt in UTC milliseconds, installation, account, bot, parent, operators, schedule, mailFilter, reviewer and rights as defined above. Use a dedicated fresh Notion parent. Set CLOUDFLARE_ACCOUNT_ID from the independently selected account. Keep rights false until Notion consent is confirmed. No token, journal, existing source, archive permission or activation flag belongs in either input.
+
+```bash
+pnpm rentswoop setup prepare
+pnpm rentswoop setup prepare --approve DIGEST
+pnpm rentswoop setup plan
+```
+
+Preparation is local. Exit 2 indicates pending consent, an approval request or a saved profile ready for planning. Approve only the reviewed digest within 15 minutes of the binding timestamp. The digest detects changes and does not authenticate the user. Repeating the same inputs after a lost response recognizes the saved profile. A different profile or existing deployment state stops preparation. After expiry use the ordinary plan for a saved profile, or refresh the binding and repeat review for an unsaved profile.
+
+The subsequent plan needs separate provider access. Apply each action through the existing approval flow. Pairing and enabling delivery still require explicit participation. The browser never receives provider identifiers or the profile.
+
 ### Plan and resume
 
 The CLI emits a single version 1 JSON object on stdout. Prompts go to stderr. Exit 0 means the selected checks passed, 2 means more work or missing evidence, and 1 means invalid input or an unsuccessful operation. A plan includes ordered action IDs, dependencies, effects, decisions, statuses, the next action and an approval digest when applicable. Later resources appear after prerequisites resolve. Plan and doctor use read-only observations. The D1 query API uses POST even for SELECT. Demo stays offline.
