@@ -44,7 +44,19 @@ pnpm rentswoop setup resume --approve DIGEST
 
 The operator runs the pairing step in a private interactive terminal. Only the operator sends the pairing command and confirms the destination. A fresh deployment starts without cron. For the activation step alone, explicitly add `--activate` to enable real alerts. Confirm the local schedule sync afterward. The Worker owns Telegram delivery. The optional command upgrade uses the existing webhook path. For a pre-existing review deployment, confirm the queue ID against the deployment record before setting `queueConfirmed` true. Secret values cannot be read back.
 
-The private checkpoint records target identity, pending work, resource IDs, paired destination, start date and verified steps. It contains no credentials. Keep a secure backup alongside the ignored live config. Use one operator at a time. After interruption run plan again. Remove a stale lock directory only after checking no installer is running. A lost create response must be reconciled in the provider console. Bind a confirmed Notion source ID in the profile. For D1, confirm the exact UUID, account and creation audit against the pending action before restoring the `db` field in the private checkpoint. Never adopt by name. If an attempted create definitely had no effect, back up the checkpoint and clear only the corresponding pending marker before replanning. Preserve pending Telegram updates. Never retry by running legacy pairing.
+The private checkpoint records target identity, pending work, resource IDs, paired destination, start date and verified steps. It contains no credentials. Keep a secure backup alongside the ignored live config. Use one operator at a time. After interruption run plan again. Remove a stale lock directory only after checking no installer is running. A lost create response must be reconciled in the provider console. Bind a confirmed Notion source ID in the profile. For D1, use the recovery flow below. Older checkpoints without an attempt record require manual reconciliation of the exact UUID, account and creation audit before restoring the `db` field. Never adopt by name. If an attempted create definitely had no effect, back up the checkpoint and clear only the corresponding pending marker before replanning. Preserve pending Telegram updates. Never retry by running legacy pairing.
+
+### Recover a lost D1 creation response
+
+Only after an interrupted database creation, confirm the selected account and obtain the exact UUID from the provider's independent creation record. If the record is ambiguous, stop. The operator or authorized agent places that UUID alone in `apps/tg-bot/.rentswoop/database-id` with mode 0600. Keep it out of the conversation. Back up the private checkpoint.
+
+```bash
+pnpm rentswoop setup plan --recover-db
+pnpm rentswoop setup resume --recover-db --approve DIGEST
+pnpm rentswoop setup plan
+```
+
+Both recovery calls perform read-only provider checks on the exact ID, database name and absence of an installed Worker. The operator confirms the creation audit independently before approving the digest. The second call updates only the private checkpoint and returns exit 2 to request a fresh plan. Neither call creates resources, installs schema or starts delivery. A different profile, source, attempt, local deployment or scheduler checkpoint blocks recovery. Keep the original checkpoint on any uncertain outcome.
 
 Review any schema conflicts before applying additive changes. Notion remains authoritative. No imports, invitations or backfills occur. Automated mode uses the existing unfiltered table and [Recovery and Missing dates views](product/recovery.md). Inspect or create the views manually in Notion, check the filters against the unfiltered table and record `{"inventory":"COMPACT_SOURCE_ID","unfiltered":true,"Recovery":true,"Missing dates":true}` in private `views.json`. The CLI checks the confirmation against the current source on resume. This is operator evidence, not an API inspection of view filters.
 

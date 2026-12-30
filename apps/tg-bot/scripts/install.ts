@@ -26,6 +26,7 @@ import { workspace, type Api } from "./install-workspace.ts";
 import { handoff, type SchedulerCheckpoint } from "./install-handoff.ts";
 import { schedulerStep } from "./install-scheduler.ts";
 import { provision } from "./install-cloud.ts";
+import { recoverDatabase } from "./install-recovery.ts";
 import { credentialStore } from "./credentials.ts";
 import { telegramClient } from "./telegram-setup.ts";
 import { wrangler } from "./wrangler.ts";
@@ -365,6 +366,7 @@ async function main() {
     allowPositionals: true,
     options: {
       demo: { type: "boolean" },
+      "recover-db": { type: "boolean" },
       draft: { type: "boolean" },
       role: { type: "string" },
       operation: { type: "string" },
@@ -374,6 +376,10 @@ async function main() {
   });
   if (
     cmd !== "setup" ||
+    (values["recover-db"] &&
+      ((action !== "plan" && action !== "resume") ||
+        values.demo ||
+        values.activate)) ||
     (action !== "schedule" &&
       (values.role !== undefined || values.operation !== undefined)) ||
     (action === "schedule" &&
@@ -449,6 +455,53 @@ async function main() {
       };
     }
     if (changing && previous?.pending) throw Error("pending scheduler request");
+    if (values["recover-db"]) {
+      const cf = process.env.CLOUDFLARE_API_TOKEN;
+      if (
+        !cf ||
+        process.env.CLOUDFLARE_ACCOUNT_ID !== p.account ||
+        existsSync(live) ||
+        previous
+      )
+        throw Error("target");
+      const candidate = dir + "/database-id";
+      const readId = () => {
+        const st = lstatSync(candidate);
+        if (
+          !st.isFile() ||
+          st.uid !== process.getuid?.() ||
+          st.mode & 0o077 ||
+          st.size > 64
+        )
+          throw Error("private file");
+        return readFileSync(candidate, "utf8").trim();
+      };
+      const id = readId();
+      const { checkpoint: recovered, ...report } = await recoverDatabase(
+        p,
+        state,
+        id,
+        service(
+          "https://api.cloudflare.com/client/v4/accounts/" + p.account + "/",
+          cf,
+          true,
+        ),
+        values.approve,
+      );
+      if (recovered) {
+        if (
+          !changing ||
+          readId() !== id ||
+          existsSync(live) ||
+          existsSync(scheduleFile) ||
+          hash(privateFile(file)) !== hash(p) ||
+          hash(privateFile(checkpoint)) !== hash(state)
+        )
+          throw Error("drift");
+        save(checkpoint, recovered);
+      }
+      return report;
+    }
     const plan = build(p, state);
     await plan.inspect();
     const result = plan.result();
@@ -500,6 +553,13 @@ async function main() {
     const run = plan.runs.get(result.next);
     if (!run) throw Error("manual");
     state.pending = result.next;
+    if (result.next === "database" && !state.db)
+      state.databaseRequest = {
+        plan: values.approve!,
+        profile: hash([p, state.sources]),
+        attempt: randomUUID(),
+      };
+    else delete state.databaseRequest;
     save(checkpoint, state);
     await run();
     save(checkpoint, state);
@@ -518,6 +578,7 @@ async function main() {
       throw Error("unverified");
     state.verified = [...new Set([...(state.verified ?? []), result.next])];
     delete state.pending;
+    delete state.databaseRequest;
     save(checkpoint, state);
     return check.result();
   } finally {
