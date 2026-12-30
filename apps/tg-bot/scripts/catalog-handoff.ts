@@ -1,3 +1,4 @@
+import { writerFence, type WriterFence } from "./writer-fence.ts";
 import { integrity } from "./catalog-integrity.ts";
 import {
   blockers,
@@ -118,7 +119,10 @@ export async function restore(
   checkpoint: number,
   checks: Checks,
   adapter: Reconcile,
+  fence?: WriterFence,
 ) {
+  const verify = fence && writerFence(c, fence);
+  await verify?.();
   await requirePause(c);
   if (
     !Number.isSafeInteger(checkpoint) ||
@@ -126,7 +130,7 @@ export async function restore(
     blockers(checks).length
   )
     throw Error("Hold");
-  if (checkpoint !== (await rollbackPosition(c)))
+  if (checkpoint !== (await rollbackPosition(c, !!verify)))
     throw Error("Invalid checkpoint");
   if ((await preflight(c, checks)).length) throw Error("Hold");
   const head = await c.db
@@ -144,6 +148,7 @@ export async function restore(
     .all<Omit<Delta, "row"> & { snapshot: string }>();
   let last = checkpoint;
   for (const { snapshot, ...event } of results.slice(0, 20)) {
+    await verify?.();
     await requirePause(c);
     if (
       !(await adapter.apply({
@@ -152,17 +157,19 @@ export async function restore(
       }))
     )
       throw Error("Unconfirmed rollback");
+    await verify?.();
     last = event.seq;
   }
-  if (results.length > 20 || (await drainHeld(c, adapter.drain))) {
+  if (results.length > 20 || (await drainHeld(c, adapter.drain, verify))) {
     await saveCheckpoint(c, last, c.epoch - 1);
     return { status: "more" as const, last };
   }
   if (
     (await preflight(c, checks)).length ||
-    checkpoint !== (await rollbackPosition(c))
+    checkpoint !== (await rollbackPosition(c, !!verify))
   )
     throw Error("Hold");
+  await verify?.();
   // Final comparison and stop-the-world proof are external operator attestations.
   return {
     status: "restored" as const,
@@ -186,7 +193,11 @@ async function saveCheckpoint(c: Catalog, last: number, epoch: number) {
     .run();
   if (!result.meta.changes) throw Error("Fenced");
 }
-async function drainHeld(c: Catalog, drain: Reconcile["drain"]) {
+async function drainHeld(
+  c: Catalog,
+  drain: Reconcile["drain"],
+  verify?: () => Promise<void>,
+) {
   const held = await c.db
     .prepare(
       "SELECT stream FROM catalog_cursor WHERE workspace=? AND stream LIKE 'hold:%' LIMIT 20",
@@ -194,8 +205,10 @@ async function drainHeld(c: Catalog, drain: Reconcile["drain"]) {
     .bind(c.workspace)
     .all<{ stream: string }>();
   for (const { stream } of held.results) {
+    await verify?.();
     await requirePause(c);
     if (!(await drain(stream.slice(5)))) throw Error("Unconfirmed intake");
+    await verify?.();
     await c.db
       .prepare(
         "DELETE FROM catalog_cursor WHERE workspace=? AND stream=? AND EXISTS(SELECT 1 FROM catalog_control WHERE workspace=? AND mode='paused' AND epoch=?)",
@@ -212,7 +225,10 @@ export async function activate(
   c: Catalog,
   checks: Checks,
   drain: Reconcile["drain"],
+  fence?: WriterFence,
 ) {
+  const verify = fence && writerFence(c, fence);
+  await verify?.();
   await requirePause(c);
   if ((await preflight(c, checks)).length) throw Error("Hold");
   const readReceipt = () =>
@@ -247,8 +263,9 @@ export async function activate(
     age > 900000
   )
     throw Error("Incomplete reconciliation");
-  if (await drainHeld(c, drain)) return { status: "more" as const };
+  if (await drainHeld(c, drain, verify)) return { status: "more" as const };
   if ((await preflight(c, checks)).length) throw Error("Hold");
+  await verify?.();
   const current = await readReceipt();
   const elapsed = Date.now() - Number(receipt.position);
   if (
@@ -265,7 +282,7 @@ export async function activate(
     store: await transition(c, "paused", "d1", checks, receipt.checkpoint),
   };
 }
-export async function rollbackPosition(c: Catalog) {
+export async function rollbackPosition(c: Catalog, strict = false) {
   await requirePause(c);
   const value = await c.db
     .prepare(
@@ -273,5 +290,12 @@ export async function rollbackPosition(c: Catalog) {
     )
     .bind(c.workspace, String(c.epoch - 1))
     .first<string>("position");
+  if (
+    (strict || value !== null) &&
+    (typeof value !== "string" ||
+      !/^(0|[1-9]\d*)$/.test(value) ||
+      !Number.isSafeInteger(Number(value)))
+  )
+    throw Error("Invalid checkpoint");
   return Number(value ?? 0);
 }
