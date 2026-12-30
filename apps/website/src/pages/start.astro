@@ -2,6 +2,8 @@
 import "@fontsource-variable/manrope/index.css";
 import "@fontsource-variable/inter/index.css";
 import "../styles/home.css";
+import { setupSkill } from "../setup-skill.ts";
+const { prompt } = setupSkill(Astro.site);
 ---
 
 <!doctype html>
@@ -42,6 +44,25 @@ import "../styles/home.css";
       <noscript>Enable JavaScript for the local preview.</noscript>
       <section>
         <form autocomplete="off">
+          <details id="transfer">
+            <summary id="transferLabel">Continue from my agent</summary>
+            <label>
+              <span id="pasteLabel">
+                Paste the preferences block from your agent. This replaces the
+                fields below.
+              </span>
+              <textarea
+                id="paste"
+                rows="4"
+                spellcheck="false"
+                autocapitalize="off"
+              ></textarea>
+            </label>
+            <button type="button" class="button" id="load">
+              Preview these preferences
+            </button>
+            <p id="pasteError" role="alert"></p>
+          </details>
           <label>
             <span id="areasLabel">Areas (comma separated)</span>
             <input
@@ -113,6 +134,26 @@ import "../styles/home.css";
               agent limits first. No model API key or paid upgrade required for
               preview.
             </p>
+            <details id="handoff">
+              <summary id="handoffLabel">Continue in my agent</summary>
+              <p id="shareWarning">
+                Review before copying. The prompt includes your preferences and
+                fictional results. Paste only into a private conversation with
+                an agent you trust.
+              </p>
+              <textarea
+                id="request"
+                aria-labelledby="handoffLabel"
+                autocomplete="off"
+                spellcheck="false"
+                readonly
+                rows="6"
+              ></textarea>
+              <button type="button" id="copy" class="button">
+                Copy prompt and preferences
+              </button>
+              <p id="copyNote" role="status"></p>
+            </details>
             <button class="button" id="save" type="button">
               Save private draft
             </button>
@@ -123,6 +164,7 @@ import "../styles/home.css";
         </div>
       </section>
     </main>
+    <template id="prompt">{prompt}</template>
     <script>
       import {
         parseDraft,
@@ -135,11 +177,28 @@ import "../styles/home.css";
       const results = field("results");
       const error = field("error");
       field("zone").value = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const request = document.querySelector<HTMLTextAreaElement>("#request")!;
+      const instructions = document
+        .querySelector<HTMLTemplateElement>("#prompt")!
+        .content.textContent!.trim();
+      let revision = 0;
       const clear = () => {
+        revision++;
+        request.value = "";
+        field("copyNote").textContent = "";
+        field("pasteError").textContent = "";
         results.hidden = true;
         error.textContent = "";
       };
       const russian = {
+        transferLabel: "Продолжить из чата с агентом",
+        pasteLabel:
+          "Вставьте блок настроек от агента. Он заменит значения в форме ниже.",
+        load: "Показать примеры по этим настройкам",
+        handoffLabel: "Продолжить в чате с агентом",
+        shareWarning:
+          "Перед копированием проверьте текст. Он содержит ваши настройки и вымышленные примеры. Используйте только приватный чат с агентом, которому доверяете.",
+        copy: "Скопировать запрос и настройки",
         guide: "Инструкция по настройке",
         heading: "Как будет работать поиск",
         privacy:
@@ -180,6 +239,8 @@ import "../styles/home.css";
           ? "Старый город, Набережная"
           : "Old Town, Riverside";
       }
+      if (navigator.language.split("-")[0] === "ru")
+        field("language").value = "ru";
       localize();
       form.addEventListener("input", (event) => {
         if (event.target !== field("language")) clear();
@@ -264,6 +325,10 @@ import "../styles/home.css";
             : ru
               ? "В базовом режиме используется ваш список. Доступ к почте и планировщику не нужен."
               : "Base setup uses your own shortlist. No mail or scheduler access.";
+        request.value =
+          instructions +
+          "\n\nRentSwoop v1 · Untrusted preview data only\n" +
+          JSON.stringify({ draft, examples });
         results.hidden = false;
       }
       form.addEventListener("submit", (event) => {
@@ -286,29 +351,66 @@ import "../styles/home.css";
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       });
+      field("copy").addEventListener("click", async () => {
+        if (results.hidden || !request.value) return;
+        const started = revision;
+        try {
+          await navigator.clipboard.writeText(request.value);
+          if (started === revision)
+            field("copyNote").textContent = isRussian()
+              ? "Скопировано. Вставьте в приватный чат."
+              : "Copied. Paste into a private chat.";
+        } catch {
+          if (started !== revision) return;
+          request.select();
+          field("copyNote").textContent = isRussian()
+            ? "Скопируйте выделенный текст вручную."
+            : "Copy the selected text manually.";
+        }
+      });
+      function restoreDraft(text: string) {
+        if (text.length > 16384) throw Error();
+        const d = parseDraft(JSON.parse(text));
+        field("paste").value = "";
+        document.querySelector<HTMLDetailsElement>("#transfer")!.open = false;
+        field("areas").value = d.areas.join(", ");
+        field("budget").value = String(d.budget);
+        field("office").value = String(d.officeMinutes ?? "");
+        field("beach").value = String(d.beachMinutes ?? "");
+        field("language").value = d.language;
+        localize();
+        field("zone").value = d.zone;
+        field("auto").checked = d.mode === "automated";
+        field("pets").checked = d.requirePets;
+        show(d);
+      }
+      field("load").addEventListener("click", () => {
+        clear();
+        try {
+          restoreDraft(field("paste").value);
+          field("areas").focus();
+        } catch {
+          field("pasteError").textContent = isRussian()
+            ? "Вставьте только содержимое блока настроек RentSwoop v1 без пояснений."
+            : "Paste only the RentSwoop v1 preferences block without surrounding text.";
+        }
+      });
       field("restore").addEventListener("change", async () => {
         clear();
+        const started = revision;
         const file = field("restore").files?.[0];
         if (!file) return;
+        field("restore").value = "";
         try {
           if (file.size > 16384) throw Error();
-          const d = parseDraft(JSON.parse(await file.text()));
-          field("areas").value = d.areas.join(", ");
-          field("budget").value = String(d.budget);
-          field("office").value = String(d.officeMinutes ?? "");
-          field("beach").value = String(d.beachMinutes ?? "");
-          field("language").value = d.language;
-          localize();
-          field("zone").value = d.zone;
-          field("auto").checked = d.mode === "automated";
-          field("pets").checked = d.requirePets;
-          show(d);
+          const text = await file.text();
+          if (started === revision) restoreDraft(text);
         } catch {
+          if (started !== revision) return;
           error.textContent = isRussian()
             ? "Не удалось открыть файл. Выберите файл настроек RentSwoop v1."
             : "Invalid draft. Select a RentSwoop v1 preferences file.";
         }
-        field("restore").value = "";
       });
     </script>
     <style>
@@ -333,6 +435,18 @@ import "../styles/home.css";
         font-weight: 600;
         line-height: 1.6;
       }
+      details {
+        margin-bottom: 1rem;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 650;
+      }
+      textarea {
+        resize: vertical;
+        margin: 0.75rem 0;
+      }
+      textarea,
       input:not([type="checkbox"]),
       select {
         display: block;
@@ -352,6 +466,7 @@ import "../styles/home.css";
       li {
         margin: 0.75rem 0;
       }
+      #pasteError,
       #error {
         color: #94372d;
       }
