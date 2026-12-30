@@ -1,3 +1,4 @@
+import { publishMapData } from "./atlas-downloads.mjs";
 import { buildCity } from "./atlas-tiles.mjs";
 import { build } from "esbuild";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -29,6 +30,7 @@ if (publicDemo)
     /api\/atlas|atlas-launch|tgWebAppData|Invalid Atlas snapshot/,
   );
 await buildCity(outdir + "/assets");
+await publishMapData(outdir);
 if (publicDemo)
   for (let i = 0; i < 9; i++) {
     const file = "home" + i + ".jpg";

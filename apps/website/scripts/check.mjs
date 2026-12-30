@@ -92,3 +92,24 @@ for (const html of [guide, setup]) {
 console.log(
   "Verified static pages, links, metadata, sitemap and search index.",
 );
+
+const mapFiles = unzipSync(readFileSync("dist/atlas/data/barcelona.zip"));
+assert.equal(Object.keys(mapFiles).length, 72 * 3 + 6);
+assert.match(
+  strFromU8(mapFiles["NOTICE.txt"]),
+  /opendatacommons.org\/licenses\/odbl\/1-0/,
+);
+assert.doesNotMatch(
+  read("/atlas/credits.txt"),
+  /github.com\/mkayander\/RentSwoop/,
+);
+for (const name of [
+  "beaches.json",
+  "gyms.json",
+  "metro.json",
+  "transit.json",
+]) {
+  assert.equal(strFromU8(mapFiles[name]), read("/atlas/data/" + name));
+  assert.ok(read("/atlas/data/index.html").includes(name));
+}
+assert.ok(read("/atlas/data/index.html").includes("barcelona.zip"));
