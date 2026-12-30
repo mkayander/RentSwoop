@@ -102,8 +102,12 @@ test("private photo endpoint requires authenticated refresh, exact opaque key an
   expect(extras.expose(data, true, now)).toEqual({});
   const user = "reader",
     password = "p".repeat(32);
+  const source = {
+    check: vi.fn<() => void>(),
+    authorizePhoto: vi.fn<() => Promise<void>>(async () => {}),
+  };
   const server = atlasServer(
-    { origin: "http://127.0.0.1:4180", user, password, extras },
+    { origin: "http://127.0.0.1:4180", user, password, extras, source },
     async () => data,
   );
   const upstream = vi.fn<typeof fetch>();
@@ -178,6 +182,20 @@ test("private photo endpoint requires authenticated refresh, exact opaque key an
       upstream.mockResolvedValueOnce(bad);
       expect((await get(path)).status).toBe(404);
     }
+    source.authorizePhoto.mockRejectedValueOnce(Error("revoked"));
+    expect((await get(path)).status).toBe(503);
+    expect((await get(path)).status).toBe(404);
+    await get("/api/atlas");
+    upstream.mockImplementationOnce(async () => {
+      source.check.mockImplementationOnce(() => {
+        throw Error("drift");
+      });
+      return new Response(bytes, { headers });
+    });
+    const stopped = await get(path);
+    expect(stopped.status).toBe(503);
+    expect(stopped.body).toHaveLength(0);
+    expect((await get(path)).status).toBe(404);
     for (const url of [
       "https://127.0.0.1/img.jpg",
       photo + "?id=private",

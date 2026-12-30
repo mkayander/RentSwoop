@@ -247,3 +247,49 @@ test("reject expired parity, target drift, source changes, partial or denied rea
   expect(site.imported).toBeUndefined();
   expect(site.previous).toEqual(["notion"]);
 });
+
+test("Housing refuses same-generation scope swaps and rollback against stale imported cards", async () => {
+  for (const change of [
+    { epoch: 2 },
+    { household: "other" },
+    { installation: "other" },
+    { workspace: "other" },
+  ]) {
+    const {
+      site,
+      trial,
+      select,
+      remote,
+      reference,
+      replaceImported,
+      transport,
+    } = fixture();
+    const proof = await select();
+    expect((await scheduledHousing(trial, proof)).state).toBe("confirmed");
+    Object.assign(site.selection.target, change);
+    Object.assign(trial.access.target, change);
+    remote.watermark++;
+    transport.mockClear();
+    expect(await scheduledHousing(trial)).toEqual({ state: "stale" });
+    expect(await rehearseHousing(trial, reference, "d1")).toEqual({
+      state: "stale",
+    });
+    expect(transport).not.toHaveBeenCalled();
+    expect(replaceImported).toHaveBeenCalledTimes(1);
+  }
+  const { site, trial, select, remote, reference } = fixture();
+  const proof = await select();
+  expect(await rehearseHousing(trial, reference, "d1")).toEqual({
+    state: "stale",
+  });
+  expect((await scheduledHousing(trial, proof)).state).toBe("confirmed");
+  remote.watermark++;
+  expect(await rehearseHousing(trial, reference, "d1")).toEqual({
+    state: "stale",
+  });
+  remote.watermark--;
+  site.imported!.cards.pop();
+  expect(await rehearseHousing(trial, reference, "d1")).toEqual({
+    state: "stale",
+  });
+});

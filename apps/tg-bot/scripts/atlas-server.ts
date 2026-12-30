@@ -11,6 +11,7 @@ import type { AtlasSnapshot } from "@rentswoop/housing/atlas";
 
 type Access = {
   extras?: AtlasExtras;
+  source?: { check: () => void; authorizePhoto: () => Promise<void> };
   origin: string;
   user: string;
   password: string;
@@ -180,25 +181,37 @@ export function atlasServer(
       );
       return end(401);
     }
-    if (photo) {
-      const bytes = await access.extras?.photo(photo, Date.now());
-      if (!bytes) return end(404);
-      res.setHeader("Content-Type", "image/jpeg");
-      res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-      return res.end(bytes);
+    try {
+      access.source?.check();
+      if (photo) {
+        const bytes = await access.extras?.photo(
+          photo,
+          Date.now(),
+          access.source?.authorizePhoto,
+        );
+        access.source?.check();
+        if (!bytes) return end(404);
+        res.setHeader("Content-Type", "image/jpeg");
+        res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+        return res.end(bytes);
+      }
+      const snapshot = await load();
+      access.source?.check();
+      if (key && !snapshot.homes.some((home) => home.key === key))
+        return end(404);
+      const json = encode(snapshot);
+      res.setHeader("Content-Type", "application/json");
+      if (access.extras) {
+        const extras = access.extras.expose(snapshot, mini, Date.now());
+        return res.end(JSON.stringify({ key, snapshot, extras }));
+      }
+      return res.end(
+        key ? '{"key":"' + key + '","snapshot":' + json + "}" : json,
+      );
+    } catch {
+      access.extras?.invalidate();
+      return end(503);
     }
-    const snapshot = await load();
-    if (key && !snapshot.homes.some((home) => home.key === key))
-      return end(404);
-    const json = encode(snapshot);
-    res.setHeader("Content-Type", "application/json");
-    if (access.extras) {
-      const extras = access.extras.expose(snapshot, mini, Date.now());
-      return res.end(JSON.stringify({ key, snapshot, extras }));
-    }
-    return res.end(
-      key ? '{"key":"' + key + '","snapshot":' + json + "}" : json,
-    );
   };
   return createServer({ requestTimeout: 15000 }, (req, res) => {
     void handle(req, res).catch(() => res.writeHead(503).end());
