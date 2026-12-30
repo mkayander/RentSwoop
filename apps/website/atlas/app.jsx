@@ -957,10 +957,23 @@ function App({ catalog, controls }) {
               </Btn>
             </div>
           </div>
-          <button className="credit" onClick={() => open("About this map")}>
-            <Info /> {demo ? "Demo · illustrative arcs" : "Private"} · ©
-            OpenStreetMap
-          </button>
+          <div className="credit">
+            <button
+              type="button"
+              aria-label="About this map"
+              onClick={() => open("About this map")}
+            >
+              <Info />
+              {demo ? "Demo · illustrative arcs" : "Private"}
+            </button>
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noreferrer"
+            >
+              © OpenStreetMap contributors
+            </a>
+          </div>
           {moving !== null && (
             <div className="tip">
               Tap the map to move {dest[moving].name}
@@ -1538,6 +1551,11 @@ function App({ catalog, controls }) {
                   OpenStreetMap contributors
                 </a>{" "}
                 (ODbL). Interiors via Unsplash.
+              </p>
+              <p>
+                <a href="./data/" target="_blank" rel="noreferrer">
+                  Download map data (ODbL 1.0)
+                </a>
               </p>
               <a href="./credits.txt" target="_blank" rel="noreferrer">
                 Sources and licenses

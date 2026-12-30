@@ -31,6 +31,14 @@ export async function atlas(page, origin, mobile, desktop) {
       .some((r) => r.name.includes("/assets/lod-") && r.decodedBodySize > 0),
   );
   await screenshot("day");
+  assert.equal(
+    await page.$eval(".credit a", (el) => el.href),
+    "https://www.openstreetmap.org/copyright",
+  );
+  await click(".credit button");
+  await page.waitForSelector('dialog a[href="./data/"]');
+  await close();
+  await page.waitForSelector("dialog", { hidden: true });
   await click(".homecard .trips-head .link");
   await expect("Eurofitness Estació del Nord");
   await close();
