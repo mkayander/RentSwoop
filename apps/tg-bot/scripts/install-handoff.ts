@@ -44,6 +44,79 @@ function token(value: unknown) {
   return typeof value === "string" && /^[a-zA-Z0-9._:-]{1,160}$/.test(value);
 }
 
+function inspectRole(
+  p: Profile,
+  state: State,
+  inventory: unknown,
+  prior: SchedulerCheckpoint | undefined,
+  role: string,
+  pause: boolean,
+  now: number,
+) {
+  check(
+    p.mode === "automated" &&
+      state.worker === true &&
+      !state.pending &&
+      /^[a-f0-9]{32}$/.test(state.sources.inventory ?? "") &&
+      /^[a-f0-9]{32}$/.test(state.sources.queue ?? "") &&
+      state.sources.inventory !== state.sources.queue &&
+      (!p.inventory || p.inventory === state.sources.inventory) &&
+      (!p.queue || p.queue === state.sources.queue) &&
+      state.target === hash([p.account, p.bot, p.installation]),
+  );
+  // An old optional task can still run after its profile option was removed.
+  // Permit pausing that exact managed task, never preparing or enabling it.
+  const template = templates(
+    role === "photos" && pause ? { ...p, photos: true } : p,
+    state.sources,
+  ).find((t) => t.role === role);
+  check(template);
+  const report = schedulerStep(template, state.target, inventory, now);
+  const audit = inventory as ProviderAudit;
+  check(
+    report.status !== "failed" &&
+      report.status !== "unsupported" &&
+      audit.version === 2 &&
+      token(audit.principal) &&
+      token(audit.revision) &&
+      audit.exclusive === true &&
+      Array.isArray(audit.managed) &&
+      audit.managed.every(token) &&
+      new Set(audit.tasks.map((t) => t.id)).size === audit.tasks.length &&
+      new Set(audit.managed).size === audit.managed.length &&
+      audit.managed.every((id) =>
+        audit.tasks.some(
+          (t) => t.id === id && t.installation === p.installation,
+        ),
+      ),
+  );
+  if (!pause && !p.photos && !prior?.pending)
+    check(
+      !audit.tasks.some(
+        (t) =>
+          t.installation === p.installation && t.role === "photos" && !t.paused,
+      ),
+    );
+  const account = hash([state.target, audit.principal]);
+  if (prior !== undefined)
+    check(
+      prior &&
+        prior.account === account &&
+        Object.keys(prior).every((k) =>
+          ["account", "previous", "pending"].includes(k),
+        ) &&
+        (prior.previous === undefined ||
+          (typeof prior.previous === "string" &&
+            /^[a-f0-9]{64}$/.test(prior.previous))) &&
+        (prior.pending === undefined || prior.pending?.change),
+    );
+  const current = audit.tasks.find(
+    (t) => t.installation === p.installation && t.role === role,
+  );
+  if (current) check(audit.managed.includes(current.id) && token(current.id));
+  return { audit, current, account, template, report };
+}
+
 // A complete audit is supplied by the household's authenticated agent. An
 // approval stages one conditional change. It never authenticates the caller.
 export function handoff(
@@ -66,57 +139,17 @@ export function handoff(
   checkpoint?: SchedulerCheckpoint;
 } {
   check(
-    p.mode === "automated" &&
-      state.worker === true &&
-      !state.pending &&
-      /^[a-f0-9]{32}$/.test(state.sources.inventory ?? "") &&
-      /^[a-f0-9]{32}$/.test(state.sources.queue ?? "") &&
-      state.sources.inventory !== state.sources.queue &&
-      (!p.inventory || p.inventory === state.sources.inventory) &&
-      (!p.queue || p.queue === state.sources.queue) &&
-      state.target === hash([p.account, p.bot, p.installation]),
-  );
-  check(
     operation === "prepare" || operation === "pause" || operation === "enable",
   );
-  const template = templates(p, state.sources).find((t) => t.role === role);
-  check(template);
-  const report = schedulerStep(template, state.target, inventory, now);
-  const audit = inventory as ProviderAudit;
-  check(
-    report.status !== "failed" &&
-      report.status !== "unsupported" &&
-      audit.version === 2 &&
-      token(audit.principal) &&
-      token(audit.revision) &&
-      audit.exclusive === true &&
-      Array.isArray(audit.managed) &&
-      audit.managed.every(token) &&
-      new Set(audit.tasks.map((t) => t.id)).size === audit.tasks.length &&
-      new Set(audit.managed).size === audit.managed.length &&
-      audit.managed.every((id) =>
-        audit.tasks.some(
-          (t) => t.id === id && t.installation === p.installation,
-        ),
-      ),
+  const { audit, current, account, template, report } = inspectRole(
+    p,
+    state,
+    inventory,
+    prior,
+    role,
+    operation === "pause",
+    now,
   );
-  const account = hash([state.target, audit.principal]);
-  if (prior !== undefined)
-    check(
-      prior &&
-        prior.account === account &&
-        Object.keys(prior).every((k) =>
-          ["account", "previous", "pending"].includes(k),
-        ) &&
-        (prior.previous === undefined ||
-          (typeof prior.previous === "string" &&
-            /^[a-f0-9]{64}$/.test(prior.previous))) &&
-        (prior.pending === undefined || prior.pending?.change),
-    );
-  const current = audit.tasks.find(
-    (t) => t.installation === p.installation && t.role === role,
-  );
-  if (current) check(audit.managed.includes(current.id) && token(current.id));
   const details = {
     version: 1,
     role,
@@ -247,4 +280,49 @@ export async function submitHandoff(
   await host.applyOnce(pending.request, plan.checkpoint.pending.change);
   return handoff(p, state, await host.inspect(), stored, role, operation, now())
     .status;
+}
+
+// Inventory only. Configuration cannot prove that in-flight work has drained
+// or that provider authorization or the Worker schedule has been revoked.
+export function disconnectPlan(
+  p: Profile,
+  state: State,
+  inventory: unknown,
+  prior: SchedulerCheckpoint | undefined,
+  now: number,
+) {
+  check(prior && !prior.pending);
+  const roles = ["mail", "review", "photos"].map((role) => {
+    const { current, audit } = inspectRole(
+      p,
+      state,
+      inventory,
+      prior,
+      role,
+      true,
+      now,
+    );
+    return {
+      role,
+      status: !current
+        ? "absent"
+        : current.paused
+          ? "paused"
+          : audit.write === true
+            ? "pause_required"
+            : "manual_pause_required",
+    };
+  });
+  const manual = roles.some((r) => r.status === "manual_pause_required");
+  const pending = manual || roles.some((r) => r.status === "pause_required");
+  return {
+    version: 1,
+    roles,
+    next: manual
+      ? "pause_owned_tasks_in_provider"
+      : pending
+        ? "approve_each_pause"
+        : "verify_drain_and_worker_schedule",
+    exit: pending ? 2 : 0,
+  };
 }

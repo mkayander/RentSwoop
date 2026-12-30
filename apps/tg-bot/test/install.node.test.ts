@@ -146,6 +146,8 @@ test("clean installation verifies each side effect, resumes without repeats and 
   );
   const state: State = { ...fresh(), sources: { inventory } };
   const uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  let installation = base.installation,
+    selected = false;
   let webhook = "",
     pair = "",
     worker = false,
@@ -183,7 +185,10 @@ test("clean installation verifies each side effect, resumes without repeats and 
               bindings: [
                 { name: "DB", id: uuid },
                 { name: "NOTION_SOURCE", text: inventory },
-                { name: "INSTALLATION", text: base.installation },
+                { name: "INSTALLATION", text: installation },
+                ...(selected
+                  ? [{ name: "CATALOG_SELECTION", type: "json" }]
+                  : []),
                 ...secrets.map((name) => ({ name, type: "secret_text" })),
               ],
             }
@@ -280,6 +285,18 @@ test("clean installation verifies each side effect, resumes without repeats and 
     "schedule",
     "config",
   ]);
+  installation = "other-household";
+  await expect(inspect()).rejects.toThrow("ownership");
+  installation = base.installation;
+  selected = true;
+  await expect(inspect()).rejects.toThrow("ownership");
+  selected = false;
+  service.live!.vars.CATALOG_SELECTION = { mode: "d1" };
+  await expect(inspect()).rejects.toThrow("identity");
+  delete service.live!.vars.CATALOG_SELECTION;
+  service.live!.vars.INSTALLATION = "stale";
+  await expect(inspect()).rejects.toThrow("identity");
+  service.live!.vars.INSTALLATION = base.installation;
   const automated = {
     ...base,
     mode: "automated" as const,

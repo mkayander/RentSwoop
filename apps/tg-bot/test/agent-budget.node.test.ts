@@ -203,3 +203,27 @@ test("synthetic comparison isolates quota and cache effects with outbound reques
   ).toBe(4);
   expect(denied).not.toHaveBeenCalled();
 });
+test("reservations bind the last complete preview's caps and offline state, including a ledger upgrade", () => {
+  const db = new DatabaseSync(":memory:");
+  budget(db, [a], limits, now, false, "owner");
+  for (const change of [{ minutes: 5 }, { batch: 3 }, { daily: 6 }])
+    expect(() =>
+      budget(db, [a], { ...limits, ...change }, now, true, "owner"),
+    ).toThrow(/Invalid/);
+  expect(() => budget(db, [a], limits, now, true)).toThrow(/Invalid/);
+  const offline = { ...limits, available: false };
+  budget(db, [a], offline, now, false, "owner");
+  expect(budget(db, [a], offline, now, true, "owner").jobs).toEqual([]);
+  budget(db, undefined, limits, now, false, "owner");
+  expect(() => budget(db, [a], limits, now, true, "owner")).toThrow(/Invalid/);
+  expect(budget(db, [a], limits, now, false, "owner").usedBefore).toBe(0);
+  expect(budget(db, [a], limits, now, true, "owner").jobs).toHaveLength(1);
+  db.exec("DROP TABLE preview");
+  expect(() => budget(db, [b], limits, now + hour, true, "owner")).toThrow(
+    /Invalid/,
+  );
+  expect(budget(db, [b], limits, now + hour, false, "owner").usedBefore).toBe(
+    1,
+  );
+  db.close();
+});
