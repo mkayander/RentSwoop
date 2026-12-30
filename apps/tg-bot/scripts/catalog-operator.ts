@@ -85,7 +85,39 @@ export async function operator(
   )
     throw Error("Operator scope required");
   const view = mode === "inventory" || mode === "queue";
-  const client = remoteCatalog(access, view ? 101 : 4, transport);
+  const client = remoteCatalog(
+    access,
+    mode === "readiness" ? 201 : view ? 101 : 4,
+    transport,
+  );
+  if (mode === "readiness") {
+    if (output !== undefined || input) throw Error("Invalid arguments");
+    const report = await client.capabilities();
+    if (report.ratingProperty !== access.ratingProperty)
+      throw Error("Rating mapping changed");
+    const inventory = await client.inventory();
+    const queue = await client.inventory("queue");
+    if (inventory.watermark !== queue.watermark || inventory.watermark < 0)
+      throw Error("Catalog drift");
+    const homes = new Map(inventory.rows.map((r) => [r.page, r]));
+    if (
+      inventory.rows.some((r) => homes.get(r.home)?.home !== r.home) ||
+      queue.rows.some((r) => {
+        const target = r.fields.Apartment;
+        return (
+          typeof target !== "string" || homes.get(target)?.listing !== r.listing
+        );
+      })
+    )
+      throw Error("Unresolved references");
+    return {
+      mode,
+      inventory: inventory.rows.length,
+      queue: queue.rows.length,
+      operations: report.operations,
+      projection: report.projection,
+    };
+  }
   if (view) {
     if (!output || !isAbsolute(output) || input)
       throw Error("Private destination required");
@@ -95,7 +127,7 @@ export async function operator(
   }
   if (
     output !== undefined ||
-    !["preview", "apply"].includes(mode) ||
+    !["preview", "apply", "confirm"].includes(mode) ||
     input.length > 32000
   )
     throw Error("Invalid arguments");
@@ -120,7 +152,7 @@ export async function operator(
       ]),
     )
     .digest("hex");
-  if (mode === "apply" && confirmation !== digest)
+  if (mode !== "preview" && confirmation !== digest)
     throw Error("Preview required");
   if (
     edit.op === "rate" &&
@@ -145,7 +177,8 @@ export async function operator(
     return { mode, op: edit.op, expected: edit.expected, confirmation: digest };
   }
 
-  const { current } = await client.apply(edit);
+  const { current } =
+    mode === "confirm" ? await client.confirm(edit) : await client.apply(edit);
   if (!matches(current, edit, access.ratingProperty))
     throw Error("Unconfirmed field");
   return { mode, op: edit.op, version: current.version, verified: true };
@@ -153,7 +186,7 @@ export async function operator(
 if (import.meta.main) {
   try {
     const args = process.argv.slice(2);
-    const input = ["apply", "preview"].includes(args[0])
+    const input = ["apply", "preview", "confirm"].includes(args[0])
       ? readFileSync(0, "utf8")
       : "";
     console.log(JSON.stringify(await operator(args, input)));
