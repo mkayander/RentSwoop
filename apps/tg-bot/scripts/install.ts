@@ -357,6 +357,7 @@ function build(p: Profile, state: State) {
             ? "Check Cloudflare account, free capacity, D1, Worker, BotFather token, CHAT, OWNER_ID and active webhook. Stop on drift."
             : "Verify private task inventory and ownership.",
         undefined,
+        undefined,
         "failed",
       );
     }
@@ -434,11 +435,16 @@ function prepare(approval?: string) {
     rmdirSync(lock);
   }
 }
-async function main() {
+type HostGuard = {
+  profile: string;
+  beforeWrite: (action: string) => Promise<void>;
+};
+async function main(args = process.argv.slice(2), guard?: HostGuard) {
   const {
     positionals: [cmd, action, ...extra],
     values,
   } = parseArgs({
+    args,
     allowPositionals: true,
     options: {
       demo: { type: "boolean" },
@@ -513,6 +519,12 @@ async function main() {
   if (changing) mkdirSync(lock, { mode: 0o700 });
   try {
     const p = checkProfile(privateFile(file));
+    if (
+      guard &&
+      (guard.profile !== hash(p) ||
+        p.account !== process.env.CLOUDFLARE_ACCOUNT_ID)
+    )
+      throw Error("wrong profile");
     const state = accountState(p);
     const scheduleFile = dir + "/scheduler.json";
     const previous: SchedulerCheckpoint | undefined = existsSync(scheduleFile)
@@ -670,6 +682,14 @@ async function main() {
       throw Error("approval");
     const run = plan.runs.get(result.next);
     if (!run) throw Error("manual");
+    if (guard) {
+      await guard.beforeWrite(result.next);
+      if (
+        hash(privateFile(file)) !== guard.profile ||
+        p.account !== process.env.CLOUDFLARE_ACCOUNT_ID
+      )
+        throw Error("changed profile");
+    }
     state.pending = result.next;
     if (
       (result.next === "inventory" ||
@@ -736,5 +756,128 @@ if (
       }),
     );
     process.exitCode = 1;
+  }
+}
+
+// Private, single-household host boundary. Only the trusted host constructs
+// these callbacks. Never expose a raw command runner or a provider token.
+const supported = [
+  "inventory",
+  "queue",
+  "contacts",
+  "database",
+  "bindings",
+  "schema",
+  "worker",
+  "templates",
+] as const;
+type HostedStep = (typeof supported)[number];
+type Consent = {
+  step: HostedStep;
+  decision: "create" | "change";
+  effect: string;
+  digest: string;
+  expires: number;
+};
+export type SetupHost = {
+  profile: string;
+  allowed: readonly HostedStep[];
+  authorized: (
+    profile: string,
+    step: HostedStep | "inspect",
+  ) => Promise<boolean>;
+  confirm: (request: Readonly<Consent>) => Promise<string | null>;
+};
+export async function hostStep(host: SetupHost) {
+  const blocked = { status: "blocked" } as const;
+  try {
+    const { profile, authorized, confirm } = host;
+    const allowed = new Set(host.allowed);
+    if (
+      typeof profile !== "string" ||
+      !/^[a-f0-9]{64}$/.test(profile) ||
+      (await authorized(profile, "inspect")) !== true
+    )
+      return blocked;
+    const inspect = await main(["setup", "plan"], {
+      profile,
+      beforeWrite: async () => {
+        throw Error("read only");
+      },
+    });
+    if (
+      !("actions" in inspect) ||
+      !Array.isArray(inspect.actions) ||
+      !("next" in inspect)
+    )
+      return blocked;
+    const action = inspect.actions.find((a) => a.id === inspect.next);
+    if (inspect.actions.some((a) => a.status === "failed"))
+      return { status: "reconcile" } as const;
+    if (!action)
+      return inspect.exit === 0 && inspect.installation !== "interrupted"
+        ? ({ status: "ready" } as const)
+        : blocked;
+    const step = supported.find((x) => x === action.id);
+    if (
+      !step ||
+      !allowed.has(step) ||
+      !inspect.approval ||
+      (action.decision !== "create" && action.decision !== "change")
+    )
+      return { status: "manual", step: action.id } as const;
+    if ((await authorized(profile, step)) !== true) return blocked;
+    const expires = Date.now() + 300000;
+    const digest = hash({
+      profile,
+      step,
+      approval: inspect.approval,
+      expires,
+      nonce: randomUUID(),
+    });
+    const answer = await confirm(
+      Object.freeze({
+        step,
+        decision: action.decision,
+        effect: action.effect,
+        digest,
+        expires,
+      }),
+    );
+    if (answer === null) return { status: "declined", step } as const;
+    if (
+      answer !== digest ||
+      Date.now() >= expires ||
+      (await authorized(profile, "inspect")) !== true
+    )
+      return blocked;
+    const outcome = await main(
+      ["setup", "resume", "--approve", inspect.approval],
+      {
+        profile,
+        async beforeWrite(id) {
+          if (
+            id !== step ||
+            (await authorized(profile, "inspect")) !== true ||
+            (await authorized(profile, step)) !== true ||
+            Date.now() >= expires
+          )
+            throw Error("authorization changed");
+        },
+      },
+    );
+    if (
+      !("actions" in outcome) ||
+      !Array.isArray(outcome.actions) ||
+      !outcome.actions.some(
+        (a) => a.id === step && a.status === "ready" && a.decision === "reuse",
+      )
+    )
+      return blocked;
+    return { status: "verified", step } as const;
+  } catch {
+    // A provider may have committed before the failure. Keep the pending
+    // checkpoint and never turn this result into a retry instruction.
+    return { status: "reconcile" } as const;
   }
 }

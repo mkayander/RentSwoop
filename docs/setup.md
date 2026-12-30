@@ -49,6 +49,17 @@ Preparation is local. Exit 2 indicates pending consent, an approval request or a
 
 The subsequent plan needs separate provider access. Apply each action through the existing approval flow. Pairing and enabling delivery still require explicit participation. The browser never receives provider identifiers or the profile.
 
+### Run one action on a private host
+
+After preparation, an authenticated Linux host can import `hostStep` from [install.ts](../apps/tg-bot/scripts/install.ts). Run one pinned installer process per installation in `apps/tg-bot` with the original private directory, trusted toolchain and scoped credentials. Keep all callbacks inside the trusted process. Never give a model or browser a command runner, profile contents, digest signing authority or provider tokens.
+
+1. Pin `profile` independently using the installation module's `hash` of the reviewed profile object. Bind that fingerprint to the authenticated household and destination in the host's private storage. Reject changed accounts and expired consent. Supply the selected Cloudflare account ID even before the first workspace read.
+2. Pass an explicit `allowed` subset of inventory, queue, contacts, database, bindings, schema, worker and templates. Use only a fresh isolated installation. Check backups and quota separately before permitting schema or deployment. The host's `authorized(profile, step)` checks the current session and provider grants for inspection and each change. Deny unknown steps.
+3. In `confirm`, display the bound destination privately with the proposed step, decision and effect. Return the exact challenge digest only after explicit approval, or null on denial. A challenge expires in five minutes. The host replans under the installer lock and checks authorization again before writing. There is no HTTP listener or bundled authentication provider.
+4. A verified result covers one read-back, never the entire setup. Start the next step from a fresh inspection. On blocked, declined or manual, stop and resolve consent or follow the regular operator workflow. On reconcile, inspect remote effects and the saved checkpoint privately before continuing. Never loop automatically on an uncertain change. Pairing, webhook configuration, commands, task activation and delivery remain outside this adapter. Ready describes the installer plan only.
+
+Run `pnpm test install-host` for the network-free host example with a simulated Notion account and consent changes.
+
 ### Plan and resume
 
 The CLI emits a single version 1 JSON object on stdout. Prompts go to stderr. Exit 0 means the selected checks passed, 2 means more work or missing evidence, and 1 means invalid input or an unsuccessful operation. A plan includes ordered action IDs, dependencies, effects, decisions, statuses, the next action and an approval digest when applicable. Later resources appear after prerequisites resolve. Plan and doctor use read-only observations. The D1 query API uses POST even for SELECT. Demo stays offline.
