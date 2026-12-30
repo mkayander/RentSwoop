@@ -22,7 +22,7 @@ import {
   type State,
   type Profile,
 } from "./installation.ts";
-import { workspace, type Api } from "./install-workspace.ts";
+import { workspace, recoverSource, type Api } from "./install-workspace.ts";
 import {
   handoff,
   disconnectPlan,
@@ -368,6 +368,7 @@ async function main() {
     allowPositionals: true,
     options: {
       demo: { type: "boolean" },
+      "recover-source": { type: "boolean" },
       "recover-db": { type: "boolean" },
       draft: { type: "boolean" },
       role: { type: "string" },
@@ -377,7 +378,8 @@ async function main() {
     },
   });
   if (
-    (values["recover-db"] &&
+    (values["recover-source"] && values["recover-db"]) ||
+    ((values["recover-db"] || values["recover-source"]) &&
       ((action !== "plan" && action !== "resume") ||
         values.demo ||
         values.activate)) ||
@@ -473,16 +475,17 @@ async function main() {
       };
     }
     if (changing && previous?.pending) throw Error("pending scheduler request");
-    if (values["recover-db"]) {
+    if (values["recover-db"] || values["recover-source"]) {
       const cf = process.env.CLOUDFLARE_API_TOKEN;
       if (
-        !cf ||
-        process.env.CLOUDFLARE_ACCOUNT_ID !== p.account ||
+        (values["recover-db"] &&
+          (!cf || process.env.CLOUDFLARE_ACCOUNT_ID !== p.account)) ||
         existsSync(live) ||
         previous
       )
         throw Error("target");
-      const candidate = dir + "/database-id";
+      const candidate =
+        dir + (values["recover-db"] ? "/database-id" : "/notion-database-id");
       const readId = () => {
         const st = lstatSync(candidate);
         if (
@@ -495,17 +498,31 @@ async function main() {
         return readFileSync(candidate, "utf8").trim();
       };
       const id = readId();
-      const { checkpoint: recovered, ...report } = await recoverDatabase(
-        p,
-        state,
-        id,
-        service(
-          "https://api.cloudflare.com/client/v4/accounts/" + p.account + "/",
-          cf,
-          true,
-        ),
-        values.approve,
-      );
+      const { checkpoint: recovered, ...report } = values["recover-source"]
+        ? await recoverSource(
+            p,
+            state,
+            id,
+            service(
+              "https://api.notion.com/v1/",
+              process.env.RENTSWOOP_NOTION?.replace(/^Bearer\s+/i, "") ||
+                credentialStore().load("notion"),
+            ),
+            values.approve,
+          )
+        : await recoverDatabase(
+            p,
+            state,
+            id,
+            service(
+              "https://api.cloudflare.com/client/v4/accounts/" +
+                p.account +
+                "/",
+              cf!,
+              true,
+            ),
+            values.approve,
+          );
       if (recovered) {
         if (
           !changing ||
@@ -571,6 +588,20 @@ async function main() {
     const run = plan.runs.get(result.next);
     if (!run) throw Error("manual");
     state.pending = result.next;
+    if (
+      (result.next === "inventory" ||
+        result.next === "queue" ||
+        result.next === "contacts") &&
+      result.actions.some(
+        (a) => a.id === result.next && a.decision === "create",
+      )
+    )
+      state.sourceRequest = {
+        role: result.next,
+        profile: hash([p, state.sources]),
+        attempt: randomUUID(),
+      };
+    else delete state.sourceRequest;
     if (result.next === "database" && !state.db)
       state.databaseRequest = {
         plan: values.approve!,
@@ -596,6 +627,7 @@ async function main() {
       throw Error("unverified");
     state.verified = [...new Set([...(state.verified ?? []), result.next])];
     delete state.pending;
+    delete state.sourceRequest;
     delete state.databaseRequest;
     save(checkpoint, state);
     return check.result();
