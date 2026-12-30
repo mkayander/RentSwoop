@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { test, expect } from "vitest";
 import { outcome } from "../connector/index.js";
 import { coverage } from "../scripts/connector-coverage.ts";
