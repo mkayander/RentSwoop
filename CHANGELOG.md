@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.31.0](https://github.com/mkayander/RentSwoop/compare/v1.30.1...v1.31.0) (2026-12-30)
+
+
+### Features
+
+* **atlas:** fill the visible city with level-of-detail building tiles ([#266](https://github.com/mkayander/RentSwoop/issues/266)) ([12ae78e](https://github.com/mkayander/RentSwoop/commit/12ae78e98355c057596afa48da76bc89a732b292))
+* **catalog:** reconcile scoped receipts with original scheduler evidence ([680e1eb](https://github.com/mkayander/RentSwoop/commit/680e1eb7be09da302968e7179fb2416ce3505428))
+* **catalog:** reconcile scoped receipts with original scheduler evidence ([43144d0](https://github.com/mkayander/RentSwoop/commit/43144d093ebe9e3b8072fabd64aca96c07b9e78a))
+* **catalog:** verify private shadow reads and bound scheduled work and recovery ([#265](https://github.com/mkayander/RentSwoop/issues/265)) ([d252e6c](https://github.com/mkayander/RentSwoop/commit/d252e6c1c9d474a63b221c2e4d766189af1b342e))
+* **connector:** self-host a private OAuth journal with replay-only trials ([#264](https://github.com/mkayander/RentSwoop/issues/264)) ([e171d20](https://github.com/mkayander/RentSwoop/commit/e171d20ba07c6b06d20216e533633476526c5200))
+* **setup:** recover interrupted D1 creation with verified local approval ([c8547fd](https://github.com/mkayander/RentSwoop/commit/c8547fd40b72265aa545e521840351114dc37290))
+* **setup:** recover interrupted D1 creation with verified local approval ([8b39a91](https://github.com/mkayander/RentSwoop/commit/8b39a9142d527f2bcd1b0a36e6ce947492a33f50))
+* **website:** transfer validated rental previews between browser and agent ([7b52483](https://github.com/mkayander/RentSwoop/commit/7b5248303181ae9afa4511b293ad62fb68a9ab0f))
+* **website:** transfer validated rental previews between browser and agent ([82a2b7b](https://github.com/mkayander/RentSwoop/commit/82a2b7b34675f95e7b4de3ac307ed70c650083a8))
+
+
+### Bug Fixes
+
+* **catalog:** retain actor access constraints on receipt reads ([6bdf563](https://github.com/mkayander/RentSwoop/commit/6bdf5635e8c1a379154119fcff660818191da5cc))
+* **recovery:** verify catalog and ledger parity in frozen restores ([7af2b8f](https://github.com/mkayander/RentSwoop/commit/7af2b8fc91f0a5bf32adc0aebc2f934dff9bad6c))
+* **recovery:** verify catalog and ledger parity in frozen restores ([cc0e273](https://github.com/mkayander/RentSwoop/commit/cc0e2734c6780ecff0c63b8c234b80f6aead1135))
+* **setup:** validate attempt identity and isolate resume arguments ([d203604](https://github.com/mkayander/RentSwoop/commit/d2036040a1a11120b28c378e7ea3b79d0bd5469f))
+* **website:** localize the setup preview and restore the draft language ([#244](https://github.com/mkayander/RentSwoop/issues/244)) ([89ac5e6](https://github.com/mkayander/RentSwoop/commit/89ac5e695b4be7cca02ecb6dc1485a5dc2c84b1f))
+
 ## [1.30.1](https://github.com/mkayander/RentSwoop/compare/v1.30.0...v1.30.1) (2026-12-29)
 
 
