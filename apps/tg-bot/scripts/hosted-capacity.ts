@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-// Aggregate evidence only. No account IDs, source records or external requests.
+// Numeric evidence only. No account IDs, source records or external requests.
 const limits = {
   reads: 5000000,
   writes: 100000,
@@ -16,6 +16,82 @@ type Phase = Record<keyof typeof limits, number> & {
   cpuP99Ms: number;
   samples: number;
 };
+type Invocation = {
+  sequence: number;
+  at: number;
+  cpuMs: number;
+  queries: number;
+  external: number;
+  reads: number;
+  writes: number;
+};
+type Raw = Pick<
+  Phase,
+  "reads" | "writes" | "requests" | "accountBytes" | "databaseBytes"
+> & {
+  invocations: Invocation[];
+};
+
+function summarize(
+  phase: Raw,
+  measuredAt: number,
+  now: number,
+  seen: Set<number>,
+) {
+  const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
+  if (
+    !Array.isArray(phase?.invocations) ||
+    phase.invocations.length < 100 ||
+    phase.invocations.length > limits.requests ||
+    phase.invocations.length > phase.requests ||
+    ["queries", "external", "cpuMaxMs", "cpuP95Ms", "cpuP99Ms", "samples"].some(
+      (key) => Object.hasOwn(phase, key),
+    )
+  )
+    return;
+  const cpu: number[] = [];
+  let queries = 0,
+    external = 0,
+    reads = 0,
+    writes = 0;
+  for (const row of phase.invocations) {
+    if (
+      !row ||
+      !count(row.sequence) ||
+      seen.has(row.sequence) ||
+      !count(row.at) ||
+      row.at > measuredAt ||
+      now - row.at > 86400000 ||
+      !Number.isFinite(row.cpuMs) ||
+      row.cpuMs < 0 ||
+      ![row.queries, row.external, row.reads, row.writes].every(count) ||
+      (row.queries === 0 && (row.reads || row.writes))
+    )
+      return;
+    seen.add(row.sequence);
+    cpu.push(row.cpuMs);
+    queries = Math.max(queries, row.queries);
+    external = Math.max(external, row.external);
+    reads += row.reads;
+    writes += row.writes;
+  }
+  if (reads > phase.reads || writes > phase.writes || !queries || !reads)
+    return;
+  cpu.sort((a, b) => a - b);
+  const rank = (percent: number) =>
+    cpu[Math.ceil((cpu.length * percent) / 100) - 1];
+  return {
+    queries,
+    external,
+    cpuMaxMs: rank(100),
+    cpuP95Ms: rank(95),
+    cpuP99Ms: rank(99),
+    samples: cpu.length,
+    sampledReads: reads,
+    sampledWrites: writes,
+  };
+}
+
 export function capacity(input: unknown, now = Date.now()) {
   const report = input as Record<(typeof phases)[number], Phase> & {
     hosted: boolean;
@@ -25,6 +101,7 @@ export function capacity(input: unknown, now = Date.now()) {
   };
   const reasons: string[] = [];
   if (
+    !Number.isSafeInteger(now) ||
     report?.hosted !== true ||
     !Number.isSafeInteger(report.measuredAt) ||
     report.measuredAt > now ||
@@ -33,8 +110,28 @@ export function capacity(input: unknown, now = Date.now()) {
     reasons.push("fresh hosted evidence");
   for (const key of ["storageDays", "payloadDays"] as const)
     if (!Number.isFinite(report?.[key]) || report[key] <= 30) reasons.push(key);
+  const raw = phases.some((name) =>
+    Object.hasOwn(report?.[name] ?? {}, "invocations"),
+  );
+  const seen = new Set<number>();
+  const observations: Partial<
+    Record<(typeof phases)[number], ReturnType<typeof summarize>>
+  > = {};
   const utilization = phases.map((name) => {
-    const phase = report?.[name];
+    let phase = report?.[name];
+    if (raw) {
+      const summary = summarize(
+        phase as unknown as Raw,
+        report.measuredAt,
+        now,
+        seen,
+      );
+      if (!summary) reasons.push(name + ".invocations");
+      else {
+        observations[name] = summary;
+        phase = { ...phase, ...summary };
+      }
+    }
     if (
       !Number.isSafeInteger(phase?.samples) ||
       phase.samples < 100 ||
@@ -69,6 +166,7 @@ export function capacity(input: unknown, now = Date.now()) {
     );
   });
   return {
+    ...(raw ? { observations } : {}),
     headroom: reasons.length === 0,
     reasons,
     steady: utilization[0],
