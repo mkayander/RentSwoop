@@ -51,6 +51,22 @@ Pipe private aggregate JSON to `node apps/tg-bot/scripts/hosted-capacity.ts`. Ex
 
 Use hosted true, measuredAt (UTC milliseconds within 24 hours), storageDays (earliest projected storage limit), payloadDays and three objects named steady, peak and recovery. Each contains daily account totals reads, writes and requests including retries, peak accountBytes and databaseBytes, per-invocation maxima queries (D1 calls including batches) and external (external subrequests), samples, cpuP95Ms, cpuP99Ms and cpuMaxMs. Record at least 100 hosted invocations per phase. Separate incremental scans, full audits, initial migration and recovery in the private measurement log. Retain raw aggregate values with the utilization report. Missing measures, 80% utilization or 30 days or less to either limit require investigation. These margins are rehearsal policy.
 
+For automatic calculation, keep the same account totals and storage peaks for each phase. Replace all six fields queries, external, samples, cpuP95Ms, cpuP99Ms and cpuMaxMs with an `invocations` array in **every** phase. Supply 100–100,000 distinct records per phase. Each record contains only numeric counters, for example:
+
+```json
+{
+  "sequence": 1,
+  "at": 1798646400000,
+  "cpuMs": 2.5,
+  "queries": 4,
+  "external": 1,
+  "reads": 32,
+  "writes": 0
+}
+```
+
+Derive sequence from a stable private invocation index unique across phases. Use actual UTC milliseconds for at, no later than measuredAt and within 24 hours of the check. Include retries as distinct invocations. Collect account totals for the same daily window covering each sample set. The tool rejects repeated sequence numbers and totals smaller than the samples. It computes nearest-rank CPU percentiles, maxima and sampled row sums in observations. Utilization still uses account-wide totals. Keep the underlying capture private and verify its completeness independently. Local measurements must set hosted to false.
+
 Free limits checked 2026-12-29 against [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) and [Worker limits](https://developers.cloudflare.com/workers/platform/limits/). Recheck limits before any hosted trial.
 
 ## Pair a journal restore with the catalog freeze
