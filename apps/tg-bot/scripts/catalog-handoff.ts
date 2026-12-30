@@ -161,7 +161,7 @@ export async function restore(
     last = event.seq;
   }
   if (results.length > 20 || (await drainHeld(c, adapter.drain, verify))) {
-    await saveCheckpoint(c, last, c.epoch - 1);
+    await saveCheckpoint(c, last, c.epoch - 1, checkpoint, !!verify);
     return { status: "more" as const, last };
   }
   if (
@@ -184,12 +184,36 @@ async function requirePause(c: Catalog) {
     throw Error("Fenced");
 }
 
-async function saveCheckpoint(c: Catalog, last: number, epoch: number) {
+// A resumed rollback can advance within the same pause epoch while an older
+// adapter is awaiting a receipt. Compare the original cursor in the write.
+// Only an isolated rollback from zero may begin without a saved cursor.
+async function saveCheckpoint(
+  c: Catalog,
+  last: number,
+  epoch: number,
+  expected?: number,
+  strict = false,
+) {
   const result = await c.db
     .prepare(
-      "INSERT OR REPLACE INTO catalog_cursor(workspace,stream,position,detail) SELECT workspace,'handoff',?,? FROM catalog_control WHERE workspace=? AND epoch=? AND mode='paused'",
+      `INSERT OR REPLACE INTO catalog_cursor(workspace,stream,position,detail)
+       SELECT workspace,'handoff',?,? FROM catalog_control
+       WHERE workspace=? AND epoch=? AND mode='paused'
+       AND (? IS NULL OR COALESCE((
+         SELECT CASE WHEN position=? AND detail=? THEN 1 ELSE 0 END
+         FROM catalog_cursor WHERE workspace=catalog_control.workspace AND stream='handoff'
+       ), ?)=1)`,
     )
-    .bind(String(last), String(epoch), c.workspace, c.epoch)
+    .bind(
+      String(last),
+      String(epoch),
+      c.workspace,
+      c.epoch,
+      expected ?? null,
+      String(expected ?? 0),
+      String(epoch),
+      !strict && expected === 0 ? 1 : 0,
+    )
     .run();
   if (!result.meta.changes) throw Error("Fenced");
 }

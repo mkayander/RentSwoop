@@ -103,6 +103,8 @@ Use [preflight, hold and restore](../../apps/tg-bot/scripts/catalog-handoff.ts) 
 3. For rollback pause D1, fence all writers, and run restore from the saved checkpoint. Apply at most 20 ordered deltas at a time including ratings and review results. Require idempotent read-back and drain retained references. Resume from the returned sequence only on success. Stop on any uncertainty. Reconcile the final snapshot before restoring Notion. Never roll back delivery claims or silently fall back.
 4. Monitor queue ownership, summary claims, unknown sends, stale epochs, projection lag and quota. Record decision, date, blocked gates, fallback owner and next evidence. Current decision remains **hold** pending actual actor permissions, end-to-end Worker routing, exclusive Notion projection and hosted measurements.
 
+Run `pnpm test rollback-race` to reproduce overlapping rollback attempts, lost responses and arrivals during a drain on synthetic local D1. A paused epoch alone cannot distinguish a restarted process from a delayed one. Each rollback chunk must still own its starting cursor when saving progress. On a fencing error stop the old process, verify the external writer lock and read the durable checkpoint again. The receiving adapter must deduplicate replay by original sequence and held reference even if the previous response was lost.
+
 ## Scheduled access decision record
 
 Copy this table into a private operator record. Keep a separate row for each enabled trigger, including multiple triggers owned by one actor. Use one of observed, simulated, unavailable or not installed. Confirm absence with the operator. Keep only the role and anonymous receipt reference. Never put credentials or production IDs into a prompt.
