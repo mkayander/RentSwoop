@@ -81,11 +81,13 @@ async function setup() {
     command: unknown,
     scope = target,
     secret: string | null = JSON.stringify(cfg),
+    shadow = false,
   ) =>
     api.fetch(
       new Request(origin + catalogPath, {
         method: "POST",
         headers: {
+          ...(shadow ? { "x-catalog-mode": "shadow" } : {}),
           authorization: "Bearer " + token(i),
           "content-type": "application/json",
         },
@@ -476,4 +478,39 @@ test("enrichment writes only supported gaps with a current review watermark and 
   expect(field((await readPage(c, base.page))!.row, rentalColumn)).toBe(
     "manual",
   );
+});
+
+test("shadow comparisons require an explicit read-only host, caller and storage mode", async () => {
+  const { send, cfg } = await setup();
+  const shadow = {
+    ...cfg,
+    shadowOnly: true,
+    grants: [cfg.grants[0], cfg.grants[6]],
+  };
+  const secret = JSON.stringify(shadow);
+  expect((await send(0, read, target, secret, true)).status).toBe(409);
+  await db.exec("UPDATE catalog_control SET mode='shadow'");
+  expect((await send(0, read, target, secret)).status).toBe(409);
+  expect(
+    (
+      await send(
+        0,
+        read,
+        target,
+        JSON.stringify({ ...cfg, shadowOnly: true }),
+        true,
+      )
+    ).status,
+  ).toBe(503);
+  expect((await send(0, read, target, secret, true)).status).toBe(200);
+  expect(
+    (await send(6, { op: "queue", after: "" }, target, secret, true)).status,
+  ).toBe(200);
+  expect(
+    (await send(0, { op: "queue", after: "" }, target, secret, true)).status,
+  ).toBe(403);
+  expect((await send(6, intake, target, secret, true)).status).toBe(403);
+  expect((await send(2, intake, target, secret, true)).status).toBe(401);
+  await db.exec("UPDATE catalog_control SET mode='paused'");
+  expect((await send(6, read, target, secret, true)).status).toBe(409);
 });

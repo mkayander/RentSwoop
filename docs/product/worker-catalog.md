@@ -38,3 +38,19 @@ Run the same capacity tests above. Each synthetic Promising window below include
 | 1,600 | 100      | 880           | 12                    | 24          | 13.470 / 0.774         |
 
 Both steady windows took four D1 calls and zero writes, the separate watch used three calls and zero writes. With four additional ratings the 1,000-home window read 590 rows. Adding those ratings required five calls and one cursor write. This excludes the underlying mutations and all external delivery. Totals vary with feedback density and current evidence. No hosted cost or readiness conclusion follows from this sample.
+
+## Combined scheduled path
+
+Run `pnpm test catalog-capacity.worker handoff.worker operations-sync.worker`. The scheduled fixture uses local D1 and mocked Telegram, denies other network calls, and compares the first provisional delivery key with the full ranking. The regular ledger already contains the earlier deliveries. Availability is on with one watch. The first run claims one provisional slot. The next run rebuilds when the daily quota runs out. The third is idle. Provider responses, hosted CPU, real queue traffic and the separately paired journal are outside this measurement.
+
+| Homes | First run reads | Quota change reads | Idle reads |
+| ----- | --------------: | -----------------: | ---------: |
+| 32    |             291 |                257 |        185 |
+| 1,000 |           3,197 |              3,163 |        185 |
+| 1,600 |           4,995 |              4,961 |        185 |
+
+Across these samples the three runs used 21, 15 and 15 D1 calls and wrote 11, 4 and 3 rows respectively, including scan diagnostics. The first claim consumes the last slot, so the Worker stops issuing further provisional inserts. The SQL cap remains in force for concurrent runs. Settlement starts with outstanding verification requests to avoid scanning all past reviews. Tests force an alias change, an event gap and a 65-event burst, compare the rebuilt decisions with a full capture and verify a 2,001-row inventory cannot advance the cursor.
+
+Before D1 activation, check command, vote, verification and enabled watch tables. The selector rejects missing dependencies, invalid channel values, invalid Promising limits or zone, and email review times outside the five-minute cadence. Rehearse the automatic email batch at the configured minute including a repeated tick. A disabled optional channel stays disabled.
+
+If the private journal is paired, Notion still supplies its configuration and receipt anchor. The selected path filters for that anchor and reads the D1 queue with indexed listing references instead of reloading the full catalog. Missing targets, partial results or a stale epoch block a checkpoint. The separate journal test verifies that stale Notion queue data cannot replace a D1 result.

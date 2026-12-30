@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, URL } from "node:url";
 import { test, expect } from "vitest";
 import { notionSnapshot } from "../scripts/operations.ts";
 import { backup } from "../src/operations.ts";
@@ -38,4 +40,36 @@ test("connector field order and millisecond creation dates map to the Worker rec
       rows: [extra],
     }),
   ).toThrow(/Invalid/);
+});
+
+test("a large piped export waits for every chunk and rejects damaged UTF-8 privately", () => {
+  const file = fileURLToPath(
+    new URL("../scripts/operations.ts", import.meta.url),
+  );
+  const run = (input: Buffer) =>
+    spawnSync(process.execPath, [file, "export"], {
+      input,
+      encoding: "utf8",
+      timeout: 10000,
+    });
+  const data = Buffer.from(
+    JSON.stringify({
+      workspace: "a".repeat(32),
+      rows: [],
+      queue: [],
+      journalComplete: true,
+      queueComplete: true,
+      padding: "x".repeat(512 * 1024),
+    }),
+  );
+  const ok = run(data);
+  expect(ok.status).toBe(0);
+  expect(JSON.parse(ok.stdout).digest).toMatch(/^[a-f0-9]{64}$/);
+  data[data.length - 4] = 0xff;
+  const bad = run(data);
+  expect(bad.status).toBe(1);
+  expect(bad.stdout).toBe("");
+  expect(bad.stderr.trim()).toBe(
+    "Private operational backup or restore failed.",
+  );
 });

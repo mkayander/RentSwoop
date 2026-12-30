@@ -48,20 +48,30 @@ export function budget(
     "CREATE TABLE IF NOT EXISTS attempts(ticket TEXT PRIMARY KEY,home TEXT NOT NULL,basis TEXT NOT NULL,started INTEGER NOT NULL,expires INTEGER NOT NULL,outcome TEXT CHECK(outcome IN ('done','retry'))); CREATE INDEX IF NOT EXISTS attempts_home ON attempts(home,started DESC)",
   );
   return transaction(db, () => {
-    if (scope) {
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS binding(id INTEGER PRIMARY KEY CHECK(id=1),fingerprint TEXT NOT NULL); CREATE TABLE IF NOT EXISTS preview(id INTEGER PRIMARY KEY CHECK(id=1),allowance TEXT NOT NULL)",
+    );
+    const bound = db
+      .prepare("SELECT fingerprint FROM binding WHERE id=1")
+      .get();
+    if (scope !== undefined) {
+      requireValid(typeof scope === "string" && scope.length > 0);
       const fingerprint = createHash("sha256").update(scope).digest("hex");
-      db.exec(
-        "CREATE TABLE IF NOT EXISTS binding(id INTEGER PRIMARY KEY CHECK(id=1),fingerprint TEXT NOT NULL)",
-      );
-      if (!reserve)
-        db.prepare("INSERT OR IGNORE INTO binding VALUES(1,?)").run(
-          fingerprint,
+      if (!bound && !reserve) {
+        // Never adopt attempts with unknown provenance into a household.
+        requireValid(!db.prepare("SELECT 1 FROM attempts LIMIT 1").get());
+        db.prepare("INSERT INTO binding VALUES(1,?)").run(fingerprint);
+      } else requireValid(bound?.fingerprint === fingerprint);
+      // A scheduler restart with missing flags must not raise a household cap.
+      const allowance = JSON.stringify([minutes, batch, daily, available]);
+      if (!reserve && rows)
+        db.prepare("INSERT OR REPLACE INTO preview VALUES(1,?)").run(allowance);
+      if (reserve && available && rows)
+        requireValid(
+          db.prepare("SELECT allowance FROM preview WHERE id=1").get()
+            ?.allowance === allowance,
         );
-      requireValid(
-        db.prepare("SELECT fingerprint FROM binding WHERE id=1").get()
-          ?.fingerprint === fingerprint,
-      );
-    }
+    } else requireValid(!bound || !rows);
     const start = Math.floor(now / day) * day;
     const last = Number(
       db.prepare("SELECT max(started) AS t FROM attempts").get()?.t ?? 0,

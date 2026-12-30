@@ -87,7 +87,7 @@ export function quotaDay(now: number, zone: string) {
     day: "2-digit",
   }).format(now);
 }
-export async function hasPromisingQuota(e: Env, now: number) {
+async function remainingQuota(e: Env, now: number) {
   const { cap } = trial(
     Number(e.PROMISING_FLOOR ?? 75),
     Number(e.PROMISING_CAP ?? 3),
@@ -99,7 +99,10 @@ export async function hasPromisingQuota(e: Env, now: number) {
     .bind(e.CHAT, day)
     .first<{ used: number }>();
   if (!usage || !Number.isSafeInteger(usage.used)) throw Error("Missing quota");
-  return usage.used < cap;
+  return Math.max(0, cap - usage.used);
+}
+export async function hasPromisingQuota(e: Env, now: number) {
+  return (await remainingQuota(e, now)) > 0;
 }
 export async function scanPromising(e: Env, metrics: ScanMetrics) {
   if (e.PROMISING !== "on" || !e.START) return;
@@ -145,7 +148,8 @@ export async function scanPromising(e: Env, metrics: ScanMetrics) {
   const eligible = first.filter((d) => d.status === "eligible");
   counts.eligible += eligible.length;
   if (!eligible.length) return;
-  if (!(await hasPromisingQuota(e, Date.now()))) {
+  let remaining = await remainingQuota(e, Date.now());
+  if (!remaining) {
     counts.suppressed += eligible.length;
     return;
   }
@@ -158,7 +162,13 @@ export async function scanPromising(e: Env, metrics: ScanMetrics) {
     (d) => d.status === "eligible" && original.get(key(d.x.row)) === d.x.id,
   );
   counts.deferred += eligible.length - still.length;
-  for (const d of still) {
+  for (const [i, d] of still.entries()) {
+    // Every successful claim consumes one slot. Keep the SQL cap check for
+    // concurrent scans, but avoid one rejected insert per remaining home.
+    if (!remaining) {
+      counts.suppressed += still.length - i;
+      break;
+    }
     const { x } = d,
       page = key(x.row),
       media = listingMedia(x.row, page, x.id);
@@ -196,6 +206,7 @@ export async function scanPromising(e: Env, metrics: ScanMetrics) {
       counts.suppressed++;
       continue;
     }
+    remaining--;
     counts.claimed++;
     try {
       const sent = await trackSend(counts, () =>

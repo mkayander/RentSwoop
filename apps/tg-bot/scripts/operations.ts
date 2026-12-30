@@ -62,8 +62,17 @@ if (import.meta.main) {
   try {
     const [mode, workspace, ...extra] = process.argv.slice(2);
     requireValid(!extra.length && !process.stdin.isTTY);
-    const raw = readFileSync(0, "utf8");
-    requireValid(Buffer.byteLength(raw) <= 8 * 1024 * 1024);
+    // Pipes can pause between chunks. Never parse an incomplete receipt.
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const chunk of process.stdin) {
+      bytes += chunk.length;
+      requireValid(bytes <= 8 * 1024 * 1024);
+      chunks.push(chunk);
+    }
+    const raw = new TextDecoder("utf-8", { fatal: true }).decode(
+      Buffer.concat(chunks),
+    );
     const data = JSON.parse(raw);
     if (mode === "export" || mode === "export-notion") {
       requireValid(

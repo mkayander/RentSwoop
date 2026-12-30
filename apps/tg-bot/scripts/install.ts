@@ -23,9 +23,13 @@ import {
   type Profile,
 } from "./installation.ts";
 import { workspace, type Api } from "./install-workspace.ts";
-import { handoff, type SchedulerCheckpoint } from "./install-handoff.ts";
+import {
+  handoff,
+  disconnectPlan,
+  type SchedulerCheckpoint,
+} from "./install-handoff.ts";
 import { schedulerStep } from "./install-scheduler.ts";
-import { provision } from "./install-cloud.ts";
+import { provision, sameInstallation } from "./install-cloud.ts";
 import { credentialStore } from "./credentials.ts";
 import { telegramClient } from "./telegram-setup.ts";
 import { recoverDatabase } from "./install-recovery.ts";
@@ -237,9 +241,7 @@ function build(p: Profile, state: State) {
       const config = existsSync(live) ? read(live) : undefined;
       if (
         config &&
-        (config.name !== "rentswoop-" + p.bot ||
-          config.vars.NOTION_SOURCE.replaceAll("-", "").toLowerCase() !==
-            (p.inventory ?? state.sources.inventory))
+        !sameInstallation(config, p, p.inventory ?? state.sources.inventory)
       ) {
         step(
           "identity",
@@ -380,13 +382,16 @@ async function main() {
         values.demo ||
         values.activate)) ||
     cmd !== "setup" ||
+    (action === "disconnect" && values.demo) ||
     (action !== "schedule" &&
       (values.role !== undefined || values.operation !== undefined)) ||
     (action === "schedule" &&
       (!values.role || !values.operation || values.demo || values.activate)) ||
     (values.draft && (action || values.demo || existsSync(file))) ||
     (action &&
-      !["plan", "apply", "resume", "doctor", "schedule"].includes(action)) ||
+      !["plan", "apply", "resume", "doctor", "schedule", "disconnect"].includes(
+        action,
+      )) ||
     extra.length
   )
     throw Error("arguments");
@@ -428,7 +433,20 @@ async function main() {
     const previous: SchedulerCheckpoint | undefined = existsSync(scheduleFile)
       ? privateFile(scheduleFile)
       : undefined;
+    if (action === "disconnect")
+      return disconnectPlan(
+        p,
+        state,
+        privateFile(dir + "/tasks.json"),
+        previous,
+        Date.now(),
+      );
     if (action === "schedule") {
+      if (existsSync(live)) {
+        const config = read(live);
+        if (!sameInstallation(config, p, state.sources.inventory))
+          throw Error("wrong installation");
+      }
       const inventory = privateFile(dir + "/tasks.json");
       if (
         hash(privateFile(dir + "/templates.json")) !==

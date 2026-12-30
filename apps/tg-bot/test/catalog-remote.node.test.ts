@@ -135,3 +135,22 @@ test("remote Housing retains null costs and status distinctions, fails closed on
     })),
   ).toEqual({ state: "stale" });
 });
+
+test("only explicit comparison clients can request the private shadow", async () => {
+  const transport = vi.fn<typeof fetch>(async (_, init) => {
+    expect(new Headers(init?.headers).get("x-catalog-mode")).toBe("shadow");
+    return Response.json(
+      await execute(store, "housing", JSON.parse(init?.body as string).command),
+    );
+  });
+  expect(() =>
+    remoteCatalog({ ...access, shadowOnly: true }, 2, transport),
+  ).toThrow("Invalid private catalog configuration");
+  const reader = remoteCatalog(
+    { ...access, shadowOnly: true, role: "housing" },
+    2,
+    transport,
+  );
+  expect((await reader.inventory()).rows).toHaveLength(1);
+  expect(transport).toHaveBeenCalledTimes(2);
+});

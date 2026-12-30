@@ -172,6 +172,7 @@ test.each([32, 1000])(
 
 import schema from "../schema.sql?raw";
 import reviewIndex from "../migrations/0010_catalog_review_listing.sql?raw";
+import worker from "../src/worker.ts";
 import { scanWindow } from "../src/catalog-delta.ts";
 import { persist } from "../src/catalog.ts";
 import type { Env } from "../src/transport.ts";
@@ -182,6 +183,23 @@ test.each([32, 1000, 1600])(
       schema.replaceAll(/\s+/g, " ").replaceAll("; ", ";\n").trim(),
     );
     await db.exec(reviewIndex);
+    // Each scheduled Worker owns one isolated catalog and Telegram ledger.
+    await db.exec(
+      [
+        "availability_claim",
+        "availability_watch",
+        "catalog_cursor",
+        "catalog_events",
+        "catalog_reviews",
+        "catalog_listings",
+        "catalog_control",
+        "alerts",
+        "promising_alerts",
+        "scan_history",
+      ]
+        .map((table) => "DELETE FROM " + table)
+        .join(";\n"),
+    );
     const workspace = "delta" + size;
     const now = Date.parse("2026-03-03T22:57:00Z");
     const source = sample(size, now);
@@ -397,6 +415,146 @@ test.each([32, 1000, 1600])(
     ).toBe(1);
     series.watch = usage;
     expect(usage.read).toBeLessThan(80);
+
+    // Exercise the scheduled entry with both optional flags, a watch,
+    // a one-card quota, and historical regular deliveries. Do not send
+    // to providers. Count the calls including reconciliation and metrics.
+    vi.spyOn(Date, "now").mockReturnValue(time + 240000);
+    const network = vi.fn<(url: string) => Promise<Response>>(async (url) => {
+      if (!url.startsWith("https://api.telegram.org/"))
+        throw Error("Unexpected provider");
+      if (url.endsWith("/getChatMemberCount"))
+        return Response.json({ ok: true, result: 2 });
+      if (url.endsWith("/getChat"))
+        return Response.json({ ok: true, result: { id: -4, type: "group" } });
+      if (url.endsWith("/sendMessage"))
+        return Response.json({ ok: true, result: { message_id: 1 } });
+      throw Error("Unexpected call");
+    });
+    vi.stubGlobal("fetch", network);
+    const historical = keys(await catalogSnapshot(c, time + 240000));
+    await db
+      .prepare(
+        `INSERT INTO alerts(listing,page,state,created)
+ SELECT listing,page,'sent',? FROM catalog_listings WHERE workspace=? AND page IN(SELECT value FROM json_each(?))`,
+      )
+      .bind(time, workspace, JSON.stringify(historical))
+      .run();
+    const scheduled = async (label: string) => {
+      const { measured, usage } = meter();
+      await worker.scheduled(
+        { scheduledTime: Date.now() } as ScheduledController,
+        {
+          ...config,
+          DB: measured,
+          CHAT: "-4",
+          TOKEN: "test",
+          GROUP_SIZE: "2",
+          VERIFICATION_SOURCE: "queue",
+          PROMISING_FLOOR: "1",
+          CATALOG_SELECTION: { workspace, mode: "d1", epoch: c.epoch },
+        },
+      );
+      series[label] = usage;
+    };
+    await scheduled("joint");
+    await scheduled("jointQuota");
+    await scheduled("jointIdle");
+    expect(
+      network.mock.calls.filter(([url]) => url.endsWith("/sendMessage")),
+    ).toHaveLength(1);
+    expect(series.joint.calls).toBeLessThan(50);
+    expect(series.jointIdle.calls).toBeLessThan(40);
+    expect(series.jointIdle.read).toBeLessThan(230);
+    expect(
+      await db
+        .prepare("SELECT listing FROM promising_alerts WHERE room='-4'")
+        .first("listing"),
+    ).toBe(
+      scored(await catalogSnapshot(c, time + 240000), time + 240000)[0][0],
+    );
+
+    // Reassigning an existing page can release a suppression on the
+    // previous home. Re-evaluate the entire alias set at the same time.
+    const at = time + 240000;
+    const row = source.inventory[30];
+    const audit = async (label: string) => {
+      const rebuilt = await run(label, [], at);
+      expect(rebuilt.rows).toHaveLength(size);
+      expect(keys(rebuilt)).toEqual(keys(await catalogSnapshot(c, at)));
+      expect((await run(label + "Idle", [], at)).rows.length).toBeLessThan(
+        size,
+      );
+    };
+    // Restore the benchmark policy after the production entry point.
+    await run("policy", [], at);
+    await persist(
+      c,
+      {
+        row,
+        home: source.inventory[31].id,
+        actor: "seed",
+        expected: 1,
+        replay: "alias",
+      },
+      false,
+      "d1",
+    );
+    await audit("alias");
+    await persist(
+      c,
+      {
+        row,
+        actor: "seed",
+        expected: 2,
+        replay: "aliasEdit",
+        home: source.inventory[31].id,
+      },
+      false,
+      "d1",
+    );
+    await db
+      .prepare(
+        "UPDATE catalog_events SET seq=seq+1 WHERE workspace=? AND replay='aliasEdit'",
+      )
+      .bind(workspace)
+      .run();
+    await audit("gap");
+    // A 65-event burst cannot be accepted as a partial page of 64.
+    await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<65)
+ INSERT INTO catalog_events(workspace,epoch,actor,replay,command,page,version,home,ingested,snapshot)
+ SELECT workspace,2,'seed','burst'||i,'seed',page,version+i,home,?,payload FROM catalog_listings CROSS JOIN n WHERE workspace=? AND page=?`,
+      )
+      .bind(at, workspace, row.id)
+      .run();
+    await db
+      .prepare(
+        "UPDATE catalog_listings SET version=version+65 WHERE workspace=? AND page=?",
+      )
+      .bind(workspace, row.id)
+      .run();
+    await audit("overflow");
+    // Force a new audit with 2,001 listings. Reject the capture before
+    // decoding even the first page, preserving the last good cursor.
+    const position = () =>
+      db
+        .prepare("SELECT position FROM catalog_cursor WHERE workspace=?")
+        .bind(workspace)
+        .first("position");
+    const before = await position();
+    await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+ INSERT INTO catalog_listings SELECT ?,'extra:'||i,'extra'||i,'extra'||i,1,'New',NULL,'{}' FROM n`,
+      )
+      .bind(2001 - size, workspace)
+      .run();
+    await expect(run("truncated", [], at + 3600000)).rejects.toThrow(
+      "Incomplete catalog",
+    );
+    expect(await position()).toBe(before);
     console.info("Delta measurements", JSON.stringify({ size, series }));
     expect(series.idle.read).toBeLessThan(20);
     expect(series.burst.read).toBeLessThan(160);

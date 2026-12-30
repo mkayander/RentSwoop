@@ -29,7 +29,7 @@ const fields = [
   "Result",
 ];
 // Local installs may have the queue bound only as a Worker secret.
-async function discover(e: Source) {
+export async function discoverQueue(e: Source) {
   const candidates = (
     await readPages<Apartment>(
       e,
@@ -273,7 +273,7 @@ export function collect(
 }
 export async function reviewRecords(e: Source) {
   if (e.catalog) return (await e.catalog.read()).records;
-  const source = e.VERIFICATION_SOURCE ?? (await discover(e));
+  const source = e.VERIFICATION_SOURCE ?? (await discoverQueue(e));
   if (
     !/^[a-zA-Z0-9-]+$/.test(source) ||
     normalize(source) === normalize(e.NOTION_SOURCE)

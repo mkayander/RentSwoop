@@ -7,6 +7,7 @@ import {
 } from "../scripts/installation.ts";
 import {
   handoff,
+  disconnectPlan,
   submitHandoff,
   type SchedulerCheckpoint,
   type ProviderAudit,
@@ -194,11 +195,9 @@ test("CLI persists a single private intent without service credentials, refuses 
         [
           fileURLToPath(new URL("../scripts/install.ts", import.meta.url)),
           "setup",
-          "schedule",
-          "--role",
-          "mail",
-          "--operation",
-          "prepare",
+          ...(args[0] === "disconnect"
+            ? []
+            : ["schedule", "--role", "mail", "--operation", "prepare"]),
           ...args,
         ],
         {
@@ -226,6 +225,29 @@ test("CLI persists a single private intent without service credentials, refuses 
     ).pending;
     expect(pending.request).toBe(approval);
     expect(pending.change.paused).toBe(true);
+    expect(run("disconnect").exit).toBe(1);
+    save("scheduler", { account: hash([state.target, audit.principal]) });
+    expect(run("disconnect")).toMatchObject({
+      next: "verify_drain_and_worker_schedule",
+      exit: 0,
+    });
+    expect(run("disconnect", "--approve", approval).exit).toBe(1);
+    expect(run("disconnect", "--demo").exit).toBe(1);
+    save("tasks", { ...audit, principal: "other" });
+    expect(run("disconnect").exit).toBe(1);
+    save("tasks", audit);
+    writeFileSync(
+      join(cwd, "wrangler.live.json"),
+      JSON.stringify({
+        name: "rentswoop-" + profile.bot,
+        vars: {
+          INSTALLATION: profile.installation,
+          NOTION_SOURCE: state.sources.inventory,
+          CATALOG_SELECTION: { mode: "d1" },
+        },
+      }),
+    );
+    expect(run().exit).toBe(1);
   } finally {
     rmSync(root, { recursive: true });
   }
@@ -320,4 +342,90 @@ test("a stale profile, malformed local checkpoint or duplicate unselected task I
       now,
     ),
   ).toThrow(/held/);
+});
+
+test("two household disconnects find retired photo jobs and never change the other household", () => {
+  function fixture(installation: string, marker: string) {
+    const p = {
+      ...profile,
+      installation,
+      bot: marker,
+      account: marker.repeat(32),
+    };
+    const target = hash([p.account, p.bot, installation]);
+    const local = { ...state, target };
+    const principal = "account-" + marker;
+    const saved = { account: hash([target, principal]) };
+    const task = {
+      id: "photo-" + marker,
+      installation,
+      role: "photos",
+      trigger: "clock" as const,
+      configuredAt: now,
+      paused: false,
+      digest: hash("older-template"),
+    };
+    const data = {
+      ...audit,
+      target,
+      principal,
+      tasks: [task],
+      managed: [task.id],
+    };
+    return { p, local, saved, data };
+  }
+  const left = fixture("first", "1"),
+    right = fixture("second", "2");
+  const original = structuredClone(right);
+  left.data.tasks.push(right.data.tasks[0]);
+  const { p, local, saved, data } = left;
+  const inspect = () => disconnectPlan(p, local, data, saved, now);
+  expect(() => disconnectPlan(p, local, data, right.saved, now)).toThrow(
+    /held/,
+  );
+  expect(() => disconnectPlan(p, local, right.data, saved, now)).toThrow(
+    /held/,
+  );
+  expect(() =>
+    disconnectPlan(p, local, { ...data, complete: false }, saved, now),
+  ).toThrow(/held/);
+  expect(() =>
+    disconnectPlan(p, local, { ...data, managed: [] }, saved, now),
+  ).toThrow(/held/);
+  expect(inspect()).toMatchObject({
+    exit: 2,
+    roles: [
+      { status: "absent" },
+      { status: "absent" },
+      { status: "pause_required" },
+    ],
+  });
+  expect(JSON.stringify(inspect())).not.toContain(data.principal);
+  data.write = false;
+  expect(inspect().next).toBe("pause_owned_tasks_in_provider");
+  data.write = true;
+  const plan = (role: string, op: string) =>
+    handoff(p, local, data, saved, role, op, now);
+  expect(() => plan("review", "prepare")).toThrow(/held/);
+  expect(() => plan("photos", "enable")).toThrow(/held/);
+  const pause = plan("photos", "pause");
+  expect(pause.checkpoint?.pending?.change).toMatchObject({
+    id: data.tasks[0].id,
+    paused: true,
+    desired: data.tasks[0].digest,
+  });
+  expect(() => disconnectPlan(p, local, data, pause.checkpoint, now)).toThrow(
+    /held/,
+  );
+  data.tasks[0].paused = true;
+  expect(inspect()).toMatchObject({
+    exit: 0,
+    next: "verify_drain_and_worker_schedule",
+  });
+  expect(plan("photos", "pause").approval).toBeUndefined();
+  expect(plan("review", "prepare").approval).toBeTruthy();
+  expect(right).toEqual(original);
+  expect(
+    disconnectPlan(right.p, right.local, right.data, right.saved, now).exit,
+  ).toBe(2);
 });

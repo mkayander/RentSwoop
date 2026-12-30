@@ -21,6 +21,7 @@ type Config = {
     NOTION_SOURCE: string;
     SEARCH_POLICY: Record<string, unknown>;
     INSTALLATION?: string;
+    CATALOG_SELECTION?: unknown;
   };
 };
 type Service = {
@@ -38,6 +39,17 @@ type Service = {
 };
 type Binding = { name: string; id?: string; type: string; text?: string };
 type DB = { uuid: string; name: string };
+// The setup path owns only unselected Notion installations. A legacy bot may
+// have no installation marker, but an explicit marker must never be ignored.
+export function sameInstallation(live: Config, p: Profile, source?: string) {
+  return (
+    live.name === "rentswoop-" + p.bot &&
+    live.vars.CATALOG_SELECTION === undefined &&
+    (live.vars.INSTALLATION === undefined ||
+      live.vars.INSTALLATION === p.installation) &&
+    live.vars.NOTION_SOURCE.replaceAll("-", "").toLowerCase() === source
+  );
+}
 export async function provision(
   p: Profile,
   state: State,
@@ -59,8 +71,7 @@ export async function provision(
     info.has_custom_certificate ||
     (info.url && info.url !== url) ||
     (live &&
-      (live.name !== name ||
-        live.vars.NOTION_SOURCE.replaceAll("-", "").toLowerCase() !== source ||
+      (!sameInstallation(live, p, source) ||
         live.d1_databases[0]?.binding !== "DB"))
   )
     throw Error("identity");
@@ -76,7 +87,11 @@ export async function provision(
         get("DB")?.id !== live.d1_databases[0].database_id ||
         get("NOTION_SOURCE")?.text?.replaceAll("-", "").toLowerCase() !==
           source ||
-        (!info.url && get("INSTALLATION")?.text !== p.installation))) ||
+        get("CATALOG_SELECTION") !== undefined ||
+        ((!info.url ||
+          live.vars.INSTALLATION !== undefined ||
+          get("INSTALLATION") !== undefined) &&
+          get("INSTALLATION")?.text !== p.installation))) ||
     (!remote && (info.url || state.worker))
   )
     throw Error("ownership");

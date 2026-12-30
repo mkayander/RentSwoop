@@ -26,6 +26,7 @@ type Config = Target & {
   origin: string;
   ratingProperty: string;
   grants: Credentials[];
+  shadowOnly?: boolean;
 };
 type Bindings = { CATALOG_DB: D1Database; CATALOG_TRIAL?: string };
 const inventory = {
@@ -58,12 +59,14 @@ function configuration(raw: string): Config {
       "Built",
       "Checked",
     ].includes(cfg.ratingProperty) ||
+    (cfg.shadowOnly !== undefined && typeof cfg.shadowOnly !== "boolean") ||
     !Array.isArray(cfg.grants) ||
     cfg.grants.length > 32 ||
     new Set(cfg.grants.map((g) => g.actor)).size !== cfg.grants.length ||
     new Set(cfg.grants.map((g) => g.digest)).size !== cfg.grants.length ||
     cfg.grants.some(
       (g) =>
+        (cfg.shadowOnly && !["housing", "analysis"].includes(g.role)) ||
         !safeId(g.actor) ||
         typeof g.role !== "string" ||
         !Object.hasOwn(roles, g.role) ||
@@ -185,7 +188,13 @@ function storage(
   };
   const target = { workspace: c.workspace, epoch: c.epoch };
   const call = (cmd: Parameters<typeof catalogCall>[3]) =>
-    catalogCall(c, async () => grant, "", cmd);
+    catalogCall(
+      c,
+      async () => grant,
+      "",
+      cmd,
+      cfg.shadowOnly ? "shadow" : "d1",
+    );
   return {
     async page({ op, after, exact }) {
       const result = await call({ ...target, op, after, exact });
@@ -249,15 +258,18 @@ export default {
         workspace: cfg.workspace,
         epoch: cfg.epoch,
       };
+      const mode = cfg.shadowOnly ? "shadow" : "d1";
+      if ((req.headers.get("x-catalog-mode") ?? "d1") !== mode)
+        return fail(409);
       const ready = await c.db
         .prepare(
-          `SELECT 1 FROM catalog_control WHERE workspace=? AND epoch=? AND mode='d1'
+          `SELECT 1 FROM catalog_control WHERE workspace=? AND epoch=? AND mode=?
  AND NOT EXISTS(SELECT 1 FROM catalog_control WHERE workspace<>?)
  AND (SELECT count(*) FROM catalog_versions)=1 AND EXISTS(SELECT 1 FROM catalog_versions WHERE version=1)
  AND (SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('catalog_listings','catalog_events','catalog_reviews','catalog_cursor'))=4
  AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='catalog_watermark')`,
         )
-        .bind(c.workspace, c.epoch, c.workspace)
+        .bind(c.workspace, c.epoch, mode, c.workspace)
         .first();
       if (!ready) return fail(409);
       const result = await execute(
