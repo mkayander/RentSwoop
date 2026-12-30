@@ -65,3 +65,9 @@ The Notion setup path stops on an explicit catalog selector or conflicting insta
 Before preparing or enabling any job, verify that each role for this installation has at most one task and that every such task is managed. Mark uncertain ownership with an empty installation. Never substitute whitespace or an invalid slug. Resolve ambiguous tasks in the provider inventory first. You can still pause a uniquely identified owned role when another role is ambiguous.
 
 If the provider reports an outcome for the pending request but its task, digest, pause state or revision disagrees with the inventory, the adapter keeps the request pending without submitting it again. Obtain a fresh full inventory and the original change receipt from the same account. Do not clear the checkpoint or generate a new request to resolve the mismatch.
+
+## Offline household rehearsal
+
+Run `pnpm test --project setup household-journey` from the repository root. The English and Russian fixtures pass a browser draft through the actual profile, workspace, provisioning and recovery functions. The synthetic D1 provider loses its creation response. The test restores the serialized checkpoint, reconciles the original database ID and applies the bootstrap to in-memory SQLite. The simulated Worker has no schedule and the provisioning test stops at the owner pairing prompt.
+
+The [reference scheduler](../../apps/tg-bot/test/household-scheduler.ts) then operates entirely in memory. It rechecks the approved change against the latest inventory at commit, rejects competing revisions and deduplicates replayed request IDs. The test separately simulates permission to enable each paused task, verifies that a lost scheduler response does not duplicate work, records independent synthetic mail and timed results, pauses both tasks and revokes writes. No account is contacted. These fixtures cannot establish actual scheduled access or consent.
