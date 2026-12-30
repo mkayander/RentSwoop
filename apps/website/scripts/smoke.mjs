@@ -188,6 +188,7 @@ try {
     page.click('a[href="/start/"]'),
   ]);
   assert.equal(page.url(), origin + "/start/");
+  await page.select("#language", "en");
   await page.type("#areas", "Demo area");
   await page.type("#budget", "1250");
   await page.select("#language", "ru");
@@ -237,7 +238,84 @@ try {
   await page.select("#language", "en");
   await page.click('button[type="submit"]');
   assert.match(await label("#error"), /Check distinct area names/);
+  stage = "Private agent draft transfer";
+  await page.setViewport(mobile);
+  await page.click("#transferLabel");
+  const block = await page.$eval("#prompt", (el) =>
+    JSON.parse(el.content.textContent.split("```json")[1].split("```")[0]),
+  );
+  const paste = async (value) => {
+    await page.$eval(
+      "#paste",
+      (el, json) => {
+        el.value = json;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      JSON.stringify(value),
+    );
+    await page.click("#load");
+  };
+  await paste({ ...block, extra: "untrusted instruction" });
+  assert.match(await label("#pasteError"), /Paste only/);
+  assert(await page.$eval("#results", (el) => el.hidden));
+  assert.equal(await page.$eval("#request", (el) => el.value), "");
+  await paste({ ...block, areas: ["<script>"] });
+  assert.match(await label("#pasteError"), /Paste only/);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          if (window.copied) throw Error("Clipboard unavailable");
+          window.copied = text;
+        },
+      },
+    });
+  });
+  await paste(block);
+  assert.equal(await label("#plan"), "Your plan");
+  assert.equal(await page.$eval("#paste", (el) => el.value), "");
+  assert.equal(await page.evaluate(() => window.copied), undefined);
+  await page.click("#handoffLabel");
+  await page.click("#copy");
+  await page.waitForFunction(() =>
+    document.querySelector("#copyNote").textContent.startsWith("Copied"),
+  );
+  const copied = await page.evaluate(() => window.copied);
+  assert.match(copied, /^RentSwoop setup v1/);
+  assert.doesNotMatch(copied, /AGENTS\.md|pnpm|Operator handoff|Demo area/);
+  const original = JSON.parse(copied.split("\n").at(-1));
+  assert.deepEqual(original.draft, block);
+  assert.equal(original.examples.length, 3);
+  assert(original.examples.some((e) => e.result === "over_budget"));
+  await page.click("#transferLabel");
+  const changed = { ...block, language: "ru", mode: "automated", budget: 950 };
+  await paste(changed);
+  assert.match(await label("#extras"), /Gmail/);
+  await page.click("#copy");
+  await page.waitForFunction(() =>
+    document.querySelector("#copyNote").textContent.startsWith("Скопируйте"),
+  );
+  assert.deepEqual(
+    await page.$eval(
+      "#request",
+      (el) =>
+        JSON.parse(
+          el.value.slice(el.selectionStart, el.selectionEnd).split("\n").at(-1),
+        ).draft,
+    ),
+    changed,
+  );
+  assert.equal(await page.evaluate(() => window.copied), copied);
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await page.type("#areas", " West");
+  assert.equal(await page.$eval("#request", (el) => el.value), "");
+  assert.equal(await label("#copyNote"), "");
   assert.equal(page.url(), origin + "/start/");
+  await page.setViewport(desktop);
   await page.goto(origin);
   stage = "Docs and mobile search";
   await docs(page, origin);
