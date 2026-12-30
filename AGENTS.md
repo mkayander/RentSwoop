@@ -33,7 +33,7 @@ Default to read-only analysis. For requested updates, check for duplicates and p
 
 ## Engineering workflow
 
-Verify [paired restore evidence](docs/product/handoff.md#pair-a-journal-restore-with-the-catalog-freeze) and [external writers and hosted capacity](docs/product/handoff.md#external-writer-checklist) before a storage handoff.
+Use the [offline readiness report](docs/product/handoff.md#offline-readiness-report) to identify missing evidence. Verify [paired restore evidence](docs/product/handoff.md#pair-a-journal-restore-with-the-catalog-freeze) and [external writers and hosted capacity](docs/product/handoff.md#external-writer-checklist) before a storage handoff.
 
 These instructions apply across the workspace. Read the relevant source, tests and [contributor guide](CONTRIBUTING.md) before editing. Check `git status --short` and preserve unrelated changes.
 
