@@ -1,3 +1,4 @@
+import { clients, type WriterFence } from "../scripts/writer-fence.ts";
 import { env as bindings } from "cloudflare:workers";
 import { vi, test, expect } from "vitest";
 import schema from "../schema.sql?raw";
@@ -862,4 +863,135 @@ test("email review at the configured minute uses D1 only and seals the batch on 
     await db.prepare("SELECT COUNT(*) AS n FROM catalog_reviews").first("n"),
   ).toBe(1);
   expect(messages).toHaveLength(0);
+});
+
+test("coordinated external pause guards activation, unconfirmed arrivals and restart after the first D1 edit", async () => {
+  const { messages, shadow, seed } = await fixture("coordinated");
+  await backfill(shadow, seed, "isolated-shadow");
+  const pause = await transition(shadow, "shadow", "paused");
+  const cohort = clients.map((client, i) => ({
+    client,
+    position: i.toString(16).padStart(64, "0"),
+    status: client === "projection" ? ("absent" as const) : ("paused" as const),
+    denied: true,
+    inFlight: 0,
+  }));
+  const scope = {
+    workspace: pause.workspace,
+    epoch: pause.epoch,
+    generation: 1,
+  };
+  const positions = Object.fromEntries(
+    cohort.map((r) => [r.client, r.position]),
+  ) as WriterFence["positions"];
+  const report = {
+    ...scope,
+    complete: true,
+    observedAt: Date.now(),
+    clients: cohort,
+  };
+  const pin: WriterFence = {
+    ...scope,
+    frozenAt: Date.now(),
+    positions,
+    inspect: async () => report,
+  };
+  await hold(pause, "gmail1");
+  const retained = new Set<string>();
+  const drain = async (id: string) => {
+    retained.add(id);
+    return true;
+  };
+  const gate = () => activate(pause, checks, drain, pin);
+  await expect(
+    activate(pause, checks, drain, { ...pin, frozenAt: Date.now() + 1 }),
+  ).rejects.toThrow("External fence");
+  const mail = cohort.find((r) => r.client === "gmail")!;
+  const old = mail.position;
+  mail.denied = false;
+  await expect(gate()).rejects.toThrow("External fence");
+  mail.denied = true;
+  mail.inFlight = 1;
+  await expect(gate()).rejects.toThrow("External fence");
+  mail.inFlight = 0;
+  mail.position = "f".repeat(64);
+  await expect(gate()).rejects.toThrow("External fence");
+  mail.position = old;
+  report.clients = [...cohort.slice(1), mail];
+  await expect(gate()).rejects.toThrow("External fence");
+  report.clients = cohort;
+  expect(retained.size).toBe(0);
+  await expect(
+    activate(
+      pause,
+      checks,
+      async (id) => {
+        report.generation++;
+        return drain(id);
+      },
+      pin,
+    ),
+  ).rejects.toThrow("External fence");
+  expect((await control(pause))?.mode).toBe("paused");
+  expect(
+    await db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM catalog_cursor WHERE stream='hold:gmail1'",
+      )
+      .first("n"),
+  ).toBe(1);
+  report.generation = 1;
+  const activated = await gate();
+  if (activated.status !== "active") throw Error("Unexpected activation");
+  expect([...retained]).toEqual(["gmail1"]);
+  const row = home(page, listing);
+  row.properties.Rating = { number: 4 };
+  await persist(
+    activated.store,
+    { expected: 1, actor: "operator", replay: "first", row },
+    false,
+    "d1",
+  );
+  const stopped = await transition(activated.store, "d1", "paused");
+  await hold(stopped, "gmail2");
+  const rollback = { ...pin, epoch: stopped.epoch, generation: 2 };
+  const copied = new Map<number, SourcePage>();
+  const adapter = {
+    drain,
+    apply: async (event: { seq: number; row: SourcePage }) => {
+      if (!copied.has(event.seq)) {
+        copied.set(event.seq, event.row);
+        throw Error("Lost response");
+      }
+      return (
+        JSON.stringify(copied.get(event.seq)) === JSON.stringify(event.row)
+      );
+    },
+  };
+  const resume = () =>
+    restore(stopped, activated.checkpoint, checks, adapter, rollback);
+  await expect(resume()).rejects.toThrow("External fence");
+  report.epoch = stopped.epoch;
+  report.generation = 2;
+  await db
+    .prepare("UPDATE catalog_cursor SET detail='0' WHERE stream='handoff'")
+    .run();
+  await expect(resume()).rejects.toThrow("Invalid checkpoint");
+  await db
+    .prepare("UPDATE catalog_cursor SET detail=? WHERE stream='handoff'")
+    .bind(String(stopped.epoch - 1))
+    .run();
+  await expect(resume()).rejects.toThrow("Lost response");
+  expect((await control(stopped))?.mode).toBe("paused");
+  expect(await rollbackPosition(stopped)).toBe(activated.checkpoint);
+  expect([...retained]).toEqual(["gmail1"]);
+  report.observedAt -= 61000;
+  await expect(resume()).rejects.toThrow("External fence");
+  report.observedAt = Date.now();
+  expect((await resume()).status).toBe("restored");
+  expect(copied.size).toBe(1);
+  expect([...copied.values()][0].properties.Rating.number).toBe(4);
+  expect([...retained]).toEqual(["gmail1", "gmail2"]);
+  expect((await control(stopped))?.mode).toBe("notion");
+  expect(messages).toEqual([]);
 });
