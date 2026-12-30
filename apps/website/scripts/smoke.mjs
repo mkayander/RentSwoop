@@ -198,6 +198,15 @@ try {
   assert.match(results, /Подходит/);
   assert.match(results, /Выше бюджета/);
   assert.match(results, /Животные запрещены/);
+  const label = (id) => page.$eval(id, (el) => el.textContent.trim());
+  assert.equal(await page.$eval("html", (el) => el.lang), "ru");
+  assert.equal(await label("#plan"), "План подключения");
+  assert.match(await label("#extras"), /В базовом режиме/);
+  await page.select("#language", "en");
+  assert.equal(await label("#plan"), "Your plan");
+  assert.match(await label("#examples"), /Pets forbidden/);
+  await page.select("#language", "ru");
+  assert.equal(await page.$eval("#examples", (el) => el.innerText), results);
   const dir = mkdtempSync(join(tmpdir(), "rentswoop-preview-"));
   try {
     const cdp = await page.createCDPSession();
@@ -211,9 +220,12 @@ try {
     assert(existsSync(path));
     await page.reload();
     const restore = await page.waitForSelector("#restore");
+    await page.select("#language", "en");
     await restore.uploadFile(path);
     await page.waitForSelector("#results:not([hidden])");
     assert.equal(await page.$eval("#examples", (el) => el.innerText), results);
+    assert.equal(await page.$eval("html", (el) => el.lang), "ru");
+    assert.equal(await label("#preview"), "Показать примеры");
     await cdp.detach();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -221,6 +233,10 @@ try {
   await page.type("#areas", ", Demo area");
   await page.click('button[type="submit"]');
   assert(await page.$eval("#results", (el) => el.hidden));
+  assert.match(await label("#error"), /районы не повторяются/);
+  await page.select("#language", "en");
+  await page.click('button[type="submit"]');
+  assert.match(await label("#error"), /Check distinct area names/);
   assert.equal(page.url(), origin + "/start/");
   await page.goto(origin);
   stage = "Docs and mobile search";
