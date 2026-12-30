@@ -104,6 +104,7 @@ test("ChatGPT DCR, consent, single-use owner pairing, scoped PKCE exchange and r
   const approve = async (code: string, source = origin, decision = "allow") => {
     const page = await send("/authorize?" + query);
     expect(page.status).toBe(200);
+    expect(page.headers.get("referrer-policy")).toBe("strict-origin");
     const handle =
       (await page.text()).match(/name="handle" value="([^"]+)"/)?.[1] ?? "";
     const cookie = page.headers.get("set-cookie")?.split(";")[0] ?? "";
@@ -114,10 +115,12 @@ test("ChatGPT DCR, consent, single-use owner pairing, scoped PKCE exchange and r
     });
   };
   expect((await approve(owner, "https://other.example.org")).status).toBe(403);
+  expect((await approve(owner, "null")).status).toBe(403);
   expect((await approve(owner, origin, "deny")).status).toBe(303);
   expect((await approve("b".repeat(64))).status).toBe(403);
   const result = await approve(owner);
   expect(result.status).toBe(303);
+  expect(result.headers.get("referrer-policy")).toBe("no-referrer");
   expect((await approve(owner)).status).toBe(403);
   const code =
     new URL(result.headers.get("location") ?? "").searchParams.get("code") ??

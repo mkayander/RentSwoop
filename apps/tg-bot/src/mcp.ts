@@ -34,7 +34,8 @@ async function consent(req: Request, env: McpEnv) {
       "content-security-policy",
       "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://chatgpt.com; style-src 'unsafe-inline'",
     );
-    headers.set("referrer-policy", "no-referrer");
+    // A no-referrer form sends Origin: null. Keep the origin but strip OAuth parameters.
+    headers.set("referrer-policy", "strict-origin");
     return new Response(
       `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect RentSwoop</title><style>body{background:#102e36;color:white;font:18px/1.5 system-ui;max-width:32rem;margin:10vh auto;padding:1rem}input,button{padding:.75rem;font:inherit;border:0;border-radius:.4rem}input{display:block;width:90%;margin:1rem 0}button{background:#86eac8}</style><main><h1>Connect RentSwoop</h1><p>Allow ChatGPT to read and append rental journal events, including during unattended runs. Continue only if you started this connection in your own ChatGPT account.</p><form method="post" action="/authorize"><input type="hidden" name="handle" value="${handle.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"><label>One-time owner code<input type="password" name="code" autocomplete="off"></label><button name="decision" value="allow">Connect</button> <button name="decision" value="deny">Cancel</button></form></main></html>`,
       { headers },
@@ -53,6 +54,7 @@ async function consent(req: Request, env: McpEnv) {
   if (form.get("decision") === "deny") {
     const { headers, redirectTo } = await api.denyConsent(req, handle);
     headers.set("location", redirectTo);
+    headers.set("referrer-policy", "no-referrer");
     return new Response(null, { status: 303, headers });
   }
   const code = form.get("code")?.trim() ?? "";
@@ -80,6 +82,7 @@ async function consent(req: Request, env: McpEnv) {
     revokeExistingGrants: true,
   });
   approved.headers.set("location", redirectTo);
+  approved.headers.set("referrer-policy", "no-referrer");
   approved.headers.set("cache-control", "no-store");
   return new Response(null, { status: 303, headers: approved.headers });
 }
